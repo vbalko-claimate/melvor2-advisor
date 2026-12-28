@@ -246,6 +246,11 @@ async function handle(
         .filter((entry) => !skill || entry.skill === skill);
       return sendData(response, measurements, savedAt);
     }
+    case "/api/runs": {
+      const { characterId, savedAt } = readyState(service.lookup(character));
+      const runs: ApiRoutes["GET /api/runs"] = service.runs(characterId);
+      return sendData(response, runs, savedAt);
+    }
     case "/api/events":
       return streamEvents(service, readyState(service.lookup(character)).characterId, response);
   }

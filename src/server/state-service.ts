@@ -1,17 +1,25 @@
-import type { ActionAdvice, Measurement } from "../contracts/advice.js";
+import type { ActionAdvice, Measurement, RunCheck } from "../contracts/advice.js";
 import type { CharacterSummary, ServerEvent } from "../contracts/api.js";
 import type { GameData, GameDataResult } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import type { SaveReadResult } from "../contracts/save.js";
+import { COMBAT } from "../engine/fighters.js";
 import { linkState } from "../engine/link-state.js";
 import { skillAdvice } from "../engine/skill-advice.js";
 import { corrections, type Lesson, learn } from "../measurement/learning.js";
 import type { LessonStore } from "../measurement/lesson-store.js";
+import { checkRun } from "../measurement/run-check.js";
+import { type Run, type RunEstimate, type RunHistory, RunLog } from "../measurement/run-log.js";
+import type { RunStore } from "../measurement/run-store.js";
 import { SpeedMeter, type SpeedSample } from "../measurement/speed-meter.js";
 import { decodeState, type SaveLocation } from "../save-reader/index.js";
 
 /** Kolikrát po sobě musí save chybět, než to appka ohlásí. Hra ho při ukládání vyměňuje. */
 const MISSING_LIMIT = 3;
+/** Výpočet souboje trvá vteřiny, takže se kvůli krátkému zastavení nespouští. */
+const FIGHT_ESTIMATE_AFTER_MS = 60_000;
+/** Dlouhý běh se průběžně zapisuje, aby přežil vypnutí appky. */
+const RUN_SAVE_MS = 60_000;
 
 export interface StateSources {
   findSaves(): Promise<SaveLocation[]>;
@@ -19,6 +27,10 @@ export interface StateSources {
   loadGameData(): Promise<GameDataResult>;
   /** Bez úložiště si appka zkušenosti pamatuje jen do vypnutí. */
   lessons?: LessonStore;
+  /** Bez úložiště appka zapomene běhy při vypnutí. */
+  runs?: RunStore;
+  /** Co čekat od souboje v současném vybavení. */
+  estimateFight?(state: GameState, data: GameData, name: string): Promise<RunEstimate | null>;
 }
 
 interface Character {
@@ -29,6 +41,9 @@ interface Character {
   modifiedAt: number;
   missing: number;
   meter: SpeedMeter;
+  runs: RunLog;
+  /** Souboj, ke kterému ještě chybí odhad, a stav na jeho začátku. */
+  awaiting: { run: Run; state: GameState } | null;
 }
 
 export type StateLookup =
@@ -49,6 +64,10 @@ export class StateService {
   /** Zkušenosti z měření podle postavy a otisk dat, ke kterým patří. */
   #lessons = new Map<string, Lesson[]>();
   #lessonsFor: string | null = null;
+  /** Uložené běhy. Null, dokud se nenačtou. */
+  #runs: Map<string, RunHistory> | null = null;
+  #runsSavedAt = 0;
+  #runsWriting: Promise<void> = Promise.resolve();
   #timer: NodeJS.Timeout | null = null;
   #running = false;
 
@@ -86,6 +105,7 @@ export class StateService {
   async refresh(): Promise<void> {
     this.#gameData = await this.#sources.loadGameData();
     await this.#loadLessons();
+    this.#runs ??= await this.#loadRuns();
     const found = new Set<string>();
     for (const location of await this.#sources.findSaves()) {
       if (found.has(location.characterId)) continue; // Stejná postava ve starším účtu.
@@ -120,9 +140,16 @@ export class StateService {
     if (!character.state) {
       return { status: "not-ready", reason: character.problem ?? "Save se ještě načítá." };
     }
-    const state = this.#link(character.state);
-    const learned = corrections(this.#lessons.get(state.characterId) ?? []);
-    return { status: "ready", state: { ...state, corrections: learned } };
+    return { status: "ready", state: this.#corrected(this.#link(character.state)) };
+  }
+
+  /** Dlouhé běhy proti odhadu, od nejnovějšího. */
+  runs(characterId: string): RunCheck[] {
+    return this.#characters.get(characterId)?.runs.long().map(checkRun) ?? [];
+  }
+
+  #corrected(state: GameState): GameState {
+    return { ...state, corrections: corrections(this.#lessons.get(state.characterId) ?? []) };
   }
 
   /** Naměřené rychlosti od spuštění serveru. */
@@ -166,7 +193,68 @@ export class StateService {
     }
   }
 
-  /** Výpočet běžící akce bez oprav, se kterým se porovná měření. */
+  async #loadRuns(): Promise<Map<string, RunHistory>> {
+    try {
+      return (await this.#sources.runs?.load()) ?? new Map();
+    } catch (error) {
+      reportStorage("načíst", error);
+      return new Map();
+    }
+  }
+
+  /** Zápisy jdou po jednom, aby si nepřepsaly rozepsaný soubor. */
+  #saveRuns(): Promise<void> {
+    this.#runsWriting = this.#runsWriting.then(() => this.#writeRuns());
+    return this.#runsWriting;
+  }
+
+  async #writeRuns(): Promise<void> {
+    this.#runsSavedAt = Date.now();
+    const histories = [...this.#characters].map(([id, { runs }]) => [id, runs.history] as const);
+    try {
+      await this.#sources.runs?.save(new Map([...(this.#runs ?? []), ...histories]));
+    } catch (error) {
+      reportStorage("uložit", error);
+    }
+  }
+
+  /** Zapíše, jak dlouho běží současná akce, a na začátku si k ní poznamená odhad. */
+  async #trackRun(character: Character, linked: GameState): Promise<void> {
+    const state = this.#corrected(linked);
+    const { started, closed } = character.runs.record(state);
+    if (started) {
+      character.awaiting = null;
+      const action = this.#expected(state);
+      if (action) {
+        started.estimate = {
+          perHour: [{ skill: action.skill, value: action.xpPerHour.result }],
+          lastsForMs: action.supplies?.lastsForMs ?? null,
+        };
+      } else if (started.entity === COMBAT) {
+        character.awaiting = { run: started, state };
+      }
+    }
+    if (character.awaiting && character.awaiting.run.ranMs >= FIGHT_ESTIMATE_AFTER_MS) {
+      this.#estimateFight(character.awaiting);
+      character.awaiting = null;
+    }
+    const isDue = Date.now() - this.#runsSavedAt >= RUN_SAVE_MS;
+    if (started || closed || isDue) await this.#saveRuns();
+  }
+
+  /** Běží na pozadí, sledování savů na něj nečeká. */
+  async #estimateFight({ run, state }: NonNullable<Character["awaiting"]>): Promise<void> {
+    const data = this.gameData;
+    if (!data) return;
+    try {
+      run.estimate = (await this.#sources.estimateFight?.(state, data, run.name)) ?? null;
+      await this.#saveRuns();
+    } catch {
+      console.error("Odhad souboje k běhu se nepodařilo spočítat.");
+    }
+  }
+
+  /** Výpočet běžící akce. Měření se porovnává s výpočtem bez oprav, běh s opravami. */
   #expected(state: GameState): ActionAdvice | null {
     const data = this.gameData;
     const { entity, recipe } = state.activeAction ?? {};
@@ -190,6 +278,8 @@ export class StateService {
         modifiedAt: -1,
         missing: 0,
         meter: new SpeedMeter(),
+        runs: new RunLog(this.#runs?.get(characterId)),
+        awaiting: null,
       };
       this.#characters.set(characterId, character);
     }
@@ -209,6 +299,7 @@ export class StateService {
     const expected = this.#expected(linked);
     const sample = character.meter.record(linked, expected?.xpPerHour.result ?? null);
     if (sample && expected) await this.#learn(characterId, sample, expected.msPerCompletion);
+    await this.#trackRun(character, linked);
     this.#emit(characterId, character);
   }
 
@@ -227,7 +318,7 @@ export class StateService {
 /** Učení je navíc, takže kvůli disku nesmí spadnout sledování savů. */
 function reportStorage(action: string, error: unknown): void {
   const code = (error as NodeJS.ErrnoException).code ?? "chyba";
-  console.error(`Zkušenosti z měření nejde ${action}:`, code);
+  console.error(`Výsledky měření nejde ${action}:`, code);
 }
 
 function eventOf({ state, problem }: Character): ServerEvent | null {

@@ -9,6 +9,7 @@ import { FightSetup } from "./FightCard.js";
 import { formatDuration, formatNumber, nameFromId } from "./format.js";
 import { Gaps } from "./Gaps.js";
 import type { ContentProps } from "./Now.js";
+import { Runs } from "./Runs.js";
 import { sceneFor } from "./scenes.js";
 import { useGoal } from "./use-goal.js";
 import { useUnattended } from "./use-next-steps.js";
@@ -121,6 +122,7 @@ export function Away({ state, items, compareGear, excluded, setExcluded }: Conte
           )}
           <Chores chores={advice.chores} />
           <Gaps gaps={advice.gaps} nameOf={nameOf} />
+          <Runs state={state} />
           <Unsuitable list={advice.unsuitable} />
         </>
       )}

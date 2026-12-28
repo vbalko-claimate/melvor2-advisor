@@ -1,5 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { readJson, writeJson } from "./json-file.js";
 import { type Lesson, MODEL_VERSION } from "./learning.js";
 
 interface Memory {
@@ -19,7 +18,7 @@ export interface LessonStore {
 export function fileLessonStore(path: string): LessonStore {
   return {
     async load(gameData) {
-      const memory = parse(await readText(path));
+      const memory = parse(await readJson(path));
       if (memory?.model !== MODEL_VERSION || memory.gameData !== gameData) return new Map();
       return new Map(Object.entries(memory.characters));
     },
@@ -29,35 +28,18 @@ export function fileLessonStore(path: string): LessonStore {
         gameData,
         characters: Object.fromEntries(characters),
       };
-      await mkdir(dirname(path), { recursive: true });
-      // Přejmenování je nedělitelné, takže pád uprostřed zápisu soubor nepoškodí.
-      await writeFile(`${path}.tmp`, JSON.stringify(memory), "utf8");
-      await rename(`${path}.tmp`, path);
+      await writeJson(path, memory);
     },
   };
 }
 
-async function readText(path: string): Promise<string | null> {
-  try {
-    return await readFile(path, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
-
-/** Poškozený soubor je jako žádný. */
-function parse(text: string | null): Memory | null {
-  try {
-    const value = JSON.parse(text ?? "null") as Partial<Memory> | null;
-    if (!value || typeof value.characters !== "object" || !value.characters) return null;
-    const valid = Object.values(value.characters).every(
-      (lessons) => Array.isArray(lessons) && lessons.every(isLesson),
-    );
-    return valid ? (value as Memory) : null;
-  } catch {
-    return null;
-  }
+function parse(stored: unknown): Memory | null {
+  const value = stored as Partial<Memory> | null;
+  if (!value || typeof value.characters !== "object" || !value.characters) return null;
+  const valid = Object.values(value.characters).every(
+    (lessons) => Array.isArray(lessons) && lessons.every(isLesson),
+  );
+  return valid ? (value as Memory) : null;
 }
 
 function isLesson(value: unknown): value is Lesson {

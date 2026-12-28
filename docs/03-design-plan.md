@@ -206,6 +206,20 @@ Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP, a 
 - Připravují se nejvýš dva souboje z plánu, další mají jen upozornění. První hledání trvá asi 20 až 30 s, výsledek platí 15 minut.
 - Výsledek nemusí být nejlepší možný. Hledání zkouší jen několik dob přípravy a trénink počítá v dnešním vybavení.
 
+### Jak to dopadlo (UC-11)
+Appka sama pozná dlouhý běh jedné akce a porovná ho s odhadem, který si poznamenala na začátku. Je to v `src/measurement/run-log.ts` a `run-check.ts`.
+
+- **Čas** se bere z počítadel hry, takže zahrnuje i postup při vypnuté hře. Appka musí být zapnutá, když akce začíná. Potom může být vypnutá, protože začátek má uložený.
+- **Mezera mezi savy** patří akci, když v ní akce zabrala aspoň 95 % odehraného času. Když se po mezeře změnila akce ve stejném skillu, běh skončí před ní, protože okamžik změny nejde poznat.
+- **Změna výbavy** začne nový běh. Po mezeře delší než 5 minut navíc odhad zahodí. Slot, který se jen vyprázdnil, běh nepřeruší.
+- **Ukáže se** běh, který trval aspoň 2 hodiny a akce v něm běžela aspoň 10 minut. Pamatuje se posledních 20.
+- **Verdikt:** rozdíl do 10 % znamená, že odhad sedí. Když se aspoň 10 minut nic nedělo, porovná se doba běhu s odhadem zásob. Důvod zastavení ze savu nejde poznat.
+- **Souboje** se počítají v tom, co má hráč na sobě. Zásoby jsou známé, jen když nosí některou z doporučených sestav.
+
+Běhy se zatím nepoužívají k učení a neporovnávají se s tím, co appka ten večer navrhla.
+
+Na historii savů jde zpětně ověřit jen noci, ve kterých skill dělal téměř celou dobu jedinou akci. Všechny tři sedí do 1 %: Rune Essence 15,3 h průměrně 9 409 XP/h proti odhadu 9 383, Sapphire Vein 14,9 h 15 639 proti 15 522 a Windswept Shores 8,5 h 11 816 proti 11 729.
+
 ### Co jde udělat hned (UC-04, UC-11)
 Hledá to `src/engine/chores.ts`. Nejsou to návrhy tréninku, běžící akci nepřeruší a pořadí návrhů nemění.
 

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GameDataResult, SaveReadResult, ServerEvent } from "../src/contracts/index.js";
 import { normalizeGameData } from "../src/game-data/normalize.js";
 import type { Lesson } from "../src/measurement/learning.js";
+import type { RunHistory } from "../src/measurement/run-log.js";
 import type { SaveLocation } from "../src/save-reader/index.js";
 import { parseSaveFile } from "../src/save-reader/parse-save.js";
 import { CombatService } from "../src/server/combat-service.js";
@@ -43,6 +44,7 @@ function setup() {
     result: parseSaveFile(writeSave()),
     gameData: GAME_DATA,
     lessons: new Map<string, Lesson[]>(),
+    runs: new Map<string, RunHistory>(),
     reads: 0,
     touch: (time: number) => {
       world.saves = [location(time)];
@@ -59,6 +61,12 @@ function setup() {
       load: async () => world.lessons,
       save: async () => {},
     },
+    runs: {
+      load: async () => world.runs,
+      save: async (runs) => {
+        world.runs = new Map(runs);
+      },
+    },
   });
   const events: ServerEvent["type"][] = [];
   service.subscribe((_, event) => events.push(event.type));
@@ -66,6 +74,22 @@ function setup() {
 }
 
 describe("StateService", () => {
+  it("začátek běhu uloží a po restartu na něj naváže", async () => {
+    const { world, service } = setup();
+    await service.refresh();
+    const stored = world.runs.get(CHARACTER_ID);
+    expect(stored?.open).toMatchObject({ name: "Gold Ore", ranMs: 0 });
+
+    const next = setup();
+    // Appka byla vypnutá a běh mezitím začal dřív, než je v savu.
+    const from = "2026-01-01T00:00:00.000Z";
+    if (!stored?.open) throw new Error("Běh chybí.");
+    const open = { ...stored.open, from, ranMs: 7_200_000 };
+    next.world.runs.set(CHARACTER_ID, { ...stored, open });
+    await next.service.refresh();
+    expect(next.service.runs(CHARACTER_ID)).toMatchObject([{ name: "Gold Ore", isOpen: true }]);
+  });
+
   it("nezměněný save nečte znovu", async () => {
     const { world, service, events } = setup();
     await service.refresh();
@@ -227,6 +251,7 @@ describe("HTTP server", () => {
     const advice = await json("/api/advice/skill?skill=MelvorBase:Mining");
     expect(advice.data).toMatchObject({ metric: "xpPerHour", upcoming: [{ name: "Gem Vein" }] });
     expect((await json("/api/measurements")).data).toEqual([]);
+    expect((await json("/api/runs")).data).toEqual([]);
     const next = async (query: string) => (await json(`/api/advice/next?${query}`)).data;
     expect(await next("exclude=MelvorBase:Mining")).toEqual({
       steps: [],

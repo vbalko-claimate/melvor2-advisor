@@ -11,6 +11,7 @@ import { FightBreakdown } from "./FightBreakdown.js";
 import { FightCard, fightTitle } from "./FightCard.js";
 import { formatDuration, formatNumber, nameFromId } from "./format.js";
 import { Gaps } from "./Gaps.js";
+import { Runs } from "./Runs.js";
 import { Choice } from "./Skills.js";
 import { sceneFor } from "./scenes.js";
 import type { Items } from "./use-character.js";
@@ -169,6 +170,7 @@ function Suggestions({ state, items, compareGear, excluded, setExcluded }: Conte
           }
         />
       )}
+      <Runs state={state} recent />
       {loaded && <Chores chores={loaded.chores} />}
       {loaded && <Gaps gaps={loaded.gaps} nameOf={nameOf} />}
       {withoutModel.length > 0 && (

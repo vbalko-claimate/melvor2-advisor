@@ -16,6 +16,7 @@ export function defaultPaths(home = homedir()) {
   return {
     /** Co si appka pamatuje sama. Do složky hry nezapisuje nikdy. */
     lessons: join(support, "melvor2-advisor", "learning.json"),
+    runs: join(support, "melvor2-advisor", "runs.json"),
     userData: join(support, "Games By Malcs", "Melvor Idle 2"),
     gameData: join(
       support,

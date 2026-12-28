@@ -15,7 +15,7 @@ pnpm start
 
 Pak otevři <http://127.0.0.1:4280>. Přehled se obnovuje sám, jakmile hra uloží postup. Port změníš přes `--port`, složku se savy přes `--user-data` a datový balík hry přes `--game`.
 
-Co se appka naučí z měření, ukládá do `~/Library/Application Support/melvor2-advisor/learning.json`. Jiné místo zvolíš přes `--learning`. Smazáním souboru začne znovu.
+Co se appka naučí z měření, ukládá do `~/Library/Application Support/melvor2-advisor/learning.json`. Jiné místo zvolíš přes `--learning`. Smazáním souboru začne znovu. Vedle něj je `runs.json` s dlouhými běhy, které appka porovnává s odhadem (`--runs`).
 
 Stav v terminálu vypíše `pnpm state`. Umí i jeden konkrétní save (`--save <soubor>`) a strojově čitelný výstup (`--json`). Kontroly projektu spustí `pnpm check`.
 

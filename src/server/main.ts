@@ -2,9 +2,11 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { GameDataLoader } from "../game-data/index.js";
 import { fileLessonStore } from "../measurement/lesson-store.js";
+import { fileRunStore } from "../measurement/run-store.js";
 import { defaultPaths, findSaves, readSave } from "../save-reader/index.js";
 import { CombatService } from "./combat-service.js";
 import { CombatThread } from "./combat-thread.js";
+import { currentFight } from "./current-fight.js";
 import { createAdvisorServer, HOST } from "./http-server.js";
 import { StateService } from "./state-service.js";
 
@@ -13,22 +15,25 @@ const { values } = parseArgs({
   options: {
     port: { type: "string", default: "4280" },
     game: { type: "string", default: paths.gameData },
+    runs: { type: "string", default: paths.runs },
     learning: { type: "string", default: paths.lessons },
     "user-data": { type: "string", default: paths.userData },
   },
 });
 
+const threads = [new CombatThread(), new CombatThread()] as const;
+const combat = new CombatService(...threads);
 const loader = new GameDataLoader(values.game);
 const service = new StateService({
   findSaves: () => findSaves(values["user-data"]),
   readSave: (path) => readSave(path),
   loadGameData: () => loader.load(),
   lessons: fileLessonStore(values.learning),
+  runs: fileRunStore(values.runs),
+  estimateFight: (state, data, name) => currentFight(combat, state, data, name),
 });
 await service.start();
 
-const threads = [new CombatThread(), new CombatThread()] as const;
-const combat = new CombatService(...threads);
 const server = createAdvisorServer(
   service,
   combat,

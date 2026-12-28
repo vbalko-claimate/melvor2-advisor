@@ -51,7 +51,7 @@ Názvy a základní hodnoty akcí odpovídají hře. Postava, její stav, bojov�
 
 Výběr cíle boje (UC-09) prototyp také neukazuje. V appce je pod sestavou: přepínač XP, GP, slayer úkol a předmět, pod ním zvlášť nepřátelé bezpeční bez dozoru a jen s dozorem.
 
-Obrazovka Teď má nahoře přepínač Teď a Bez dozoru (UC-11). Bez dozoru se zadá počet hodin. Hlavní návrh vypadá stejně jako jinde, pod ním jsou tabulky toho, co vydrží, co skončí dřív a co se bez dozoru nehodí. Pod návrhy je „Co můžeš udělat hned“, když je co. Obě části končí přehledem „Co ti kde chybí“: co chybí a proč to hráč potřebuje.
+Obrazovka Teď má nahoře přepínač Teď a Bez dozoru (UC-11). Bez dozoru se zadá počet hodin. Hlavní návrh vypadá stejně jako jinde, pod ním jsou tabulky toho, co vydrží, co skončí dřív a co se bez dozoru nehodí. Část „Jak to dopadlo“ srovnává dlouhé běhy s odhadem, na obrazovce Teď jen poslední z posledních 12 hodin. Pod návrhy je „Co můžeš udělat hned“, když je co. Obě části končí přehledem „Co ti kde chybí“: co chybí a proč to hráč potřebuje.
 
 Zadání cíle (UC-10) je v appce pod plánem: přepínač level, předmět, dungeon, quest a nepřítel, výběr a u levelu nebo předmětu číslo. Bez cíle je výběr na obrazovce sám. Nad ním jsou zbývající kroky, hotové jsou sbalené pod nimi. Kroky, které na nic nečekají, mají štítek „na řadě“.
 

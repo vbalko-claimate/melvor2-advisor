@@ -234,6 +234,28 @@ export interface WantedFights {
   enemies: { enemy: GameId; style: GameId | null }[];
 }
 
+/** Jak dopadla akce, která běžela dlouho bez přerušení. */
+export interface RunCheck {
+  /** Skill nebo boj. */
+  entity: GameId;
+  recipe: GameId | null;
+  name: string;
+  from: IsoDateTime;
+  to: IsoDateTime;
+  /** Zatím neskončila. */
+  isOpen: boolean;
+  ranMs: DurationMs;
+  /** Jak dlouho se po ní nic nedělo. */
+  idleMs: DurationMs;
+  expectedLastsForMs: DurationMs | null;
+  /** `expected` je odhad za dobu, po kterou akce opravdu běžela. Null bez odhadu. */
+  progress: { skill: GameId; experience: number; expected: number | null }[];
+  /** (skutečnost − odhad) ÷ odhad za všechny skilly. Null bez odhadu. */
+  deviation: number | null;
+  verdict: "expected" | "slower" | "faster" | "stopped" | "unknown";
+  verdictText: string;
+}
+
 export interface Measurement {
   skill: GameId;
   recipe: GameId;
