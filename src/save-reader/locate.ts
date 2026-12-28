@@ -15,6 +15,8 @@ export function defaultPaths(home = homedir()) {
   const support = join(home, "Library", "Application Support");
   return {
     /** Co si appka pamatuje sama. Do složky hry nezapisuje nikdy. */
+    /** Místní doplněk, který umí hru ovládat. Není součástí rádce. */
+    automation: join(support, "melvor2-advisor", "automation.mjs"),
     lessons: join(support, "melvor2-advisor", "learning.json"),
     runs: join(support, "melvor2-advisor", "runs.json"),
     userData: join(support, "Games By Malcs", "Melvor Idle 2"),

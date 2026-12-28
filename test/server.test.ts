@@ -3,13 +3,19 @@ import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { GameDataResult, SaveReadResult, ServerEvent } from "../src/contracts/index.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  AutomationAddon,
+  GameDataResult,
+  SaveReadResult,
+  ServerEvent,
+} from "../src/contracts/index.js";
 import { normalizeGameData } from "../src/game-data/normalize.js";
 import type { Lesson } from "../src/measurement/learning.js";
 import type { RunHistory } from "../src/measurement/run-log.js";
 import type { SaveLocation } from "../src/save-reader/index.js";
 import { parseSaveFile } from "../src/save-reader/parse-save.js";
+import { loadAutomation } from "../src/server/automation.js";
 import { CombatService } from "../src/server/combat-service.js";
 import { type CombatRequest, CombatTasks } from "../src/server/combat-tasks.js";
 import { createAdvisorServer, HOST } from "../src/server/http-server.js";
@@ -167,6 +173,7 @@ describe("HTTP server", () => {
   let port: number;
   let world: ReturnType<typeof setup>["world"];
   let service: StateService;
+  let calls: unknown[];
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), "melvor-"));
@@ -175,7 +182,22 @@ describe("HTTP server", () => {
     await writeFile(join(root, "tajne.html"), "tajné");
     ({ world, service } = setup());
     await service.refresh();
-    const server = createAdvisorServer(service, inline(), join(root, "web"));
+    calls = [];
+    const addon: AutomationAddon = {
+      status: async () => ({ skills: [id("Mining")], run: null, log: [] }),
+      watch: async (...args) => {
+        calls.push(["watch", ...args]);
+        return null;
+      },
+      launch: async (...args) => {
+        calls.push(["launch", ...args]);
+        return "Hlídání běží.";
+      },
+      stop: async () => {
+        calls.push(["stop"]);
+      },
+    };
+    const server = createAdvisorServer(service, inline(), join(root, "web"), addon);
     await new Promise<void>((resolve) => server.listen(0, HOST, resolve));
     port = (server.address() as AddressInfo).port;
     close = () => {
@@ -341,6 +363,56 @@ describe("HTTP server", () => {
     expect((await get("/", { Host: "127.0.0.1" })).status).toBe(403);
     expect((await get("/api/state", { Origin: `http://localhost:${port}` })).status).toBe(200);
     expect((await get("/api/state", {}, "POST")).status).toBe(404);
+  });
+
+  it("předá pokyn doplňku a vrátí jeho odmítnutí", async () => {
+    const type = { "Content-Type": "application/json" };
+    const send = async (path: string, body: unknown, headers: Record<string, string> = type) => {
+      const answer = await get(`/api/automation/${path}`, headers, "POST", JSON.stringify(body));
+      return { status: answer.status, ...JSON.parse(answer.body) };
+    };
+    const wanted = { hours: 8, excludedSkills: [id("Combat")], dryRun: true, goal: null };
+    const context = { advisorUrl: `http://${HOST}:${port}`, characterId: CHARACTER_ID };
+    expect(await json("/api/automation")).toMatchObject({ data: { skills: [id("Mining")] } });
+    expect((await send("watch", wanted)).status).toBe(200);
+    const action = { skill: id("Mining"), name: "Gold Ore" };
+    expect(await send("launch", action)).toMatchObject({
+      status: 400,
+      error: { message: "Hlídání běží." },
+    });
+    expect((await send("stop", null)).status).toBe(200);
+    const accepted = [["watch", wanted, context], ["launch", action, context], ["stop"]];
+    expect(calls).toEqual(accepted);
+
+    for (const wrong of [
+      { ...wanted, hours: 25 },
+      { ...wanted, hours: "8" },
+      { ...wanted, excludedSkills: ["--now"] },
+      { ...wanted, goal: { type: "nesmysl" } },
+      null,
+    ]) {
+      expect((await send("watch", wrong)).status).toBe(400);
+    }
+    expect((await send("launch", { ...action, name: "" })).status).toBe(400);
+    expect((await send("jinam", null)).status).toBe(404);
+    // Cizí stránka smí bez svolení poslat jen prostý text.
+    expect((await send("stop", null, { "Content-Type": "text/plain" })).status).toBe(403);
+    expect((await send("stop", null, { ...type, Origin: "http://evil.example" })).status).toBe(403);
+    expect(calls).toEqual(accepted);
+  });
+
+  it("připojí jen úplný doplněk", async () => {
+    const path = join(root, "automation.mjs");
+    expect(await loadAutomation(path)).toBeNull();
+    const names = ["status", "watch", "launch", "stop"];
+    await writeFile(path, names.map((name) => `export const ${name} = () => null;`).join("\n"));
+    expect(await loadAutomation(path)).not.toBeNull();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const partial = join(root, "partial.mjs");
+    await writeFile(partial, "export const status = () => null;");
+    expect(await loadAutomation(partial)).toBeNull();
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
   });
 
   it("podává jen soubory webu", async () => {

@@ -16,6 +16,7 @@ import type {
   GoalOptions,
   ItemSummary,
 } from "../contracts/api.js";
+import type { AutomationAddon } from "../contracts/automation.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
@@ -30,6 +31,7 @@ import { passiveAdvice } from "../engine/passive.js";
 import { skillAdvice, skillCoverage, unsupportedReason } from "../engine/skill-advice.js";
 import { unattended } from "../engine/unattended.js";
 import { applyMeasurements, checkAction } from "../measurement/apply-measurements.js";
+import { parseLaunch, parseWatch } from "./automation.js";
 import { AbandonedError, type CombatService } from "./combat-service.js";
 import type { CombatTask } from "./combat-tasks.js";
 import { FightCache } from "./fight-cache.js";
@@ -85,16 +87,22 @@ export function createAdvisorServer(
   service: StateService,
   combat: CombatService,
   webRoot: string,
+  automation: AutomationAddon | null = null,
 ): Server {
   const fights = new FightCache(combat);
   return createServer((request, response) => {
-    handle(service, combat, fights, webRoot, request, response).catch((error: unknown) => {
-      // Prohlížeč už odešel, není komu odpovídat.
-      if (error instanceof AbandonedError) return response.end();
-      if (error instanceof ApiError) return sendError(response, error.code, error.message);
-      console.error("Neočekávaná chyba serveru:", error instanceof Error ? error.name : "neznámá");
-      sendError(response, "INTERNAL", "Neočekávaná chyba.");
-    });
+    handle(service, combat, fights, webRoot, automation, request, response).catch(
+      (error: unknown) => {
+        // Prohlížeč už odešel, není komu odpovídat.
+        if (error instanceof AbandonedError) return response.end();
+        if (error instanceof ApiError) return sendError(response, error.code, error.message);
+        console.error(
+          "Neočekávaná chyba serveru:",
+          error instanceof Error ? error.name : "neznámá",
+        );
+        sendError(response, "INTERNAL", "Neočekávaná chyba.");
+      },
+    );
   });
 }
 
@@ -103,6 +111,7 @@ async function handle(
   combat: CombatService,
   fights: FightCache,
   webRoot: string,
+  automation: AutomationAddon | null,
   request: IncomingMessage,
   response: ServerResponse,
 ): Promise<void> {
@@ -124,6 +133,11 @@ async function handle(
       goal,
     });
     return sendData(response, plan, state.savedAt);
+  }
+  if (request.method === "POST" && url.pathname.startsWith("/api/automation/")) {
+    const { characterId } = readyState(service.lookup(character));
+    const status = await automate(automation, characterId, url.pathname, request);
+    return sendData(response, status, null);
   }
   if (request.method !== "GET") throw new ApiError("NOT_FOUND", "Tuto adresu neznám.");
   switch (url.pathname) {
@@ -256,11 +270,47 @@ async function handle(
       const alert: ApiRoutes["GET /api/alert"] = service.alert(characterId);
       return sendData(response, alert, savedAt);
     }
+    case "/api/automation": {
+      const status: ApiRoutes["GET /api/automation"] = automation && (await automation.status());
+      return sendData(response, status, null);
+    }
     case "/api/events":
       return streamEvents(service, readyState(service.lookup(character)).characterId, response);
   }
   if (url.pathname.startsWith("/api/")) throw new ApiError("NOT_FOUND", "Tuto adresu neznám.");
   return sendFile(webRoot, url.pathname, response);
+}
+
+/** Předá pokyn místnímu doplňku. Rádce sám hru neovládá. */
+async function automate(
+  automation: AutomationAddon | null,
+  characterId: string,
+  path: string,
+  request: IncomingMessage,
+): Promise<ApiRoutes["POST /api/automation/watch"]> {
+  // Cizí stránka by JSON bez svolení serveru neposlala.
+  if (request.headers["content-type"] !== "application/json") {
+    throw new ApiError("FORBIDDEN", "Pokyn musí přijít ze stránky rádce.");
+  }
+  if (!automation) throw new ApiError("UNSUPPORTED", "Doplněk pro automatiku není připojený.");
+  const body = parseJson(await readBody(request));
+  const context = { advisorUrl: `http://${HOST}:${request.socket.localPort}`, characterId };
+  let refusal: string | null = null;
+  if (path === "/api/automation/watch") {
+    const wanted = parseWatch(body);
+    if (!wanted) throw new ApiError("INVALID_REQUEST", "Nastavení hlídání není platné.");
+    refusal = await automation.watch(wanted, context);
+  } else if (path === "/api/automation/launch") {
+    const wanted = parseLaunch(body);
+    if (!wanted) throw new ApiError("INVALID_REQUEST", "Chybí skill nebo akce.");
+    refusal = await automation.launch(wanted, context);
+  } else if (path === "/api/automation/stop") {
+    await automation.stop();
+  } else {
+    throw new ApiError("NOT_FOUND", "Tuto adresu neznám.");
+  }
+  if (refusal) throw new ApiError("INVALID_REQUEST", refusal);
+  return automation.status();
 }
 
 /** Chrání před cizí stránkou, která by se přes prohlížeč ptala na lokální server. */

@@ -204,6 +204,27 @@ Rady k boji a plán k cíli trvají i vteřiny, proto se počítají mimo hlavn�
 | `STATE_NOT_READY` | 503 | Ještě se nepodařilo načíst platný stav |
 | `INTERNAL` | 500 | Neočekávaná chyba, bez interních detailů |
 
+## C-06 Místní doplněk
+Rádce sám hru neovládá. Při startu ale připojí modul `~/Library/Application Support/melvor2-advisor/automation.mjs`, pokud existuje (jinou cestu zvolí `--automation`). Repozitář žádný doplněk neobsahuje. Bez něj vrací `GET /api/automation` hodnotu `null` a záložka Automatika ani tlačítko Pustit ve hře se neukážou.
+
+Modul exportuje funkce z `AutomationAddon` v `src/contracts/automation.ts`:
+
+- `status()` vrátí podporované skilly, co právě běží a poslední záznamy.
+- `watch(request, context)` začne hlídat hru. Požadavek nese počet hodin (nejvýš 24), vyřazené skilly, cíl a jestli jde jen o zkoušku nanečisto.
+- `launch(request, context)` pustí jednu akci.
+- `stop()` vypne, co běží.
+
+`watch` a `launch` vrátí `null`, nebo důvod odmítnutí. Ten server pošle jako `INVALID_REQUEST`. `context` obsahuje adresu rádce a ID postavy.
+
+| Endpoint | Tělo |
+|---|---|
+| `GET /api/automation` | – |
+| `POST /api/automation/watch` | `WatchRequest` |
+| `POST /api/automation/launch` | `LaunchRequest` |
+| `POST /api/automation/stop` | – |
+
+Pokyny server přijme jen jako `application/json` z vlastní stránky. Cíl a vyřazené skilly si pamatuje prohlížeč, doplněk proto dostane jejich stav při zapnutí.
+
 ## Změny kontraktů
 1. Nejdřív se změní typ a tento dokument, potom implementace, vše v jednom commitu.
 2. Nová hodnota ve výčtu vyžaduje úpravu všech míst, která ho zpracovávají.

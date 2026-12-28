@@ -12,6 +12,7 @@ import type {
   UnattendedAdvice,
   UpgradeReport,
 } from "./advice.js";
+import type { AutomationStatus } from "./automation.js";
 import type { GameId, IsoDateTime, Quantity } from "./common.js";
 import type { GameState } from "./game-state.js";
 
@@ -77,6 +78,11 @@ export interface ApiRoutes {
   "GET /api/alert": RunAlert | null;
   "GET /api/goals": GoalOptions;
   "POST /api/goals/plan": GoalPlan;
+  /** Null bez místního doplňku. */
+  "GET /api/automation": AutomationStatus | null;
+  "POST /api/automation/watch": AutomationStatus;
+  "POST /api/automation/launch": AutomationStatus;
+  "POST /api/automation/stop": AutomationStatus;
 }
 
 /** Zprávy z `GET /api/events` (Server-Sent Events). */

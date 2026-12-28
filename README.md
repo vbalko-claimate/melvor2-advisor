@@ -21,7 +21,7 @@ Stav v terminálu vypíše `pnpm state`. Umí i jeden konkrétní save (`--save 
 
 ## Principy
 
-- **Jen čtení.** Appka nikdy nezapisuje do savu, neovládá hru a nečte přihlašovací token.
+- **Jen čtení.** Appka nikdy nezapisuje do savu, sama neovládá hru a nečte přihlašovací token. Umí připojit [místní doplněk](docs/04-contracts.md#c-06-místní-doplněk), který v repozitáři není.
 - **Lokálně.** Stav postavy neopouští počítač.
 - **Počítá kód, ne LLM.** Každé doporučení jde rozepsat na vstupy a vzorec.
 - **Přiznaná nejistota.** Neověřený vzorec nebo nezapočtený bonus je u výsledku vidět.

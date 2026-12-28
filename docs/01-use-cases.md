@@ -126,6 +126,6 @@ Hráč zadá, kolik hodin u hry nebude, třeba přes noc. Dostane akce a souboj,
 - Mezi hlavní možnosti nepatří nic, čemu zásoby dojdou dřív, ani nic, kde postava může bez dozoru umřít.
 
 ## Mimo rozsah
-- Úprava savu, automatické klikání nebo jiné ovládání hry.
+- Úprava savu, automatické klikání nebo jiné ovládání hry. Appka jen umí předat pokyn místnímu doplňku, pokud si ho hráč sám přidá.
 - Cloudová verze, účty a sdílení postav.
 - Mobilní verze hry.

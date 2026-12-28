@@ -305,6 +305,10 @@ small {
   background: none;
   cursor: pointer;
 }
+.outline:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
 .controls .outline {
   align-self: end;
 }
@@ -483,6 +487,51 @@ dd {
   border-radius: 6px;
   background: var(--zone);
 }
+.launch-status {
+  align-self: center;
+}
+.launch-status:empty {
+  display: none;
+}
+.automation-state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 8px;
+}
+.automation-form,
+.automation-skills {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.automation-form {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+.automation-form .controls {
+  margin-bottom: 0;
+}
+.automation-form:disabled {
+  opacity: 0.55;
+}
+.automation-skills {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  width: 100%;
+}
+.automation-log {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.automation-log li {
+  padding-block: 5px;
+}
 @media (max-width: 860px) {
   .app {
     grid-template-columns: minmax(0, 1fr);
@@ -494,6 +543,7 @@ dd {
     z-index: 1;
     flex-direction: row;
     padding: 8px;
+    overflow-x: auto;
   }
   nav b {
     display: none;

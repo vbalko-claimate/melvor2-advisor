@@ -12,6 +12,7 @@ import { FightBreakdown } from "./FightBreakdown.js";
 import { FightCard, fightTitle } from "./FightCard.js";
 import { formatDuration, formatNumber, nameFromId } from "./format.js";
 import { Gaps } from "./Gaps.js";
+import { LaunchButton } from "./LaunchButton.js";
 import { Runs } from "./Runs.js";
 import { Choice } from "./Skills.js";
 import { sceneFor } from "./scenes.js";
@@ -262,6 +263,7 @@ function Step({
           </div>
         </div>
         <div className="buttons">
+          <LaunchButton action={action} isRunning={isRunning} />
           <button type="button" className="outline" onClick={open}>
             Jak to vyšlo
           </button>

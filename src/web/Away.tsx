@@ -8,6 +8,7 @@ import { FightBreakdown } from "./FightBreakdown.js";
 import { FightSetup } from "./FightCard.js";
 import { formatDuration, formatNumber, nameFromId } from "./format.js";
 import { Gaps } from "./Gaps.js";
+import { LaunchButton } from "./LaunchButton.js";
 import type { ContentProps } from "./Now.js";
 import { Runs } from "./Runs.js";
 import { sceneFor } from "./scenes.js";
@@ -76,6 +77,7 @@ export function Away({ state, items, compareGear, excluded, setExcluded }: Conte
           {current ? (
             <Card
               option={current}
+              running={state.activeAction?.recipe ?? null}
               durationMs={advice.durationMs}
               nameOf={nameOf}
               open={() => setOpened(true)}
@@ -147,6 +149,7 @@ export function Away({ state, items, compareGear, excluded, setExcluded }: Conte
 
 function Card({
   option,
+  running,
   durationMs,
   nameOf,
   open,
@@ -154,6 +157,8 @@ function Card({
   exclude,
 }: {
   option: UnattendedOption;
+  /** Recept, který ve hře právě běží. */
+  running: string | null;
   durationMs: number;
   nameOf(id: GameId): string;
   open(): void;
@@ -193,6 +198,9 @@ function Card({
         </div>
         {option.kind === "fight" && <FightSetup option={option.option} nameOf={nameOf} />}
         <div className="buttons">
+          {option.kind === "skill" && (
+            <LaunchButton action={option.action} isRunning={option.action.recipe === running} />
+          )}
           {option.kind === "fight" && (
             <button
               type="button"

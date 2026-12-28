@@ -1,4 +1,3 @@
-import type { Goal } from "../contracts/advice.js";
 import type { ApiErrorCode, ApiResponse, ApiRoutes } from "../contracts/api.js";
 
 type GetRoute = Extract<keyof ApiRoutes, `GET ${string}`>;
@@ -23,14 +22,14 @@ export const get = <R extends GetRoute>(
 export const post = <R extends PostRoute>(
   path: PathOf<R>,
   parameters: Parameters,
-  body: Goal,
-  signal: AbortSignal,
+  body: unknown,
+  signal?: AbortSignal,
 ) =>
   send<R>(path, parameters, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-    signal,
+    ...(signal && { signal }),
   });
 
 async function send<R extends keyof ApiRoutes>(

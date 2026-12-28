@@ -4,6 +4,7 @@ import { GameDataLoader } from "../game-data/index.js";
 import { fileLessonStore } from "../measurement/lesson-store.js";
 import { fileRunStore } from "../measurement/run-store.js";
 import { defaultPaths, findSaves, readSave } from "../save-reader/index.js";
+import { loadAutomation } from "./automation.js";
 import { CombatService } from "./combat-service.js";
 import { CombatThread } from "./combat-thread.js";
 import { currentFight } from "./current-fight.js";
@@ -13,6 +14,7 @@ import { StateService } from "./state-service.js";
 const paths = defaultPaths();
 const { values } = parseArgs({
   options: {
+    automation: { type: "string", default: paths.automation },
     port: { type: "string", default: "4280" },
     game: { type: "string", default: paths.gameData },
     runs: { type: "string", default: paths.runs },
@@ -38,6 +40,7 @@ const server = createAdvisorServer(
   service,
   combat,
   fileURLToPath(new URL("../web", import.meta.url)),
+  await loadAutomation(values.automation),
 );
 server.on("error", (error: NodeJS.ErrnoException) => {
   const busy = error.code === "EADDRINUSE";

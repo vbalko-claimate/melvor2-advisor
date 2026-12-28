@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { GameState } from "../contracts/game-state.js";
 import { Alert } from "./Alert.js";
+import { Automation } from "./Automation.js";
 import type { ApiFailure } from "./api.js";
 import { Bank } from "./Bank.js";
 import { Character } from "./Character.js";
@@ -9,6 +10,7 @@ import { formatAge, formatNumber, nameFromId } from "./format.js";
 import { Goals } from "./Goals.js";
 import { Now } from "./Now.js";
 import { Skills } from "./Skills.js";
+import { AutomationContext, useAutomationSource } from "./use-automation.js";
 import { type CharacterView, useCharacter } from "./use-character.js";
 
 const VIEWS = {
@@ -18,6 +20,7 @@ const VIEWS = {
   vybaveni: "Vybavení",
   cile: "Cíle",
   banka: "Banka",
+  automatika: "Automatika",
 } as const;
 type View = keyof typeof VIEWS;
 
@@ -27,6 +30,9 @@ export function App() {
   /** Souboj, ze kterého se z návrhu přešlo na Vybavení. */
   const [suggested, setSuggested] = useState<SuggestedFight | null>(null);
   const { state, items, failure, staleReason } = character;
+  const automation = useAutomationSource(state?.characterId ?? null);
+  // Bez doplňku by záložka neměla co nabídnout.
+  const views = (Object.keys(VIEWS) as View[]).filter((key) => key !== "automatika" || automation);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reaguje na změnu obrazovky
   useEffect(() => {
@@ -34,69 +40,72 @@ export function App() {
   }, [view]);
 
   return (
-    <div className="app">
-      <nav aria-label="Hlavní">
-        <b>Rádce pro Melvor</b>
-        {(Object.keys(VIEWS) as View[]).map((key) => (
-          <a
-            key={key}
-            href={`#${key}`}
-            aria-current={key === view ? "page" : undefined}
-            onClick={() => {
-              setSuggested(null);
-              navigate(key);
-            }}
-          >
-            {VIEWS[key]}
-          </a>
-        ))}
-      </nav>
-      <div>
-        {state && <Header state={state} view={character} />}
-        <div role="status">
-          {state && staleReason && (
-            <p className="message">
-              <strong>Nová data se nedaří načíst.</strong> {staleReason} Ukazuji poslední platný
-              stav.
-            </p>
-          )}
-          {state && <Alert key={state.characterId} state={state} />}
-        </div>
-        {state && <Diagnostics state={state} hasItems={items !== null} />}
-        <main>
-          {!state && <Waiting failure={failure} />}
-          {state && view === "ted" && (
-            <Now
-              key={state.characterId}
-              state={state}
-              items={items}
-              compareGear={(fight) => {
-                setSuggested(fight);
-                window.location.hash = "vybaveni";
+    <AutomationContext value={automation}>
+      <div className="app">
+        <nav aria-label="Hlavní">
+          <b>Rádce pro Melvor</b>
+          {views.map((key) => (
+            <a
+              key={key}
+              href={`#${key}`}
+              aria-current={key === view ? "page" : undefined}
+              onClick={() => {
+                setSuggested(null);
+                navigate(key);
               }}
-            />
-          )}
-          {state && view === "postava" && <Character state={state} items={items} />}
-          {state && view === "skilly" && (
-            <Skills key={state.characterId} state={state} items={items} />
-          )}
-          {state && view === "vybaveni" && (
-            <Equipment
-              key={`${state.characterId} ${suggested?.enemy}`}
-              state={state}
-              items={items}
-              suggested={suggested}
-            />
-          )}
-          {state && view === "cile" && (
-            <Goals key={state.characterId} state={state} items={items} />
-          )}
-          {state && view === "banka" && (
-            <Bank bank={state.bank} tabs={state.bankTabs} items={items} />
-          )}
-        </main>
+            >
+              {VIEWS[key]}
+            </a>
+          ))}
+        </nav>
+        <div>
+          {state && <Header state={state} view={character} />}
+          <div role="status">
+            {state && staleReason && (
+              <p className="message">
+                <strong>Nová data se nedaří načíst.</strong> {staleReason} Ukazuji poslední platný
+                stav.
+              </p>
+            )}
+            {state && <Alert key={state.characterId} state={state} />}
+          </div>
+          {state && <Diagnostics state={state} hasItems={items !== null} />}
+          <main>
+            {!state && <Waiting failure={failure} />}
+            {state && view === "ted" && (
+              <Now
+                key={state.characterId}
+                state={state}
+                items={items}
+                compareGear={(fight) => {
+                  setSuggested(fight);
+                  window.location.hash = "vybaveni";
+                }}
+              />
+            )}
+            {state && view === "postava" && <Character state={state} items={items} />}
+            {state && view === "skilly" && (
+              <Skills key={state.characterId} state={state} items={items} />
+            )}
+            {state && view === "vybaveni" && (
+              <Equipment
+                key={`${state.characterId} ${suggested?.enemy}`}
+                state={state}
+                items={items}
+                suggested={suggested}
+              />
+            )}
+            {state && view === "cile" && (
+              <Goals key={state.characterId} state={state} items={items} />
+            )}
+            {state && view === "banka" && (
+              <Bank bank={state.bank} tabs={state.bankTabs} items={items} />
+            )}
+            {state && view === "automatika" && <Automation state={state} />}
+          </main>
+        </div>
       </div>
-    </div>
+    </AutomationContext>
   );
 }
 
