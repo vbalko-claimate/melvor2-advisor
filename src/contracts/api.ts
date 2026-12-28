@@ -3,10 +3,11 @@ import type {
   GearCheck,
   GoalPlan,
   Measurement,
-  NextStep,
+  NextAdvice,
   PassiveAdvice,
   SkillAdvice,
   SkillCoverage,
+  UnattendedAdvice,
   UpgradeReport,
 } from "./advice.js";
 import type { GameId, IsoDateTime, Quantity } from "./common.js";
@@ -61,7 +62,8 @@ export interface ApiRoutes {
   "GET /api/state": GameState;
   "GET /api/items": Record<GameId, ItemSummary>;
   "GET /api/enemies": EnemySummary[];
-  "GET /api/advice/next": NextStep[];
+  "GET /api/advice/next": NextAdvice;
+  "GET /api/advice/unattended": UnattendedAdvice;
   "GET /api/advice/skills": SkillCoverage;
   "GET /api/advice/skill": SkillAdvice;
   "GET /api/advice/passive": PassiveAdvice;

@@ -3,7 +3,7 @@ import type { GameState } from "../contracts/game-state.js";
 import type { ApiFailure } from "./api.js";
 import { Bank } from "./Bank.js";
 import { Character } from "./Character.js";
-import { Equipment } from "./Equipment.js";
+import { Equipment, type SuggestedFight } from "./Equipment.js";
 import { formatAge, formatNumber, nameFromId } from "./format.js";
 import { Goals } from "./Goals.js";
 import { Now } from "./Now.js";
@@ -23,6 +23,8 @@ type View = keyof typeof VIEWS;
 export function App() {
   const character = useCharacter();
   const [view, navigate] = useView();
+  /** Souboj, ze kterého se z návrhu přešlo na Vybavení. */
+  const [suggested, setSuggested] = useState<SuggestedFight | null>(null);
   const { state, items, failure, staleReason } = character;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reaguje na změnu obrazovky
@@ -39,7 +41,10 @@ export function App() {
             key={key}
             href={`#${key}`}
             aria-current={key === view ? "page" : undefined}
-            onClick={() => navigate(key)}
+            onClick={() => {
+              setSuggested(null);
+              navigate(key);
+            }}
           >
             {VIEWS[key]}
           </a>
@@ -58,13 +63,28 @@ export function App() {
         {state && <Diagnostics state={state} hasItems={items !== null} />}
         <main>
           {!state && <Waiting failure={failure} />}
-          {state && view === "ted" && <Now key={state.characterId} state={state} />}
+          {state && view === "ted" && (
+            <Now
+              key={state.characterId}
+              state={state}
+              items={items}
+              compareGear={(fight) => {
+                setSuggested(fight);
+                window.location.hash = "vybaveni";
+              }}
+            />
+          )}
           {state && view === "postava" && <Character state={state} items={items} />}
           {state && view === "skilly" && (
             <Skills key={state.characterId} state={state} items={items} />
           )}
           {state && view === "vybaveni" && (
-            <Equipment key={state.characterId} state={state} items={items} />
+            <Equipment
+              key={`${state.characterId} ${suggested?.enemy}`}
+              state={state}
+              items={items}
+              suggested={suggested}
+            />
           )}
           {state && view === "cile" && (
             <Goals key={state.characterId} state={state} items={items} />

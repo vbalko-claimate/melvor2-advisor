@@ -116,6 +116,18 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
 - [x] **T-32 Bojové efekty** · L · T-23, T-24 · UC-07, UC-09
   - Příprava efektů je v `src/engine/effects.ts`, simulace v `simulate.ts`.
   - Hotovo: neznámý efekt zůstal u 4 ze 192 nepřátel a souboje se slimy sedí na historii.
+- [x] **T-33 Boj na obrazovce Teď** · M · T-19, T-25, T-32 · UC-04, UC-09
+  - Výběr je v `src/engine/fight-options.ts`, karta v `src/web/FightCard.tsx`.
+  - Hotovo: návrhy obsahují nejvýš jeden souboj, vždy vhodný bez dozoru, se sestavou a dobou, na kterou vystačí zásoby.
+- [x] **T-34 Příprava na souboj a graf plánu** · L · T-28, T-32 · UC-10
+  - Hledání je v `src/engine/preparation.ts`, graf v `src/web/PlanMap.tsx` a `plan-graph.ts`.
+  - Hotovo: plán questu řekne, co si pořídit na nepřítele, na kterého hráč nemá, a kroky ukáže jako graf.
+- [x] **T-35 Bez dozoru** · M · T-19, T-33 · UC-11
+  - Výpočet je v `src/engine/unattended.ts`, obrazovka v `src/web/Away.tsx`.
+  - Hotovo: pro zadaný počet hodin appka navrhne jen to, na co vystačí zásoby, a ukáže dosažený level.
+- [x] **T-36 Priorita toho, co chybí jinde** · M · T-33, T-35 · UC-04, UC-11
+  - Hledání je v `src/engine/gaps.ts`, přehled v `src/web/Gaps.tsx`.
+  - Hotovo: level pro uzel v Astrology, quest nebo vlastněné vybavení a chybějící suroviny zvednou skill, který je doplní.
 
 ## Kudy začít
-Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Hunting má vlastní výpočet, Farming a Ranching přehled na pozadí a odchylky od měření se appka učí opravovat (T-29 až T-31). Souboje počítají i s bojovými efekty (T-32). Bez modelu zůstávají loupeže v Thievingu. Zdroje bonusů jsou přečtené, výjimky vyjmenovává plán. Pravidla z dekompilace se podle T-02 používají a ověřují na historii. Appka umí spočítat celý souboj s nepřítelem v současném vybavení (T-23) a najít nejlepší vlastněnou sestavu (T-24), vybrat nepřítele podle cíle a navrhnout další kus (T-25) a ukázat to na obrazovce Vybavení (T-26). K levelu, předmětu, dungeonu i questu umí sestavit kroky (T-27) a ukázat je na obrazovce Cíle (T-28). Všechny naplánované tasky jsou hotové.
+Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Hunting má vlastní výpočet, Farming a Ranching přehled na pozadí a odchylky od měření se appka učí opravovat (T-29 až T-31). Souboje počítají i s bojovými efekty (T-32) a nejlepší z nich je i mezi návrhy na obrazovce Teď (T-33). Bez modelu zůstávají loupeže v Thievingu. Zdroje bonusů jsou přečtené, výjimky vyjmenovává plán. Pravidla z dekompilace se podle T-02 používají a ověřují na historii. Appka umí spočítat celý souboj s nepřítelem v současném vybavení (T-23) a najít nejlepší vlastněnou sestavu (T-24), vybrat nepřítele podle cíle a navrhnout další kus (T-25) a ukázat to na obrazovce Vybavení (T-26). K levelu, předmětu, dungeonu i questu umí sestavit kroky (T-27) a ukázat je na obrazovce Cíle (T-28). Všechny naplánované tasky jsou hotové.

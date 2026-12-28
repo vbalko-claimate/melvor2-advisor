@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { GoalStep } from "../src/contracts/advice.js";
+import type {
+  FightEstimate,
+  FightOption,
+  GearAdvice,
+  GoalPlan,
+  GoalStep,
+  NextStep,
+} from "../src/contracts/advice.js";
 import type { GameId } from "../src/contracts/common.js";
 import type {
   Bonuses,
@@ -11,10 +18,11 @@ import type {
   Recipe,
   Requirement,
 } from "../src/contracts/game-data.js";
-import type { GameState } from "../src/contracts/game-state.js";
+import type { GameState, SlayerTask } from "../src/contracts/game-state.js";
 import { nextSteps } from "../src/engine/next-steps.js";
 import { checkRequirements, combineStatuses } from "../src/engine/requirements.js";
 import { skillAdvice, skillCoverage } from "../src/engine/skill-advice.js";
+import { unattended } from "../src/engine/unattended.js";
 import { normalizeGameData } from "../src/game-data/normalize.js";
 import { decodeState } from "../src/save-reader/decode-state.js";
 import { experienceForLevel } from "../src/save-reader/experience.js";
@@ -636,8 +644,10 @@ describe("nextSteps", () => {
     ],
   });
   const bank = (quantity: number) => ({ bank: [{ id: id("RawGem"), quantity, tab: 0 }] });
+  const skillSteps = (steps: NextStep[]) =>
+    steps.flatMap((step) => (step.kind === "skill" ? step : []));
   const suggest = (state: Partial<GameState>, recipes: Recipe[], excludedSkills: GameId[] = []) =>
-    nextSteps(stateWith(state), dataWith(recipes), { excludedSkills });
+    skillSteps(nextSteps(stateWith(state), dataWith(recipes), { excludedSkills }));
 
   it("zvýhodní skill, který jde kvůli cíli trénovat hned", () => {
     const step = (changes: Partial<GoalStep>): GoalStep => ({
@@ -649,6 +659,7 @@ describe("nextSteps", () => {
       done: false,
       ready: true,
       training: { skill: MINING, level: 55 },
+      fight: null,
       ...changes,
     });
     const withStep = (changes: Partial<GoalStep>) => {
@@ -656,7 +667,7 @@ describe("nextSteps", () => {
       const steps = [step(changes)];
       const goalPlan = { status: "planned", goal, steps, estimatedMs: 0, unknownSteps: 1 } as const;
       const state = stateWith({ ...levels(50, 10), ...bank(3600) });
-      return nextSteps(state, dataWith([ore, craft]), { excludedSkills: [], goalPlan });
+      return skillSteps(nextSteps(state, dataWith([ore, craft]), { excludedSkills: [], goalPlan }));
     };
     const [first, second] = withStep({});
     expect(first).toMatchObject({ reason: "goal", targetLevel: 55, action: { skill: MINING } });
@@ -719,6 +730,129 @@ describe("nextSteps", () => {
   });
 });
 
+describe("nextSteps se souboji", () => {
+  const HOUR = 3_600_000;
+  const [ATTACK, STRENGTH] = [id("Attack"), id("Strength")];
+  const option = (
+    name: string,
+    xp: Record<string, number>,
+    { foodMs = 10 * HOUR, killsPerHour = 100 } = {},
+  ): FightOption => {
+    const experiencePerHour = Object.entries(xp).map(([skill, value]) => ({
+      skill: id(skill),
+      value,
+    }));
+    const fight = { enemy: id(name), killsPerHour, experiencePerHour } as FightEstimate;
+    const gear = { style: id("Melee"), fight, supplies: null } as unknown as GearAdvice;
+    const food = { item: id("Bread"), perHour: 1, lastsForMs: foodMs };
+    return { enemy: id(name), name, area: null, gear, food };
+  };
+  const task = (name: string, killed: number, total: number): SlayerTask => ({
+    master: id("Master"),
+    enemy: id(name),
+    killed,
+    total,
+    active: true,
+  });
+  const goalStep = (changes: Partial<GoalStep>): GoalStep => ({
+    id: "a",
+    dependsOn: [],
+    description: "",
+    note: null,
+    estimatedMs: null,
+    done: false,
+    ready: true,
+    training: null,
+    fight: null,
+    ...changes,
+  });
+  const suggest = (
+    fights: FightOption[],
+    state: Partial<GameState> = {},
+    { steps = [], excluded = [] }: { steps?: GoalStep[]; excluded?: GameId[] } = {},
+  ) => {
+    const skills = [skill(ATTACK, 50), skill(STRENGTH, 50)];
+    const goal = { type: "level", skill: ATTACK, level: 1 } as const;
+    const goalPlan = { status: "planned", goal, steps, estimatedMs: 0, unknownSteps: 0 } as const;
+    const options = { excludedSkills: excluded, goalPlan, fights };
+    return nextSteps(stateWith({ skills, ...state }), dataWith([]), options).flatMap((step) =>
+      step.kind === "fight" ? step : [],
+    );
+  };
+  const weak = option("Weak", { Attack: 1000 });
+  const strong = option("Strong", { Attack: 5000 });
+
+  it("navrhne jediný souboj, při shodě ten s nejvíc XP", () => {
+    const steps = suggest([weak, strong]);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({
+      reason: "supplies",
+      option: { name: "Strong" },
+      estimatedMs: 10 * HOUR,
+      targetKills: null,
+    });
+    expect(suggest([])).toEqual([]);
+    expect(suggest([weak], {}, { excluded: [id("Combat")] })).toEqual([]);
+  });
+
+  it("slayer úkol má přednost před XP a říká, kolik zabití zbývá", () => {
+    const [step] = suggest([weak, strong], { slayerTasks: [task("Weak", 20, 70)] });
+    expect(step).toMatchObject({
+      reason: "slayerTask",
+      option: { name: "Weak" },
+      targetKills: 50,
+      estimatedMs: HOUR / 2,
+    });
+    expect(step?.reasonText).toContain("20 z 70");
+    const [done] = suggest([weak, strong], { slayerTasks: [task("Weak", 70, 70)] });
+    expect(done?.option.name).toBe("Strong");
+  });
+
+  it("neslíbí konec úkolu, na který nevystačí jídlo", () => {
+    const hungry = option("Weak", { Attack: 1000 }, { foodMs: HOUR });
+    const [step] = suggest([hungry], { slayerTasks: [task("Weak", 0, 300)] });
+    expect(step).toMatchObject({ reason: "slayerTask", targetKills: null, estimatedMs: HOUR });
+  });
+
+  it("cíl vybere souboj, který potřebný skill trénuje nejrychleji", () => {
+    const other = option("Other", { Attack: 4000, Strength: 9000 });
+    const training = { skill: ATTACK, level: 51 };
+    const steps = [goalStep({ training })];
+    const [step] = suggest([other, strong], {}, { steps });
+    expect(step).toMatchObject({
+      reason: "goal",
+      option: { name: "Strong" },
+      targetLevel: 51,
+      targetSkill: ATTACK,
+    });
+    const missing = experienceForLevel(51) - experienceForLevel(50);
+    expect(step?.estimatedMs).toBeCloseTo((missing / 5000) * HOUR);
+  });
+
+  it("cíl vybere nepřítele, kterého krok potřebuje, jen ve správném stylu", () => {
+    const fight = { enemy: id("Weak"), style: null, kills: 200 };
+    const [step] = suggest([weak, strong], {}, { steps: [goalStep({ fight })] });
+    expect(step).toMatchObject({ reason: "goal", option: { name: "Weak" }, targetKills: 200 });
+    const magic = goalStep({ fight: { ...fight, style: id("Magic") } });
+    expect(suggest([weak, strong], {}, { steps: [magic] })[0]?.option.name).toBe("Strong");
+    const waiting = goalStep({ fight, ready: false });
+    expect(suggest([weak, strong], {}, { steps: [waiting] })[0]?.option.name).toBe("Strong");
+  });
+
+  it("zaostávající skill převáží vyšší XP", () => {
+    const skills = [skill(ATTACK, 60), skill(STRENGTH, 20)];
+    const power = option("Power", { Strength: 2000 });
+    const [step] = suggest([strong, power], { skills });
+    expect(step).toMatchObject({ reason: "supplies", option: { name: "Power" } });
+    const free = { ...power, food: null };
+    expect(suggest([free], { skills })[0]).toMatchObject({
+      reason: "lagging",
+      targetLevel: 21,
+      targetSkill: STRENGTH,
+    });
+  });
+});
+
 describe("kořist", () => {
   const product = (changes: Partial<Product> = {}): Product => ({
     item: id("Fish"), // Stojí 5 GP.
@@ -771,5 +905,107 @@ describe("kořist", () => {
     const shore = recipe("fishing", "Shore", { products: [product()] });
     const special = modifier("IncreasedSpecialProductChance", 0.2, FISHING);
     expect(gp(shore, special)).toMatchObject({ base: 5, notApplied: [] });
+  });
+});
+
+describe("unattended", () => {
+  const HOUR = 3_600_000;
+  const [CRAFT, THIEVING, STRENGTH] = [id("Crafting"), id("Thieving"), id("Strength")];
+  const ore = recipe("mining", "Ore");
+  // Spotřebuje 3 600 kusů za hodinu.
+  const craft = recipe("artisan", "Bow", {
+    skill: CRAFT,
+    steps: 1,
+    ingredients: [{ id: id("RawGem"), quantity: 1 }],
+  });
+  const fightWith = (foodMs: number): FightOption => {
+    const experiencePerHour = [{ skill: STRENGTH, value: 1000 }];
+    const fight = { enemy: id("Rat"), killsPerHour: 100, experiencePerHour } as FightEstimate;
+    const gear = { style: id("Melee"), fight, supplies: null } as unknown as GearAdvice;
+    const food = { item: id("Bread"), perHour: 1, lastsForMs: foodMs };
+    return { enemy: id("Rat"), name: "Rat", area: null, gear, food };
+  };
+  const plan = (
+    hours: number,
+    {
+      gems = 0,
+      state = {},
+      recipes = [ore, craft],
+      ...options
+    }: Partial<Parameters<typeof unattended>[2]> & {
+      gems?: number;
+      state?: Partial<GameState>;
+      recipes?: Recipe[];
+    } = {},
+  ) =>
+    unattended(
+      stateWith({
+        skills: [skill(MINING, 50), skill(CRAFT, 20), skill(STRENGTH, 20), skill(THIEVING, 20)],
+        bank: [{ id: id("RawGem"), quantity: gems, tab: 0 }],
+        ...state,
+      }),
+      dataWith(recipes),
+      { excludedSkills: [], ...options, durationMs: hours * HOUR },
+    );
+  const names = (list: ReturnType<typeof plan>["options"]) =>
+    list.map((entry) => (entry.kind === "skill" ? entry.action.name : entry.option.name));
+
+  it("doporučí jen to, na co zásoby vystačí i s rezervou", () => {
+    const enough = plan(8, { gems: 3600 * 9 });
+    expect(names(enough.options)).toEqual(["Bow", "Ore"]);
+    expect(enough.options[1]).toMatchObject({ lastsForMs: null, reasonText: null });
+    // Přesně 8 hodin je málo, s levely se výroba zrychluje.
+    const tight = plan(8, { gems: 3600 * 8 });
+    expect(names(tight.options)).toEqual(["Ore"]);
+    expect(names(tight.tooShort)).toEqual(["Bow"]);
+  });
+
+  it("postup počítá jen do konce zásob", () => {
+    const [short] = plan(8, { gems: 3600 * 2 }).tooShort;
+    const [entry] = short?.progress ?? [];
+    expect(entry).toMatchObject({ skill: CRAFT, fromLevel: 20 });
+    expect(entry?.experience).toBeCloseTo(72_000);
+    const reached = entry?.toLevel ?? 0;
+    const total = experienceForLevel(20) + 72_000;
+    expect(experienceForLevel(reached)).toBeLessThanOrEqual(total);
+    expect(experienceForLevel(reached + 1)).toBeGreaterThan(total);
+  });
+
+  it("souboj omezí jídlem a zvýhodní slayer úkol, který zabere celou dobu", () => {
+    expect(names(plan(8, { fights: [fightWith(5 * HOUR)] }).tooShort)).toContain("Rat");
+    const slayerTasks: SlayerTask[] = [
+      { master: id("Master"), enemy: id("Rat"), killed: 0, total: 5000, active: true },
+    ];
+    const [first] = plan(8, { fights: [fightWith(20 * HOUR)], state: { slayerTasks } }).options;
+    expect(first).toMatchObject({ kind: "fight", kills: 800 });
+    expect(first?.reasonText).toContain("5000");
+    const without = plan(8, { fights: [fightWith(20 * HOUR)], excludedSkills: [id("Combat")] });
+    expect(names(without.options)).not.toContain("Rat");
+  });
+
+  it("krátký krok k cíli celou noc nepřeváží, dlouhý ano", () => {
+    const firstFor = (target: number) => {
+      const training = { skill: MINING, level: target };
+      const step = { training, fight: null, ready: true } as GoalStep;
+      const goal = { type: "level", ...training } as const;
+      const goalPlan: GoalPlan = {
+        status: "planned",
+        goal,
+        steps: [step],
+        estimatedMs: 0,
+        unknownSteps: 0,
+      };
+      return names(plan(8, { gems: 3600 * 9, goalPlan }).options)[0];
+    };
+    expect(firstFor(51)).toBe("Bow");
+    expect(firstFor(80)).toBe("Ore");
+  });
+
+  it("skill, který postavu zraňuje, bez dozoru nedoporučí a řekne proč", () => {
+    const rob = recipe("artisan", "Rob", { skill: THIEVING, steps: 1 });
+    const { options, unsuitable } = plan(8, { recipes: [rob, craft] });
+    expect(options).toEqual([]);
+    expect(unsuitable.map((entry) => entry.skill).sort()).toEqual([CRAFT, THIEVING]);
+    expect(unsuitable.find((entry) => entry.skill === THIEVING)?.reason).toContain("zraní");
   });
 });

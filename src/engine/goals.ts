@@ -1,20 +1,27 @@
-import type { Goal, GoalPlan, GoalStep } from "../contracts/advice.js";
+import type { Goal, GoalFight, GoalPlan, GoalStep } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameData, Requirement } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
+import { Acquirer } from "./acquisition.js";
 import { Scout } from "./enemies.js";
 import { ownedQuantities } from "./gear.js";
 import {
   count,
   DUNGEON_COMPLETED,
+  fightKey,
   GoalGraph,
   type GoalNode,
   itemKey,
+  type Preparations,
   type Route,
 } from "./goal-graph.js";
+import { type ItemCost, type Preparation, Preparer } from "./preparation.js";
 
 /** Přirážka za neznámý čas nebo příliš silného nepřítele, ať má přednost jistější cesta. */
 const UNKNOWN_MS = 20 * 3_600_000;
+/** Kolik soubojů z jednoho plánu se připravuje. Na další dojde, až budou blíž. */
+const MAX_PREPARED = 2;
+const PREPARATION_MS = 15 * 60_000;
 
 /** Nejlevnější známé splnění uzlu. Vše, na čem závisí, má nižší pořadí. */
 interface Solution {
@@ -42,13 +49,80 @@ export function planGoal(
   data: GameData,
   goal: Goal,
   scout = new Scout(state, data),
+  cache = new PreparationCache(),
 ): GoalPlan {
   const invalid = validate(goal, state, data);
   if (invalid) return { status: "impossible", goal, reason: invalid };
-  const plan = new Planner(state, new GoalGraph(state, data, scout)).plan(goal);
-  if (plan.status === "planned") return plan;
-  // Jinak získat nejde, zkusí se tedy i kořist z boje.
-  return new Planner(state, new GoalGraph(state, data, scout, { allDrops: true })).plan(goal);
+  const attempt = (preparations: Preparations) => {
+    const plan = new Planner(state, new GoalGraph(state, data, scout, { preparations })).plan(goal);
+    if (plan.status === "planned") return plan;
+    // Jinak získat nejde, zkusí se tedy i kořist z boje.
+    const options = { allDrops: true, preparations };
+    return new Planner(state, new GoalGraph(state, data, scout, options)).plan(goal);
+  };
+  const plan = attempt(new Map());
+  const hard = hardFights(plan, scout);
+  return hard.length > 0 ? attempt(prepareFor(hard, state, data, scout, cache)) : plan;
+}
+
+/** Souboje z plánu, na které hráč teď nemá. */
+function hardFights(plan: GoalPlan, scout: Scout): GoalFight[] {
+  const steps = plan.status === "planned" ? plan.steps : [];
+  return steps
+    .flatMap(({ done, fight }) => (fight && !done ? fight : []))
+    .filter(({ enemy, style }) => {
+      const gear = scout.styles(enemy).find((entry) => !style || entry.style === style);
+      return !gear || gear.safety === "unsafe";
+    });
+}
+
+/** Příprava na jeden souboj trvá vteřiny, proto se hledá jen pro první z nich. */
+function prepareFor(
+  fights: readonly GoalFight[],
+  state: GameState,
+  data: GameData,
+  scout: Scout,
+  cache: PreparationCache,
+): Preparations {
+  const found = new Map<string, readonly Preparation[]>();
+  let costs: ItemCost | null = null;
+  const cost: ItemCost = (item) => {
+    costs ??= itemCosts(state, data, scout);
+    return costs(item);
+  };
+  const preparer = new Preparer(state, data, scout, cost);
+  let searched = 0;
+  for (const fight of fights) {
+    const { enemy, style } = fight;
+    const kills = Math.max(1, Math.ceil(fight.kills));
+    const key = fightKey(fight);
+    const today = preparer.today(enemy, kills, style);
+    if (today.length > 0) {
+      found.set(key, today);
+    } else if (searched < MAX_PREPARED) {
+      searched += 1;
+      found.set(
+        key,
+        cache.get(state, `${key} ${kills}`, () => preparer.prepare(enemy, kills, style)),
+      );
+    }
+  }
+  return found;
+}
+
+/** Nalezená příprava platí dál, i když se save mění. Co už je hotové, pozná plán sám. */
+export class PreparationCache {
+  readonly #entries = new Map<string, { savedAt: number; found: Preparation[] }>();
+
+  get({ characterId, savedAt }: GameState, key: string, find: () => Preparation[]): Preparation[] {
+    const full = `${characterId} ${key}`;
+    const now = Date.parse(savedAt);
+    const known = this.#entries.get(full);
+    if (known && Math.abs(now - known.savedAt) < PREPARATION_MS) return known.found;
+    const found = find();
+    this.#entries.set(full, { savedAt: now, found });
+    return found;
+  }
 }
 
 function validate(goal: Goal, state: GameState, data: GameData): string | null {
@@ -64,10 +138,16 @@ function validate(goal: Goal, state: GameState, data: GameData): string | null {
       return data.dungeons.has(goal.dungeon) ? null : "Tenhle dungeon v herních datech není.";
     case "quest":
       return data.quests.has(goal.quest) ? null : "Tenhle quest v herních datech není.";
+    case "enemy":
+      return data.enemies.has(goal.enemy) ? null : "Tenhle nepřítel v herních datech není.";
+    case "action":
+      return data.recipes.get(goal.skill)?.has(goal.recipe)
+        ? null
+        : "Tahle akce v herních datech není.";
   }
 }
 
-function toRequirement(goal: Exclude<Goal, { type: "item" }>): Requirement {
+function toRequirement(goal: Extract<Goal, { type: "level" | "dungeon" | "quest" }>): Requirement {
   switch (goal.type) {
     case "level":
       return goal;
@@ -78,6 +158,17 @@ function toRequirement(goal: Exclude<Goal, { type: "item" }>): Requirement {
     case "quest":
       return { type: "questComplete", quest: goal.quest };
   }
+}
+
+/** Odhad času na jeden kus. Co jde získat hned, počítá i se zásobami v bance. */
+export function itemCosts(state: GameState, data: GameData, scout: Scout): ItemCost {
+  const acquirer = new Acquirer(state, data, scout);
+  const items = [...data.items.values()].filter(({ equipment }) => equipment).map(({ id }) => id);
+  const solved = new Planner(state, new GoalGraph(state, data, scout)).costs(items);
+  return (item) => {
+    const now = acquirer.acquire(item, 1)?.estimatedMs ?? Number.POSITIVE_INFINITY;
+    return Math.min(now, solved.get(item) ?? Number.POSITIVE_INFINITY);
+  };
 }
 
 class Planner {
@@ -91,11 +182,22 @@ class Planner {
     this.#owned = owned;
   }
 
+  /** Čas na jeden kus od nuly. Chybí u věcí, které získat nejde. */
+  costs(items: readonly GameId[]): Map<GameId, number> {
+    const nodes = this.#reachable(items.map((item) => this.#graph.item(item)));
+    const solutions = this.#solve(nodes, null, new Set(nodes.keys()));
+    return new Map(
+      items.flatMap((item) => {
+        const cost = solutions.get(itemKey(item))?.cost;
+        return cost === undefined ? [] : [[item, cost] as const];
+      }),
+    );
+  }
+
   plan(goal: Goal): GoalPlan {
-    const root =
-      goal.type === "item" ? this.#graph.item(goal.item) : this.#graph.require(toRequirement(goal));
+    const root = this.#root(goal);
     const quantity = goal.type === "item" ? goal.quantity : 1;
-    const nodes = this.#reachable(root);
+    const nodes = this.#reachable([root]);
     /** Věci bez zdroje, kterých hráč nemá dost. */
     const exhausted = new Set<string>();
     while (true) {
@@ -120,9 +222,22 @@ class Planner {
     }
   }
 
-  #reachable(root: string): Map<string, GoalNode> {
+  #root(goal: Goal): string {
+    switch (goal.type) {
+      case "item":
+        return this.#graph.item(goal.item);
+      case "enemy":
+        return this.#graph.victory(goal.enemy);
+      case "action":
+        return this.#graph.action(goal.skill, goal.recipe);
+      default:
+        return this.#graph.require(toRequirement(goal));
+    }
+  }
+
+  #reachable(roots: string[]): Map<string, GoalNode> {
     const nodes = new Map<string, GoalNode>();
-    const queue = [root];
+    const queue = [...roots];
     for (let key = queue.pop(); key !== undefined; key = queue.pop()) {
       if (nodes.has(key)) continue;
       const node = this.#graph.node(key);
@@ -141,7 +256,8 @@ class Planner {
    */
   #solve(
     nodes: ReadonlyMap<string, GoalNode>,
-    root: string,
+    /** Null vyřeší všechno, co jde. */
+    root: string | null,
     exhausted: ReadonlySet<string>,
   ): Map<string, Solution> {
     const solutions = new Map<string, Solution>();
@@ -160,7 +276,7 @@ class Planner {
         if (inputs.size === 0) offer(key, combine(node, route, solutions));
       }
     }
-    while (!solutions.has(root)) {
+    while (root === null || !solutions.has(root)) {
       let next: string | null = null;
       let cost = Number.POSITIVE_INFINITY;
       for (const [key, option] of open) {
@@ -358,6 +474,7 @@ function toSteps(choices: ReadonlyMap<string, Choice>, root: string): GoalStep[]
       done: route === null,
       ready: route !== null && dependsOn.every((id) => steps.get(id)?.done),
       training: node.training ?? null,
+      fight: route?.fight ? { ...route.fight, kills: Math.ceil(route.fight.kills * runs) } : null,
     });
     return [key];
   };

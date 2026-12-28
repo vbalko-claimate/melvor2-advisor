@@ -8,7 +8,10 @@ const isCount = (value: unknown): value is number =>
 /** Ověří tvar cíle z dotazu nebo z úložiště prohlížeče. Neznámé klíče zahodí. */
 export function parseGoal(value: unknown): Goal | null {
   if (typeof value !== "object" || value === null) return null;
-  const { type, skill, level, item, quantity, dungeon, quest } = value as Record<string, unknown>;
+  const { type, skill, level, item, quantity, dungeon, quest, enemy, recipe } = value as Record<
+    string,
+    unknown
+  >;
   switch (type) {
     case "level":
       return isId(skill) && isCount(level) ? { type, skill, level } : null;
@@ -18,6 +21,10 @@ export function parseGoal(value: unknown): Goal | null {
       return isId(dungeon) ? { type, dungeon } : null;
     case "quest":
       return isId(quest) ? { type, quest } : null;
+    case "enemy":
+      return isId(enemy) ? { type, enemy } : null;
+    case "action":
+      return isId(skill) && isId(recipe) ? { type, skill, recipe } : null;
     default:
       return null;
   }

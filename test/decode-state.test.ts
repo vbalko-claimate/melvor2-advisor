@@ -186,7 +186,8 @@ describe("decodeState", () => {
             .bytes(new Uint8Array(16))
             .int32(1)
             .string("MelvorBase:Terra")
-            .bytes(new Uint8Array(12))
+            .int32(0)
+            .float64(66)
             .int32(1)
             .string("MelvorBase:TerraA1")
             .int32(1)
@@ -212,6 +213,7 @@ describe("decodeState", () => {
       food: [{ entity: "MelvorBase:Fishing", item: "MelvorBase:Trout" }],
       techniques: [{ id: "MelvorBase:Climbing", experience: 124, level: 2 }],
       astrologyNodes: ["MelvorBase:TerraA1", "MelvorBase:TerraMajor1"],
+      constellations: [{ id: "MelvorBase:Terra", knowledge: 66 }],
       statistics: [
         {
           skill: "MelvorBase:Mining",

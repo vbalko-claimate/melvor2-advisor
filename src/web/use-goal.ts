@@ -24,6 +24,15 @@ export function useGoal(characterId: string): [Goal | null, (goal: Goal | null) 
   return [goal, update];
 }
 
+/** Nastaví cíl a přejde na jeho plán. */
+export function usePlanner(characterId: string): (goal: Goal) => void {
+  const [, setGoal] = useGoal(characterId);
+  return (goal) => {
+    setGoal(goal);
+    window.location.hash = "cile";
+  };
+}
+
 function readGoal(key: string): Goal | null {
   try {
     return parseGoal(JSON.parse(localStorage.getItem(key) ?? "null"));

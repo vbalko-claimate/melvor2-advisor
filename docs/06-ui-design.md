@@ -51,7 +51,11 @@ Názvy a základní hodnoty akcí odpovídají hře. Postava, její stav, bojov�
 
 Výběr cíle boje (UC-09) prototyp také neukazuje. V appce je pod sestavou: přepínač XP, GP, slayer úkol a předmět, pod ním zvlášť nepřátelé bezpeční bez dozoru a jen s dozorem.
 
-Zadání cíle (UC-10) je v appce pod plánem: přepínač level, předmět, dungeon a quest, výběr a u levelu nebo předmětu číslo. Bez cíle je výběr na obrazovce sám. Nad ním jsou zbývající kroky, hotové jsou sbalené pod nimi. Kroky, které na nic nečekají, mají štítek „na řadě“.
+Obrazovka Teď má nahoře přepínač Teď a Bez dozoru (UC-11). Bez dozoru se zadá počet hodin. Hlavní návrh vypadá stejně jako jinde, pod ním jsou tabulky toho, co vydrží, co skončí dřív a co se bez dozoru nehodí. Obě části končí přehledem „Co ti kde chybí“: co chybí a proč to hráč potřebuje.
+
+Zadání cíle (UC-10) je v appce pod plánem: přepínač level, předmět, dungeon, quest a nepřítel, výběr a u levelu nebo předmětu číslo. Bez cíle je výběr na obrazovce sám. Nad ním jsou zbývající kroky, hotové jsou sbalené pod nimi. Kroky, které na nic nečekají, mají štítek „na řadě“.
+
+Plán je nejdřív graf: vpravo cíl, před ním kroky, které k němu vedou, čáry ukazují, co na čem závisí. Čím jde začít, má zelený okraj a štítek „na řadě“. Vybraný krok má pod grafem podrobnosti. Přepínač ukáže tytéž kroky jako seznam. Naplánovat jde i z Vybavení u příliš silného nepřítele a ze Skillů u zamčené akce.
 
 Farming a Ranching mají v části Skilly vlastní přehled: nahoře co běží a co čeká na hráče, pod tím volby po druzích záhonů nebo zvířata. Číslo opravené podle měření má poznámku v tabulce a vysvětlení v rozpisu.
 

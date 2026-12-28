@@ -30,7 +30,7 @@ const WITHOUT_MODEL: Record<GameId, string> = {
   "MelvorBase:Defence": COMBAT,
   "MelvorBase:Hitpoints": COMBAT,
   "MelvorBase:Magic": COMBAT,
-  "MelvorBase:Prayer": COMBAT,
+  "MelvorBase:Prayer": "Roste při boji se zapnutou modlitbou. Její XP appka zatím nepočítá.",
   "MelvorBase:Ranged": COMBAT,
   "MelvorBase:Slayer": "Roste za slayer úkoly. Ty se losují, takže čas odhadnout nejde.",
   "MelvorBase:Strength": COMBAT,
@@ -87,7 +87,11 @@ export function skillCoverage(data: GameData): SkillCoverage {
     passive,
     unsupported: [...known]
       .filter((skill) => !supported.includes(skill) && !passive.includes(skill))
-      .map((skill) => ({ skill, reason: unsupportedReason(skill) })),
+      .map((skill) => ({
+        skill,
+        reason: unsupportedReason(skill),
+        byFighting: WITHOUT_MODEL[skill] === COMBAT,
+      })),
   };
 }
 

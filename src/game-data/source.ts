@@ -68,6 +68,13 @@ export class Source {
     });
   }
 
+  numbers(key: string): number[] {
+    return this.#array(key).map((value) => {
+      if (typeof value !== "number") throw this.#error(key, "seznam čísel");
+      return value;
+    });
+  }
+
   length(key: string): number {
     return this.#array(key).length;
   }

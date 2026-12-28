@@ -15,6 +15,7 @@ import { Passive } from "./Passive.js";
 import { requirementText } from "./requirement-text.js";
 import { sceneFor } from "./scenes.js";
 import type { Items } from "./use-character.js";
+import { usePlanner } from "./use-goal.js";
 import { useSkillAdvice, useSkillCoverage } from "./use-skill-advice.js";
 
 /** Kolik zamčených akcí ukázat, než si hráč řekne o všechny. */
@@ -29,6 +30,7 @@ interface SkillsProps {
 
 export function Skills({ state, items }: SkillsProps) {
   const { supported, passive, unsupported } = useSkillCoverage();
+  const plan = usePlanner(state.characterId);
   const [selected, setSelected] = useState<GameId | null>(null);
   const [metric, setMetric] = useState<SkillMetric>("xpPerHour");
   const [onlySupplied, setOnlySupplied] = useState(true);
@@ -124,7 +126,12 @@ export function Skills({ state, items }: SkillsProps) {
               Tyhle akce spočítat neumí: {loaded.advice.withoutModel.join(", ")}.
             </p>
           )}
-          <Upcoming key={skill} actions={loaded.advice.upcoming} items={items} />
+          <Upcoming
+            key={skill}
+            actions={loaded.advice.upcoming}
+            items={items}
+            plan={(action) => plan({ type: "action", ...action })}
+          />
         </>
       )}
       {detail && opened && (
@@ -325,7 +332,15 @@ function suppliesText({ missing, lastsForMs }: Supplies, items: Items | null): s
   return `chybí ${list.join(", ")}`;
 }
 
-function Upcoming({ actions, items }: { actions: ActionAdvice[]; items: Items | null }) {
+function Upcoming({
+  actions,
+  items,
+  plan,
+}: {
+  actions: ActionAdvice[];
+  items: Items | null;
+  plan(action: Pick<ActionAdvice, "skill" | "recipe">): void;
+}) {
   const [expanded, setExpanded] = useState(false);
   if (actions.length === 0) return null;
   const visible = expanded ? actions : actions.slice(0, UPCOMING_LIMIT);
@@ -343,9 +358,19 @@ function Upcoming({ actions, items }: { actions: ActionAdvice[]; items: Items | 
           </tr>
         </thead>
         <tbody>
-          {visible.map(({ recipe, name, requirements, xpPerHour }) => (
+          {visible.map(({ skill, recipe, name, requirements, xpPerHour }) => (
             <tr key={recipe}>
-              <td>{name}</td>
+              <td>
+                {name}{" "}
+                <button
+                  type="button"
+                  className="link"
+                  aria-label={`Naplánovat ${name}`}
+                  onClick={() => plan({ skill, recipe })}
+                >
+                  Naplánovat
+                </button>
+              </td>
               <td>
                 {requirements
                   .filter(({ status }) => status !== "met")

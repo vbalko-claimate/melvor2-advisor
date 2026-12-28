@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import type { Goal, Measurement, NextStep } from "../contracts/advice.js";
+import type { Goal, Measurement, NextAdvice, UnattendedAdvice } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameState } from "../contracts/game-state.js";
 import { type ApiFailure, get } from "./api.js";
 
-interface Loaded {
-  steps: NextStep[];
+interface Loaded extends NextAdvice {
   measurements: Measurement[];
 }
 
-/** Návrhy napříč skilly, které počítají i s cílem. Přepočítají se s každým novým savem. */
+/**
+ * Návrhy, které počítají i s cílem. Přepočítají se s každým novým savem.
+ * Souboje se napoprvé hledají vteřiny, do té doby jsou vidět jen skilly.
+ */
 export function useNextSteps(
   { characterId, savedAt }: GameState,
   excluded: readonly GameId[],
@@ -21,28 +23,72 @@ export function useNextSteps(
   // biome-ignore lint/correctness/useExhaustiveDependencies: nový save znamená nový výpočet
   useEffect(() => {
     let active = true;
-    const load = async () => {
-      const [steps, measurements] = await Promise.all([
+    const load = async (fights: boolean) => {
+      const [advice, measurements] = await Promise.all([
         get<"GET /api/advice/next">("/api/advice/next", {
           character: characterId,
           exclude: excluded,
+          ...(fights && { fights: "1" }),
           ...(goal && { goal: JSON.stringify(goal) }),
         }),
         get<"GET /api/measurements">("/api/measurements", { character: characterId }),
       ]);
       if (!active) return;
-      setFailure(steps.ok ? null : steps.error);
-      if (steps.ok) {
-        setLoaded({ steps: steps.data, measurements: measurements.ok ? measurements.data : [] });
+      setFailure(advice.ok ? null : advice.error);
+      if (advice.ok) {
+        setLoaded({ ...advice.data, measurements: measurements.ok ? measurements.data : [] });
       }
     };
-    load();
+    const start = async () => {
+      if (!loaded) await load(false);
+      if (active) await load(true);
+    };
+    start();
     return () => {
       active = false;
     };
   }, [characterId, savedAt, excluded, goal]);
 
   return { loaded, failure };
+}
+
+/** Co vydrží bez dozoru. Souboje se i tady doplní až po skillech. */
+export function useUnattended(
+  { characterId, savedAt }: GameState,
+  excluded: readonly GameId[],
+  goal: Goal | null,
+  hours: number | null,
+) {
+  const [advice, setAdvice] = useState<UnattendedAdvice | null>(null);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: nový save znamená nový výpočet
+  useEffect(() => {
+    if (hours === null) return;
+    let active = true;
+    const load = async (fights: boolean) => {
+      const result = await get<"GET /api/advice/unattended">("/api/advice/unattended", {
+        character: characterId,
+        hours: String(hours),
+        exclude: excluded,
+        ...(fights && { fights: "1" }),
+        ...(goal && { goal: JSON.stringify(goal) }),
+      });
+      if (!active) return;
+      setFailure(result.ok ? null : result.error);
+      if (result.ok) setAdvice(result.data);
+    };
+    const start = async () => {
+      if (!advice) await load(false);
+      if (active) await load(true);
+    };
+    start();
+    return () => {
+      active = false;
+    };
+  }, [characterId, savedAt, excluded, goal, hours]);
+
+  return { advice, failure };
 }
 
 /** Vyřazené skilly si prohlížeč pamatuje pro každou postavu zvlášť. */

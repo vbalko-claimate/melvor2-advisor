@@ -20,7 +20,8 @@ export interface GameData {
   dungeons: ReadonlyMap<GameId, Dungeon>;
   quests: ReadonlyMap<GameId, Quest>;
   pets: ReadonlyMap<GameId, BonusSource>;
-  astrologyNodes: ReadonlyMap<GameId, BonusSource>;
+  astrologyNodes: ReadonlyMap<GameId, AstrologyNode>;
+  constellations: ReadonlyMap<GameId, Constellation>;
   prayers: ReadonlyMap<GameId, BonusSource>;
   /** Techniky Agility. Bonus platí na překážce, na kterou technika stačí. */
   techniques: ReadonlyMap<GameId, Technique>;
@@ -506,6 +507,19 @@ export interface BonusSource {
   id: GameId;
   name: string;
   bonuses: Bonuses;
+}
+
+export interface AstrologyNode extends BonusSource {
+  /** Podmínky k odemčení, např. level skillu, ke kterému uzel patří. */
+  requirements: Requirement[];
+}
+
+export interface Constellation {
+  id: GameId;
+  name: string;
+  /** Kolik poznatků je potřeba na první, druhý a další malý uzel. */
+  unlockKnowledge: number[];
+  minorNodes: GameId[];
 }
 
 export interface Technique extends BonusSource {

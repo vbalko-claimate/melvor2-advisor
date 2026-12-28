@@ -6,7 +6,16 @@ import type { GameState, QuestProgress } from "../src/contracts/game-state.js";
 import { DUNGEON_COMPLETED } from "../src/engine/goal-graph.js";
 import { planGoal } from "../src/engine/goals.js";
 import { experienceForLevel } from "../src/save-reader/experience.js";
-import { combat, gear, quantities, type Setup, setUp } from "./support/combat-data.js";
+import {
+  combat,
+  gear,
+  quantities,
+  rat,
+  type Setup,
+  setUp,
+  sword,
+  weapon,
+} from "./support/combat-data.js";
 import { id } from "./support/game-data-source.js";
 
 const MINING = id("Mining");
@@ -181,6 +190,73 @@ describe("planGoal", () => {
     expect(with_(either(35, 90))).toEqual(["– Vytrénuj Mining na level 35", "– Získej 1× Bar"]);
   });
 
+  it("nepřítele naplánuje i s kusem, který na něj chybí", () => {
+    const hammer = weapon("Hammer", "Sword", {
+      stats: { AttackInterval: 2400, MeleeStrengthBonus: 200 },
+    });
+    const golem = rat({
+      id: id("Golem"),
+      name: "Golem",
+      levels: quantities({ Hitpoints: 20, Attack: 1, Strength: 1, Defence: 1 }),
+      stats: quantities({ AttackInterval: 3000, Armour: 60 }),
+    });
+    const cave = {
+      id: id("Cave"),
+      name: "Cave",
+      enemies: [golem.id],
+      darkness: 0,
+      passives: [],
+      effect: null,
+      requirements: [],
+    };
+    const bread = { ...thing("Bread"), healing: 50 };
+    const goal: Goal = { type: "enemy", enemy: golem.id };
+    const world = {
+      items: [],
+      recipes: [mine("Forge", "Hammer", { requirements: [level(MINING, 40)] })],
+      data: {
+        items: new Map([sword, hammer, bread].map((item) => [item.id, item])),
+        enemies: new Map([[golem.id, golem]]),
+        combat: { ...combat, areas: new Map([[cave.id, cave]]) },
+      },
+    };
+    const own = (names: string[]) => ({
+      skills: ["Mining", "Attack", "Strength", "Defence", "Hitpoints"].map((name) => ({
+        id: id(name),
+        level: 30,
+        experience: experienceForLevel(30),
+      })),
+      bank: names.map((name) => ({ id: id(name), quantity: 500, tab: 0 })),
+    });
+    const result = plan(goal, { ...world, state: own(["Sword", "Bread"]) });
+    expect(texts(result)).toEqual([
+      "– Vytrénuj Mining na level 40",
+      "– Získej 1× Hammer",
+      "– Obleč se na Golem",
+      "– Poraz Golem",
+    ]);
+    const last = result.status === "planned" ? result.steps.at(-1) : null;
+    expect(last?.note).toContain("Bread");
+    // S kladivem v bance už zbývá jen souboj.
+    expect(texts(plan(goal, { ...world, state: own(["Sword", "Hammer", "Bread"]) }))).toEqual([
+      "– Poraz Golem",
+    ]);
+    const without = { ...world, recipes: [], state: own(["Sword", "Bread"]) };
+    expect(reasonOf(plan(goal, without))).toContain("128 hodin");
+  });
+
+  it("zamčenou akci naplánuje od levelu až po surovinu", () => {
+    const goal: Goal = { type: "action", skill: MINING, recipe: bar.id };
+    const world = { items: ["Ore", "Bar"], recipes: [ore, bar] };
+    expect(texts(plan(goal, world))).toEqual([
+      "– Vytrénuj Mining na level 40",
+      "– Získej 2× Ore",
+      "– Mining: Bar",
+    ]);
+    const unknown: Goal = { type: "action", skill: MINING, recipe: id("Nic") };
+    expect(reasonOf(plan(unknown, world))).toContain("herních datech není");
+  });
+
   it("dungeon odemkne přes zabití a po dokončení je hotový", () => {
     const camp = {
       id: id("Camp"),
@@ -212,6 +288,19 @@ describe("planGoal", () => {
     const goal: Goal = { type: "dungeon", dungeon: camp.id };
     const result = plan(goal, world);
     expect(texts(result)).toEqual(["– Poraz 5× Rat", "– Dokonči dungeon Camp"]);
+    // Souboj nese krok i beze zbraně, návrhy z něj berou jen zvládnutelné.
+    const fightsOf = (made: ReturnType<typeof plan>) =>
+      made.status === "planned" ? made.steps.map(({ fight }) => fight) : [];
+    expect(fightsOf(result)).toEqual([{ enemy: id("Rat"), style: null, kills: 5 }, null]);
+    const armed = {
+      ...world,
+      data: { ...world.data, items: new Map([[sword.id, sword]]) },
+      state: { bank: [{ id: sword.id, quantity: 1, tab: 0 }] },
+    };
+    expect(fightsOf(plan(goal, armed))).toEqual([
+      { enemy: id("Rat"), style: null, kills: 5 },
+      null,
+    ]);
     // Kdyby krysa žila jen v tomhle dungeonu, nešlo by ji zabít dřív.
     expect(reasonOf(plan(goal, { items: [], data: { dungeons } }))).toContain("Kruh");
     const values = [{ statistic: DUNGEON_COMPLETED, object: camp.id, value: 1 }];

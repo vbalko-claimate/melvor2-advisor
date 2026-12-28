@@ -72,7 +72,8 @@ export interface SkillCoverage {
   supported: GameId[];
   /** Rostou na pozadí, takže mají vlastní přehled místo srovnání akcí. */
   passive: GameId[];
-  unsupported: { skill: GameId; reason: string }[];
+  /** `byFighting` mají skilly, které v návrzích zastupuje souboj. */
+  unsupported: { skill: GameId; reason: string; byFighting: boolean }[];
 }
 
 /** Přehled Farmingu nebo Ranchingu. */
@@ -120,16 +121,105 @@ export interface PassiveOption {
   price: Quantity[];
 }
 
-export interface NextStep {
-  action: ActionAdvice;
-  reason: "goal" | "unlock" | "supplies" | "lagging";
+/** Level nebo předmět, na kterém stojí něco jinde. */
+export interface Gap {
+  need:
+    | { type: "level"; skill: GameId; level: number }
+    | {
+        type: "item";
+        item: GameId;
+        quantity: number;
+        /** Čím ho jde teď získat. */
+        source: { skill: GameId; recipe: GameId };
+        estimatedMs: DurationMs;
+      };
+  /** Kde to chybí a co to přinese. */
   reasonText: string;
-  /** Čas do `targetLevel`, nebo do spotřebování surovin. */
+  /** Jak moc to pomůže, 0–1. */
+  strength: number;
+}
+
+interface NextStepBase {
+  /** `gap`: chybí to jinde, viz `Gap`. */
+  reason: "goal" | "gap" | "slayerTask" | "unlock" | "supplies" | "lagging";
+  reasonText: string;
+  /** Čas do `targetLevel`, do posledního zabití, nebo do spotřebování zásob. */
   estimatedMs: DurationMs;
   /** Null, pokud suroviny dojdou dřív, než by hráč dosáhl dalšího levelu, nebo o level nejde. */
   targetLevel: number | null;
   /** Skóre 0–1 podle design plánu. */
   score: number;
+}
+
+export interface SkillStep extends NextStepBase {
+  kind: "skill";
+  action: ActionAdvice;
+  /** Kolik čeho je potřeba, když jde o předmět, který chybí jinde. */
+  targetItem: Quantity | null;
+}
+
+export interface FightStep extends NextStepBase {
+  kind: "fight";
+  option: FightOption;
+  /** Skill, kterého se týká `targetLevel`. */
+  targetSkill: GameId | null;
+  /** Kolik zabití zbývá do konce úkolu nebo kroku plánu. Null, když o ně nejde. */
+  targetKills: number | null;
+}
+
+/** Jeden návrh, co dělat teď. */
+export type NextStep = SkillStep | FightStep;
+
+export interface NextAdvice {
+  /** Nejvýše tři, od nejdůležitějšího. Souboj je mezi nimi nejvýš jeden. */
+  steps: NextStep[];
+  /** Jestli návrhy počítají i se souboji. `none`: žádný teď nejde vést bez dozoru. */
+  fights: "included" | "none" | "skipped";
+  /** Co všechno někde chybí, od nejdůležitějšího. */
+  gaps: Gap[];
+}
+
+interface UnattendedBase {
+  /** Proč zrovna tohle. Null, když rozhodl jen postup. */
+  reasonText: string | null;
+  /** Na jak dlouho vystačí zásoby. Null, když nic nespotřebovává. */
+  lastsForMs: DurationMs | null;
+  /** Kolik přibude za celou dobu, nebo než dojdou zásoby. Od největšího postupu. */
+  progress: { skill: GameId; experience: number; fromLevel: number; toLevel: number }[];
+  score: number;
+}
+
+/** Co nechat běžet bez zásahu hráče. */
+export type UnattendedOption = UnattendedBase &
+  ({ kind: "skill"; action: ActionAdvice } | { kind: "fight"; option: FightOption; kills: number });
+
+export interface UnattendedAdvice {
+  durationMs: DurationMs;
+  /** Vydrží celou dobu, od nejlepšího. Z každého skillu jedna akce a k tomu jeden souboj. */
+  options: UnattendedOption[];
+  /** Zásoby dojdou dřív. Jen když ze skillu nic nevydrží, nebo by tohle i tak přineslo víc. */
+  tooShort: UnattendedOption[];
+  /** Skilly, které bez dozoru doporučit nejde. */
+  unsuitable: { skill: GameId; reason: string }[];
+  fights: NextAdvice["fights"];
+  gaps: Gap[];
+}
+
+/** Souboj vhodný bez dozoru i se sestavou. */
+export interface FightOption {
+  enemy: GameId;
+  name: string;
+  area: string | null;
+  gear: GearAdvice;
+  /** Viz `IdleCheck`. */
+  food: IdleCheck["food"];
+}
+
+/** Skilly a nepřátelé, které teď potřebuje cíl. */
+export interface WantedFights {
+  skills: GameId[];
+  /** Styl je vyplněný, když ho krok vyžaduje. */
+  enemies: { enemy: GameId; style: GameId | null }[];
 }
 
 export interface Measurement {
@@ -315,7 +405,11 @@ export type Goal =
   | { type: "level"; skill: GameId; level: number }
   | { type: "item"; item: GameId; quantity: number }
   | { type: "dungeon"; dungeon: GameId }
-  | { type: "quest"; quest: GameId };
+  | { type: "quest"; quest: GameId }
+  /** Porazit nepřítele aspoň jednou, i když na něj hráč teď nemá. */
+  | { type: "enemy"; enemy: GameId }
+  /** Moct dělat akci, i když je teď zamčená. */
+  | { type: "action"; skill: GameId; recipe: GameId };
 
 export type GoalPlan =
   | {
@@ -344,6 +438,16 @@ export interface GoalStep {
   ready: boolean;
   /** Vyplněné u kroků, které zvyšují level skillu. */
   training: GoalTraining | null;
+  /** Vyplněné u soubojů s jedním nepřítelem, i když na něj hráč ještě nemá. */
+  fight: GoalFight | null;
+}
+
+export interface GoalFight {
+  enemy: GameId;
+  /** Null, když je styl jedno. */
+  style: GameId | null;
+  /** U náhodné kořisti průměr. */
+  kills: number;
 }
 
 export interface GoalTraining {
@@ -355,6 +459,14 @@ export interface NextStepOptions {
   excludedSkills: readonly GameId[];
   /** Plán zvoleného cíle. Zvýhodní skilly, které jde kvůli němu trénovat hned. */
   goalPlan?: GoalPlan | null;
+  /** Souboje, ze kterých jde vybírat. Bez nich se navrhují jen skilly. */
+  fights?: readonly FightOption[];
+  /** Co jinde chybí. Zvýhodní skilly a akce, které to doplní. */
+  gaps?: readonly Gap[];
+}
+
+export interface UnattendedOptions extends NextStepOptions {
+  durationMs: DurationMs;
 }
 
 /** Čisté funkce: stejné vstupy dají vždy stejný výsledek. */
@@ -368,6 +480,12 @@ export interface AdviceEngine {
   ): SkillAdvice | null;
   /** Vrací nejvýše tři návrhy. */
   nextSteps(state: GameState, data: GameData, options: NextStepOptions): NextStep[];
+  unattended(
+    state: GameState,
+    data: GameData,
+    options: UnattendedOptions,
+  ): Omit<UnattendedAdvice, "fights" | "gaps">;
+  findGaps(state: GameState, data: GameData, excludedSkills: readonly GameId[]): Gap[];
   bestGear(state: GameState, data: GameData, enemy: GameId): GearReport | null;
   upgrades(state: GameState, data: GameData, enemy: GameId): UpgradeReport | null;
   enemies(state: GameState, data: GameData, goal: EnemyGoal): EnemyReport;

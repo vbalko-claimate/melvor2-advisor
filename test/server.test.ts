@@ -227,10 +227,20 @@ describe("HTTP server", () => {
     const advice = await json("/api/advice/skill?skill=MelvorBase:Mining");
     expect(advice.data).toMatchObject({ metric: "xpPerHour", upcoming: [{ name: "Gem Vein" }] });
     expect((await json("/api/measurements")).data).toEqual([]);
-    expect(Array.isArray((await json("/api/advice/next?exclude=MelvorBase:Mining")).data)).toBe(
-      true,
-    );
+    const next = async (query: string) => (await json(`/api/advice/next?${query}`)).data;
+    expect(await next("exclude=MelvorBase:Mining")).toEqual({
+      steps: [],
+      fights: "skipped",
+      gaps: [],
+    });
+    expect(await next("fights=1")).toMatchObject({ fights: "none" });
+    expect(await next("fights=1&exclude=MelvorBase:Combat")).toMatchObject({ fights: "skipped" });
     expect((await json("/api/advice/next?exclude=x")).error.code).toBe("INVALID_REQUEST");
+    const away = (hours: string) => json(`/api/advice/unattended?hours=${hours}&fights=1`);
+    expect((await away("8")).data).toMatchObject({ durationMs: 28_800_000, fights: "none" });
+    for (const hours of ["", "0", "-1", "x", "73"]) {
+      expect((await away(hours)).error.code).toBe("INVALID_REQUEST");
+    }
     const code = async (query: string) => (await json(`/api/advice/skill?${query}`)).error.code;
     expect(await code("")).toBe("INVALID_REQUEST");
     expect(await code("skill=MelvorBase:Mining&metric=x")).toBe("INVALID_REQUEST");

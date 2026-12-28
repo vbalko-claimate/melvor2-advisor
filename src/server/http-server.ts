@@ -1,7 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
-import type { EnemyGoal, Goal, SkillMetric } from "../contracts/advice.js";
+import type {
+  EnemyGoal,
+  Goal,
+  NextStep,
+  SkillMetric,
+  UnattendedOption,
+} from "../contracts/advice.js";
 import type {
   ApiErrorCode,
   ApiResponse,
@@ -14,13 +20,18 @@ import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { findArea } from "../engine/fight.js";
+import { wantedFights } from "../engine/fight-options.js";
+import { COMBAT } from "../engine/fighters.js";
+import { findGaps } from "../engine/gaps.js";
 import { parseGoal } from "../engine/goal-input.js";
 import { nextSteps } from "../engine/next-steps.js";
 import { passiveAdvice } from "../engine/passive.js";
 import { skillAdvice, skillCoverage, unsupportedReason } from "../engine/skill-advice.js";
+import { unattended } from "../engine/unattended.js";
 import { applyMeasurements, checkAction } from "../measurement/apply-measurements.js";
 import { AbandonedError, type CombatService } from "./combat-service.js";
 import type { CombatTask } from "./combat-tasks.js";
+import { FightCache } from "./fight-cache.js";
 import type { StateLookup, StateService } from "./state-service.js";
 
 export const HOST = "127.0.0.1";
@@ -29,6 +40,7 @@ const HEARTBEAT_MS = 15_000;
 const BODY_LIMIT = 4_096;
 
 const MAX_VISIT_HOURS = 168;
+const MAX_UNATTENDED_HOURS = 72;
 
 const STATUS: Record<ApiErrorCode, number> = {
   INVALID_REQUEST: 400,
@@ -73,8 +85,9 @@ export function createAdvisorServer(
   combat: CombatService,
   webRoot: string,
 ): Server {
+  const fights = new FightCache(combat);
   return createServer((request, response) => {
-    handle(service, combat, webRoot, request, response).catch((error: unknown) => {
+    handle(service, combat, fights, webRoot, request, response).catch((error: unknown) => {
       // Prohlížeč už odešel, není komu odpovídat.
       if (error instanceof AbandonedError) return response.end();
       if (error instanceof ApiError) return sendError(response, error.code, error.message);
@@ -87,6 +100,7 @@ export function createAdvisorServer(
 async function handle(
   service: StateService,
   combat: CombatService,
+  fights: FightCache,
   webRoot: string,
   request: IncomingMessage,
   response: ServerResponse,
@@ -137,22 +151,47 @@ async function handle(
       if (!result) throw new ApiError("UNSUPPORTED", "Souboj s tímhle nepřítelem neumím spočítat.");
       return sendData(response, result, state.savedAt);
     }
-    case "/api/advice/next": {
+    case "/api/advice/next":
+    case "/api/advice/unattended": {
       const state = readyState(service.lookup(character));
       const excludedSkills = url.searchParams.getAll("exclude");
       if (!excludedSkills.every(isGameId)) {
         throw new ApiError("INVALID_REQUEST", "Vyřazený skill nemá platné ID.");
+      }
+      const hours = Number(url.searchParams.get("hours"));
+      const isUnattended = url.pathname === "/api/advice/unattended";
+      if (isUnattended && !(hours > 0 && hours <= MAX_UNATTENDED_HOURS)) {
+        throw new ApiError("INVALID_REQUEST", "Počet hodin chybí nebo není platný.");
       }
       const data = readyGameData(service);
       const stored = url.searchParams.get("goal");
       const goal = stored === null ? null : goalFrom(parseJson(stored));
       const goalPlan = goal && (await compute(state, data, { type: "plan", goal }));
       const measurements = service.measurements(state.characterId);
-      const steps: ApiRoutes["GET /api/advice/next"] = nextSteps(state, data, {
-        excludedSkills,
-        goalPlan,
-      }).map((step) => ({ ...step, action: checkAction(step.action, measurements) }));
-      return sendData(response, steps, state.savedAt);
+      const withFights = url.searchParams.get("fights") === "1" && !excludedSkills.includes(COMBAT);
+      const found = withFights ? await fights.options(state, data, wantedFights(goalPlan)) : [];
+      const gaps = findGaps(state, data, excludedSkills);
+      const options = { excludedSkills, goalPlan, fights: found, gaps };
+      const checked = <T extends NextStep | UnattendedOption>(step: T): T =>
+        step.kind === "skill" ? { ...step, action: checkAction(step.action, measurements) } : step;
+      const included = !withFights ? "skipped" : found.length > 0 ? "included" : "none";
+      if (isUnattended) {
+        const result = unattended(state, data, { ...options, durationMs: hours * 3_600_000 });
+        const advice: ApiRoutes["GET /api/advice/unattended"] = {
+          ...result,
+          options: result.options.map(checked),
+          tooShort: result.tooShort.map(checked),
+          fights: included,
+          gaps,
+        };
+        return sendData(response, advice, state.savedAt);
+      }
+      const advice: ApiRoutes["GET /api/advice/next"] = {
+        steps: nextSteps(state, data, options).map(checked),
+        fights: included,
+        gaps,
+      };
+      return sendData(response, advice, state.savedAt);
     }
     case "/api/goals": {
       const state = readyState(service.lookup(character));

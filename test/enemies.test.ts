@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EnemyGoal } from "../src/contracts/advice.js";
 import type { Enemy, GameData, Item, Recipe } from "../src/contracts/game-data.js";
 import { checkGear, chooseEnemies, Scout } from "../src/engine/enemies.js";
+import { fightOptions } from "../src/engine/fight-options.js";
 import { bestGear } from "../src/engine/gear.js";
 import { upgrades } from "../src/engine/upgrades.js";
 import {
@@ -75,6 +76,35 @@ const named = (name: string, changes: Partial<Enemy> = {}) =>
 const choose = ({ own, known }: ReturnType<typeof world>, goal: EnemyGoal) =>
   chooseEnemies(own, known, goal);
 const ids = (list: { enemy: string }[]) => list.map(({ enemy }) => enemy.slice(11));
+
+describe("fightOptions", () => {
+  const NOTHING = { skills: [], enemies: [] };
+
+  it("nabídne jen souboje vhodné bez dozoru", () => {
+    const deadly = named("Deadly", {
+      levels: quantities({ Hitpoints: 50, Attack: 200, Strength: 300, Defence: 1 }),
+    });
+    const { own, known } = world([deadly, named("Mouse"), named("Locked")]);
+    const wanted = {
+      skills: [],
+      enemies: ["Deadly", "Locked", "Nic"].map((name) => ({ enemy: id(name), style: null })),
+    };
+    for (const request of [NOTHING, wanted]) {
+      expect(fightOptions(own, known, request)).toMatchObject([
+        { enemy: id("Mouse"), name: "Mouse", area: "MouseArea", food: { item: bread.id } },
+      ]);
+    }
+  });
+
+  it("stejný souboj kvůli cíli nepřidá podruhé", () => {
+    const { own, known } = world([named("Mouse")]);
+    const wanted = { skills: [id("Attack")], enemies: [{ enemy: id("Mouse"), style: null }] };
+    const options = fightOptions(own, known, wanted);
+    const keys = options.map(({ enemy, gear }) => `${enemy} ${gear.fight.player.stance}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys.length).toBeGreaterThan(0);
+  });
+});
 
 describe("chooseEnemies", () => {
   it("nebezpečného nepřítele nedoporučí a řekne proč", () => {

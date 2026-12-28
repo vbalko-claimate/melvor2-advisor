@@ -129,21 +129,31 @@ Konstanty hry se nemění. Pocházejí z herních dat nebo z pravidel hry, a kdy
 - Boj, Farming a Ranching se neučí, protože je měření rychlosti nesleduje.
 
 ### Výběr skillu (UC-04)
-Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP. Skóre skládá čtyři složky v rozsahu 0–1:
+Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP, a k nim nejvýš jeden souboj. Skóre skládá čtyři složky v rozsahu 0–1:
 
 | Složka | Váha | Hodnota |
 |---|---|---|
 | Zvolený cíl | 0,52 | Plná, když plán chce v tomhle skillu vyšší level a krok je na řadě |
-| Blízké odemknutí | 0,24 | Klesá k nule, když je level 4 hodiny daleko |
-| Zásoby surovin | 0,144 | Plná při zásobách na hodinu a víc |
-| Zaostávání | 0,096 | O kolik je level pod průměrem všech skillů |
+| Chybí jinde | 0,2 | Podle síly mezery, klesá s časem na čtvrtinu. Delší než den už důvodem není |
+| Blízké odemknutí | 0,14 | Klesá k nule, když je level 4 hodiny daleko. Jen u skillů |
+| Slayer úkol | 0,14 | Klesá stejně podle času do konce úkolu, nejníž na čtvrtinu. Jen u soubojů |
+| Zásoby surovin | 0,084 | Plná při zásobách na hodinu a víc |
+| Zaostávání | 0,056 | O kolik je level pod průměrem všech skillů |
 
 - Odemknutí se počítá, jen když akci chybí pouze level, dá aspoň o 10 % víc XP, jsou na ni suroviny a zásoby na současnou akci do toho levelu vystačí.
 - Důvodem je složka, která ke skóre přispěla nejvíc. Skill bez důvodu se nenavrhne.
 - Shodu rozhodne ID skillu. Skill na nejvyšším levelu se vynechá.
 - Váhy jsou výchozí odhad a leží na začátku `src/engine/next-steps.ts`.
 - Cíl převáží všechny ostatní složky dohromady. Bez cíle platí mezi ostatními poměr 5 : 3 : 2.
-- Jiné kroky plánu než trénink, třeba sběr nebo souboj, se do návrhů nepromítají. Jsou jen na obrazovce Cíle.
+- Jiné kroky plánu než trénink a souboj, třeba nákup, se do návrhů nepromítají. Jsou jen na obrazovce Cíle.
+
+**Souboj v návrzích** vybírá `src/engine/fight-options.ts` a boduje `next-steps.ts`:
+- Do výběru jdou jen nepřátelé vhodní i bez dozoru, každý v nejlepší vlastněné sestavě. Kvůli cíli se přidá i postoj nebo styl, který krok potřebuje.
+- Cíl má u souboje plnou složku, když krok chce zabití právě tohoto nepřítele. U levelu se násobí tím, jak rychle souboj skill trénuje proti nejlepšímu z nabízených, stejně jako zaostávání.
+- Zásoby jsou jídlo a střelivo nebo runy, rozhoduje to, co dojde dřív.
+- Při shodě vyhraje souboj s vyšším součtem XP.
+- Nová výbava nebo oblast na vyšším levelu důvodem není, na rozdíl od odemknutí u skillů.
+- Souboje se hledají znovu po pěti minutách, po převléknutí, novém levelu nebo změně cíle. Postup slayer úkolu se bere vždy z posledního savu.
 
 ### Vybavení (UC-07)
 1. Vzít vlastněné kusy z banky, vybavení i uložených sestav a vyřadit ty s nesplněnými požadavky.
@@ -187,6 +197,36 @@ Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP. Sk
 - Věci vyrobené v questu se použijí i v jeho dalších úkolech, takže se nevyrábějí podruhé.
 - Na skutečném savu mají plány všech předmětů, 14 dungeonů a hlavních questů platné pořadí, nebo důvod, proč nejdou. Plán trvá většinou do 5 s, výjimečně kolem 10 s.
 
+**Příprava na nepřítele**, na kterého hráč nemá (`src/engine/preparation.ts`):
+1. Souboj jde vyhrát s jídlem, když nejtvrdší zásah i s 15% rezervou nepřesáhne čtvrtinu zdraví, trvá nejvýš 10 minut, jídlo vystačí na 1,5násobek poškození a nejsilnější rána přesáhne brnění nepřítele aspoň o čtvrtinu. Bez poslední podmínky by souboj stál jen na efektech, u kterých není ověřené, že brnění obcházejí.
+2. Když to splní dnešní sestava, plán ji napíše a nic nepřidává.
+3. Jinak se zkouší příprava za 0 až 128 hodin: levely, které jde za tu dobu vytrénovat, a kusy, které jde za tu dobu získat. Z nalezené sestavy se vyhodí kusy a levely, bez kterých vyjde příprava i souboj dohromady rychleji.
+4. Výsledek pro každý styl je jedna cesta v grafu cíle, takže nejlevnější vybere stejný výpočet jako u ostatních kroků.
+
+- Připravují se nejvýš dva souboje z plánu, další mají jen upozornění. První hledání trvá asi 20 až 30 s, výsledek platí 15 minut.
+- Výsledek nemusí být nejlepší možný. Hledání zkouší jen několik dob přípravy a trénink počítá v dnešním vybavení.
+
+### Co chybí jinde (UC-04, UC-11)
+Hledá to `src/engine/gaps.ts` a obě obrazovky to ukazují v přehledu „Co ti kde chybí“. Síla mezery je v závorce.
+
+- **Uzly v Astrology:** hráč má na uzel bod, ale chybí mu level jiného skillu (1), nebo to potká hned další bod (0,7). Bod přibude s každým prahem `MinorNodeUnlockKnowledge`. Na 13 savech a 156 záznamech nebylo nikdy odemčeno víc uzlů, než tenhle výpočet dovoluje. Dokud jde bod dát jinam, mezera to není.
+- **Questy** (0,8), kterým chybí jen level.
+- **Vybavení** (0,7), které hráč má, ale nemá na ně level, a chce vyšší level než to nasazené. Jestli je opravdu lepší, výpočet neověřuje.
+- **Akce zamčené levelem jiného skillu**, které by daly aspoň o 10 % víc XP (podle zlepšení).
+- **Suroviny** na odemčenou akci, která by dala aspoň o 10 % víc XP než ta, na kterou zásoby jsou. Počítá se množství na hodinu výroby. Shánění delší než 2 hodiny se nenavrhuje a síla klesá s jeho délkou.
+
+Farming, Ranching, Prayer a Slayer se v přehledu ukážou, ale návrh z nich nevznikne, protože nejde o aktivní akce s výpočtem.
+
+### Bez dozoru (UC-11)
+Výpočet je v `src/engine/unattended.ts`.
+
+- Z každého skillu se vybere jedna odemčená akce, které zásoby vystačí na zadanou dobu s 10% rezervou, a k tomu jeden souboj vhodný bez dozoru. Rezerva je kvůli tomu, že s vyššími levely se akce zrychlují.
+- Pořadí určuje `0,5 × cíl + 0,2 × chybí jinde + 0,15 × slayer úkol + 0,15 × postup`. Level, který chybí jinde, se počítá celý, i když přijde brzy, předmět jen podle času, který shánění zabere. Cíl a úkol se počítají jako část doby, kterou opravdu zaberou, takže krátký krok k cíli celou noc nepřeváží. Postup je počet získaných levelů proti nejlepší možnosti.
+- Co skončí dřív, je ve zvláštním seznamu, když ze skillu nic nevydrží nebo by to i tak přineslo víc.
+- Thieving a Agility se bez dozoru nedoporučují. Postavu zraňují a appka neumí spočítat, jestli to přežije.
+- XP se počítá dnešní rychlostí po celou dobu, je to tedy spíš spodní odhad.
+- Vypnutá hra postup dopočítá. Na historii savů je ověřeno 15 hodin v kuse bez zkrácení, delší běh ne, a obrazovka to nad 15 hodin říká. Limit herní data neuvádějí, znají jen bonus `FlatOfflineTime`.
+
 ## Obrazovky
 Podrobný návrh a klikací prototyp jsou v [UI návrhu](06-ui-design.md).
 
@@ -203,7 +243,7 @@ Podrobný návrh a klikací prototyp jsou v [UI návrhu](06-ui-design.md).
 └──────────┴───────────────────────────────────────────┘
 ```
 
-- **Teď** (UC-02, 04, 05): úvodní stránka, nejvýše tři návrhy a běžící akce.
+- **Teď** (UC-02, 04, 05): úvodní stránka, nejvýše tři návrhy a běžící akce. Nejdřív ukáže skilly a souboj doplní, až ho najde.
 - **Skilly** (UC-03): seznam skillů, po otevření tabulka akcí s přepínačem XP/h a GP/h.
 - **Vybavení** (UC-07 až 09): výběr nepřítele, porovnání sestav po slotech, další vylepšení.
   Výpočet se opakuje po pěti minutách, po převléknutí nebo tlačítkem, ne s každým savem.

@@ -1,4 +1,4 @@
-import type { GoalTraining } from "../contracts/advice.js";
+import type { GoalFight, GoalTraining } from "../contracts/advice.js";
 import type { GameId, Quantity } from "../contracts/common.js";
 import type {
   Dungeon,
@@ -18,8 +18,10 @@ import { production } from "./action-advice.js";
 import { type BonusPool, collectBonuses } from "./bonuses.js";
 import type { Scout } from "./enemies.js";
 import { findArea } from "./fight.js";
+import { ownedQuantities } from "./gear.js";
 import { enemyName, itemName, plainName } from "./names.js";
 import { passiveAdvice } from "./passive.js";
+import type { Preparation } from "./preparation.js";
 import { checkRequirements, statisticValue } from "./requirements.js";
 import { canSustain, skillAdvice, supportedSkills, unsupportedReason } from "./skill-advice.js";
 import { Trainer } from "./training.js";
@@ -55,6 +57,8 @@ export interface Route {
   random: boolean;
   /** S dnešním vybavením to nejspíš nepůjde. */
   risky: boolean;
+  /** Kolik soubojů s jedním nepřítelem znamená jedno provedení. */
+  fight: GoalFight | null;
   note: (runs: number) => string | null;
 }
 
@@ -76,6 +80,14 @@ export interface GoalNode {
   training?: GoalTraining;
 }
 
+/** Jak se připravit na souboje, na které hráč teď nemá. */
+export type Preparations = ReadonlyMap<string, readonly Preparation[]>;
+
+export const fightKey = ({ enemy, style }: Pick<GoalFight, "enemy" | "style">): string =>
+  `${enemy} ${style ?? ""}`;
+
+const HOPELESS = "podle výpočtu na to nestačí ani 128 hodin přípravy";
+
 export const itemKey = (item: GameId): string => `item:${item}`;
 
 export const count = (value: number): string =>
@@ -93,6 +105,7 @@ const route = (changes: Partial<Route>): Route => ({
   requires: [],
   random: false,
   risky: false,
+  fight: null,
   note: () => null,
   ...changes,
 });
@@ -103,6 +116,7 @@ function repeated(source: Route, runs: number): Route {
     ...source,
     ms: source.ms === null ? null : source.ms * runs,
     yields: 1,
+    fight: source.fight && { ...source.fight, kills: source.fight.kills * runs },
     needs: source.needs.map(({ id, quantity }) => ({ id, quantity: quantity * runs })),
     note: () => source.note(runs),
   };
@@ -114,6 +128,7 @@ export class GoalGraph {
   readonly #data: GameData;
   readonly #scout: Scout;
   readonly #allDrops: boolean;
+  readonly #preparations: Preparations;
   readonly #trainer: Trainer;
   readonly #nodes = new Map<string, GoalNode>();
   readonly #builders = new Map<string, () => GoalNode>();
@@ -130,8 +145,12 @@ export class GoalGraph {
     data: GameData,
     scout: Scout,
     /** Kořist z boje i u věcí, které jde získat jinak. Počítá se mnohem déle. */
-    { allDrops = false } = {},
+    {
+      allDrops = false,
+      preparations = new Map(),
+    }: { allDrops?: boolean; preparations?: Preparations } = {},
   ) {
+    this.#preparations = preparations;
     this.#allDrops = allDrops;
     this.#state = state;
     this.#data = data;
@@ -168,6 +187,29 @@ export class GoalGraph {
       blocked: "appka pro to nezná žádný zdroj",
       ladder: null,
     }));
+    return key;
+  }
+
+  /** Jedna výhra, i kdyby jich hráč už několik měl. */
+  victory(id: GameId): string {
+    const key = `victory:${id}`;
+    const enemy = this.#data.enemies.get(id);
+    const hopeless = this.#preparations.get(fightKey({ enemy: id, style: null }))?.length === 0;
+    const label = `Poraz ${enemyName(id, this.#data)}`;
+    const routes = () => (enemy && !hopeless ? this.#kill(enemy) : []);
+    this.#add(key, label, false, routes, false, hopeless ? HOPELESS : undefined);
+    return key;
+  }
+
+  /** Jedno provedení akce se vším, co k ní chybí. */
+  action(skill: GameId, id: GameId): string {
+    const key = `action:${skill}:${id}`;
+    const recipe = this.#data.recipes.get(skill)?.get(id);
+    this.#add(key, `${plainName(skill)}: ${recipe?.name ?? plainName(id)}`, false, () => {
+      if (!recipe) return [];
+      const { products: _, ...made } = this.#production(recipe);
+      return [{ ...made, yields: 1, note: () => "Od téhle chvíle ji můžeš dělat." }];
+    });
     return key;
   }
 
@@ -422,7 +464,8 @@ export class GoalGraph {
       const enemy = object && data.enemies.get(object);
       if (statistic === ENEMY_KILLED && enemy) {
         const label = `Poraz ${count(value)}× ${enemy.name}`;
-        return { label, ladder, routes: met ? [] : [repeated(this.#kill(enemy), missing)] };
+        const routes = met ? [] : this.#kill(enemy).map((own) => repeated(own, missing));
+        return { label, ladder, routes };
       }
       if (statistic === ENEMY_TASKS && enemy) {
         const requires = this.#unless(met, this.#access(enemy));
@@ -480,7 +523,69 @@ export class GoalGraph {
   }
 
   /** Jedno zabití. Nepřítel jen z dungeonu se počítá jako celý průchod. */
-  #kill(enemy: Enemy, style: GameId | null = null): Route {
+  #kill(enemy: Enemy, style: GameId | null = null): Route[] {
+    const known = this.#preparations.get(fightKey({ enemy: enemy.id, style }));
+    if (!known) return [this.#plainKill(enemy, style)];
+    if (known.length > 0) {
+      return known.map((preparation) => this.#prepared(enemy, style, preparation));
+    }
+    const plain = this.#plainKill(enemy, style);
+    return [{ ...plain, ms: null, risky: true, note: () => `Pozor: ${HOPELESS}.` }];
+  }
+
+  /** Souboj, který po přípravě jde vyhrát s jídlem. */
+  #prepared(enemy: Enemy, style: GameId | null, preparation: Preparation): Route {
+    const { fight, items, levels } = preparation;
+    const owned = ownedQuantities(this.#state);
+    const untrained = levels.filter(
+      ({ skill, level }) => (this.#state.skills.find(({ id }) => id === skill)?.level ?? 1) < level,
+    );
+    const isMissing = items.some(({ id }) => !owned.has(id)) || untrained.length > 0;
+    const outfit = this.#outfit(preparation);
+    const requires = this.#requireAll(this.#access(enemy));
+    if (isMissing) {
+      const key = `ready:${enemy.id}:${preparation.style}`;
+      const equips = items.flatMap(
+        ({ id }) => this.#data.items.get(id)?.equipment?.requirements ?? [],
+      );
+      const wanted = levels.map((level): Requirement => ({ type: "level", ...level }));
+      const own = route({
+        ms: 0,
+        needs: items,
+        requires: [...new Set(this.#requireAll([...wanted, ...equips]))],
+        note: () => outfit,
+      });
+      this.#add(key, `Obleč se na ${enemy.name}`, false, () => [own]);
+      requires.push(key);
+    }
+    const note = (runs: number) =>
+      [isMissing ? null : outfit, this.#meal(preparation, runs)].filter(Boolean).join(" ");
+    return route({
+      ms: HOUR / fight.killsPerHour,
+      requires,
+      fight: { enemy: enemy.id, style, kills: 1 },
+      note,
+    });
+  }
+
+  #outfit({ style, equipment, fight }: Preparation): string {
+    const pieces = equipment.flatMap(({ item, occupiedByOtherSlot }) =>
+      item && !occupiedByOtherSlot ? itemName(item, this.#data) : [],
+    );
+    const stance = this.#data.combat.stances.get(fight.player.stance)?.name;
+    const spell = fight.spell && `, kouzlo ${this.#data.combat.spells.get(fight.spell)?.name}`;
+    return `${plainName(style)}, postoj ${stance}${spell ?? ""}: ${pieces.join(", ")}.`;
+  }
+
+  #meal({ fight, food }: Preparation, runs: number): string {
+    const healing = food && this.#data.items.get(food.item)?.healing;
+    if (!food || !healing) return "Zvládneš to i bez jídla.";
+    const pieces = count((fight.damageTakenPerKill * runs) / healing);
+    const minutes = count(Math.max(1, fight.killTimeMs / 60_000));
+    return `Jeden souboj trvá asi ${minutes} min. Bez jídla ho nemusíš přežít, sníš přibližně ${pieces}× ${itemName(food.item, this.#data)}.`;
+  }
+
+  #plainKill(enemy: Enemy, style: GameId | null): Route {
     if (!findArea(this.#data, enemy.id)) {
       const dungeon = [...this.#data.dungeons.values()].find(({ waves }) =>
         waves.some(({ enemies }) => enemies.some((entry) => entry.enemy === enemy.id)),
@@ -493,13 +598,20 @@ export class GoalGraph {
     const how = style && `Musíš použít styl ${plainName(style)}.`;
     if (!gear) {
       const reason = "S dnešním vybavením ho nejde porazit do hodiny.";
-      return route({ requires, risky: true, note: () => [how, reason].filter(Boolean).join(" ") });
+      const fight = { enemy: enemy.id, style, kills: 1 };
+      return route({
+        requires,
+        risky: true,
+        fight,
+        note: () => [how, reason].filter(Boolean).join(" "),
+      });
     }
     const risky = gear.safety === "unsafe";
     const [risk] = this.#scout.risks(gear);
     const note = [how, risk].filter(Boolean).join(" ") || null;
     const ms = HOUR / gear.fight.killsPerHour;
-    return route({ ms, requires, risky, note: () => note });
+    const fight = { enemy: enemy.id, style, kills: 1 };
+    return route({ ms, requires, risky, fight, note: () => note });
   }
 
   /** Každý souboj se počítá v nejlepší sestavě na daného nepřítele. */
@@ -654,7 +766,7 @@ export class GoalGraph {
 
   #lootFrom(enemies: readonly Enemy[], item: GameId): Route[] {
     return enemies.flatMap((enemy) => {
-      const kill = this.#kill(enemy);
+      const kill = this.#plainKill(enemy, null);
       const gear = this.#scout.gear(enemy.id);
       const loot = gear
         ? this.#scout.loot(enemy, gear)
@@ -797,8 +909,14 @@ export class GoalGraph {
     this.#add(key, `${prefix} ${label}`, done, routes, silent);
   }
 
-  #add(key: string, label: string, met: boolean, routes: Route[], hidden = false): void {
-    const blocked = "appka nezná způsob, jak to splnit";
+  #add(
+    key: string,
+    label: string,
+    met: boolean,
+    routes: Route[] | (() => Route[]),
+    hidden = false,
+    blocked = "appka nezná způsob, jak to splnit",
+  ): void {
     this.#register(key, () => ({
       key,
       item: null,
@@ -806,7 +924,7 @@ export class GoalGraph {
       met,
       hidden,
       label,
-      routes: met ? [] : routes,
+      routes: met ? [] : typeof routes === "function" ? routes() : routes,
       blocked,
       ladder: null,
     }));
@@ -836,7 +954,9 @@ export class GoalGraph {
         const enemy = data.enemies.get(goal.enemy);
         return {
           label: `poraz ${count(goal.count)}× ${enemyName(goal.enemy, data)}`,
-          routes: build(() => (enemy ? [repeated(this.#kill(enemy, goal.style), missing)] : [])),
+          routes: build(() =>
+            enemy ? this.#kill(enemy, goal.style).map((own) => repeated(own, missing)) : [],
+          ),
           output: null,
         };
       }

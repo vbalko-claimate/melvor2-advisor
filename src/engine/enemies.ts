@@ -106,7 +106,7 @@ export class Scout {
   }
 
   /** Jídlo z banky, které při tomhle poškození vystačí nejdéle. */
-  food({ fight }: GearAdvice): EnemyAdvice["food"] {
+  food({ fight }: Pick<GearAdvice, "fight">): EnemyAdvice["food"] {
     if (fight.damageTakenPerHour <= 0) return null;
     const [best] = this.#state.bank
       .flatMap(({ id, quantity }) => {

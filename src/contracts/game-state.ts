@@ -25,6 +25,8 @@ export interface GameState {
   techniques: SkillState[];
   /** Odemčené uzly astrologie. */
   astrologyNodes: GameId[];
+  /** Nasbírané poznatky v souhvězdích. */
+  constellations: { id: GameId; knowledge: number }[];
   /** Splněné úkoly mastery guild, které hra sama označuje jako hotové. */
   completedGuildTasks: GameId[];
   /** Nasazená rybářská návnada. */

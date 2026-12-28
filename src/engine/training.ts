@@ -1,4 +1,4 @@
-import type { ActionAdvice, FightEstimate } from "../contracts/advice.js";
+import type { ActionAdvice } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
@@ -7,12 +7,11 @@ import type { Acquirer } from "./acquisition.js";
 import { production } from "./action-advice.js";
 import { collectBonuses } from "./bonuses.js";
 import type { Scout } from "./enemies.js";
+import { bestFightFor, experienceIn } from "./fight-options.js";
 import { enemyName } from "./names.js";
 import { skillAdvice } from "./skill-advice.js";
 
 const HOUR = 3_600_000;
-/** Kolik nejslibnějších soubojů se přepočítá ve správném postoji. */
-const FIGHT_LIMIT = 4;
 
 export interface Training {
   ms: number;
@@ -117,44 +116,16 @@ export class Trainer {
     return best;
   }
 
-  /** Jen nepřátelé, se kterými jde bojovat bez dozoru. */
   #byFighting(skill: GameId) {
     const known = this.#fights.get(skill);
     if (known !== undefined) return known;
-    const { stances } = this.#data.combat;
-    const useful = [...stances.values()].flatMap(({ id, style, experience }) => {
-      const share = experience.find((entry) => entry.skill === skill)?.perDamage ?? 0;
-      return share > 0 ? [{ id, style, share }] : [];
-    });
-    if (useful.length === 0) return null;
-    const options = [...this.#data.enemies.values()]
-      .filter((enemy) => !this.#scout.locked(enemy))
-      .flatMap((enemy) => this.#scout.styles(enemy.id))
-      .filter((gear) => this.#scout.risks(gear).length === 0)
-      .flatMap((gear) =>
-        useful
-          .filter(({ style }) => style === gear.style)
-          .map(({ id, share }) => {
-            const { killsPerHour, opponent } = gear.fight;
-            return { gear, stance: id, rough: killsPerHour * opponent.maxHitpoints * share };
-          }),
-      )
-      .sort((a, b) => b.rough - a.rough)
-      .slice(0, FIGHT_LIMIT);
-    let best: { action: string; xpPerHour: number } | null = null;
-    for (const { gear, stance } of options) {
-      const fight =
-        gear.fight.player.stance === stance ? gear.fight : this.#scout.inStance(gear, stance);
-      const xpPerHour = fight ? experienceIn(fight, skill) : 0;
-      if (xpPerHour > (best?.xpPerHour ?? 0)) {
-        const name = enemyName(gear.fight.enemy, this.#data);
-        best = { action: `${name} (postoj ${stances.get(stance)?.name})`, xpPerHour };
-      }
-    }
-    this.#fights.set(skill, best);
-    return best;
+    const best = bestFightFor(skill, this.#data, this.#scout);
+    const stance = best && this.#data.combat.stances.get(best.fight.player.stance)?.name;
+    const fight = best && {
+      action: `${enemyName(best.fight.enemy, this.#data)} (postoj ${stance})`,
+      xpPerHour: experienceIn(best.fight, skill),
+    };
+    this.#fights.set(skill, fight);
+    return fight;
   }
 }
-
-const experienceIn = ({ experiencePerHour }: FightEstimate, skill: GameId): number =>
-  experiencePerHour.find((entry) => entry.skill === skill)?.value ?? 0;

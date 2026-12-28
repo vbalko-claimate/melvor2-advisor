@@ -15,6 +15,7 @@
 | UC-08 | Najít další vylepšení vybavení | P2 |
 | UC-09 | Vybrat, s kým bojovat | P2 |
 | UC-10 | Naplánovat cestu k cíli | P3 |
+| UC-11 | Vybrat, co nechat běžet bez dozoru | P2 |
 
 ## UC-01 Načíst stav postavy
 Hráč spustí appku a vidí svou postavu, aniž by cokoli exportoval.
@@ -56,7 +57,7 @@ Hráč vybere skill a cíl (XP/h nebo GP/h) a dostane seřazené akce.
 ## UC-04 Zjistit, který skill trénovat teď
 Hráč neví, co dál, a chce nejvýše tři návrhy napříč skilly s důvodem.
 
-Důvodem může být blízké odemknutí, nevyužité suroviny, zaostávající skill nebo požadavek cíle z UC-10.
+Důvodem může být level nebo předmět, který chybí jinde (např. Smithing 50 pro uzel v Astrology), blízké odemknutí, nevyužité suroviny, zaostávající skill nebo požadavek cíle z UC-10.
 
 **Hotovo, když:**
 - Každý návrh má jednu konkrétní akci, důvod a odhad času.
@@ -108,12 +109,21 @@ Hráč vybere cíl (XP, GP, slayer úkol nebo konkrétní drop) a dostane vhodn�
 - U dropu je vidět očekávaný čas do získání.
 
 ## UC-10 Naplánovat cestu k cíli
-Hráč zadá cíl (level, předmět, dungeon nebo quest) a dostane uspořádané kroky.
+Hráč zadá cíl (level, předmět, dungeon, quest, nepřítel nebo zamčená akce) a dostane graf kroků, které k němu vedou. U nepřítele, na kterého nemá, je v něm i potřebné vybavení a levely.
 
 **Hotovo, když:**
 - Kroky na sebe navazují: každý požadavek splňuje stav nebo dřívější krok.
 - Plán se po změně stavu přepočítá a splněné kroky odškrtne.
 - Cyklický nebo nesplnitelný cíl skončí vysvětlením.
+
+## UC-11 Vybrat, co nechat běžet bez dozoru
+Hráč zadá, kolik hodin u hry nebude, třeba přes noc. Dostane akce a souboj, které celou dobu vydrží, a co za ni přinesou.
+
+**Výjimky:** nic nevydrží (appka to řekne a ukáže, co skončí dřív).
+
+**Hotovo, když:**
+- U každé možnosti je vidět, na jak dlouho vystačí zásoby a na jaký level se hráč dostane.
+- Mezi hlavní možnosti nepatří nic, čemu zásoby dojdou dřív, ani nic, kde postava může bez dozoru umřít.
 
 ## Mimo rozsah
 - Úprava savu, automatické klikání nebo jiné ovládání hry.

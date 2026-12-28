@@ -18,6 +18,7 @@ import { formatDecimal, formatDuration, formatNumber, nameFromId } from "./forma
 import { Choice } from "./Skills.js";
 import type { Items } from "./use-character.js";
 import { useCombat, useEnemies, useSnapshot } from "./use-combat.js";
+import { usePlanner } from "./use-goal.js";
 
 type GoalType = EnemyGoal["type"];
 type NameOf = (id: GameId) => string;
@@ -31,17 +32,33 @@ const GOALS: [GoalType, string][] = [
 /** Kolik řádků ukázat, než si hráč řekne o všechny. */
 const LIST_LIMIT = 8;
 
+/** Souboj z obrazovky Teď. */
+export interface SuggestedFight {
+  enemy: GameId;
+  style: GameId;
+}
+
 /** S kým bojovat, co si na něj vzít a co si pořídit. */
-export function Equipment({ state, items }: { state: GameState; items: Items | null }) {
+export function Equipment({
+  state,
+  items,
+  suggested,
+}: {
+  state: GameState;
+  items: Items | null;
+  /** Vybraný už při otevření. */
+  suggested: SuggestedFight | null;
+}) {
   const enemies = useEnemies();
   const { snapshot, outdated, refresh } = useSnapshot(state);
   const [goal, setGoal] = useState<GoalType>("xp");
   const [item, setItem] = useState<GameId | null>(null);
-  const [picked, setPicked] = useState<GameId | null>(null);
+  const [picked, setPicked] = useState(suggested?.enemy ?? null);
 
   const names = new Map(enemies.map(({ id, name }) => [id, name]));
   const nameOf: NameOf = (id) => items?.[id]?.name ?? names.get(id) ?? nameFromId(id);
   const { characterId } = state;
+  const plan = usePlanner(characterId);
   const query = goal !== "drop" ? { goal } : item && { goal, item };
   const list = useCombat("/api/advice/enemies", characterId, snapshot, query || null);
   const enemy = picked ?? list.data?.recommended[0]?.enemy ?? list.data?.risky[0]?.enemy ?? null;
@@ -60,7 +77,14 @@ export function Equipment({ state, items }: { state: GameState; items: Items | n
   return (
     <>
       {enemy && gear.data && (
-        <Gear key={enemy} check={gear.data} enemy={nameOf(enemy)} nameOf={nameOf} />
+        <Gear
+          key={enemy}
+          check={gear.data}
+          enemy={nameOf(enemy)}
+          nameOf={nameOf}
+          plan={() => plan({ type: "enemy", enemy })}
+          preferred={enemy === suggested?.enemy ? suggested.style : null}
+        />
       )}
       {!(enemy && gear.data) && (
         <>
@@ -193,8 +217,22 @@ function DropSelect({
   );
 }
 
-function Gear({ check, enemy, nameOf }: { check: GearCheck; enemy: string; nameOf: NameOf }) {
-  const [selected, setSelected] = useState<GameId | null>(null);
+function Gear({
+  check,
+  enemy,
+  nameOf,
+  preferred,
+  plan,
+}: {
+  check: GearCheck;
+  enemy: string;
+  nameOf: NameOf;
+  /** Styl, který se má ukázat první. Null nechá výběr na výpočtu. */
+  preferred: GameId | null;
+  plan(): void;
+}) {
+  const known = check.styles.some(({ style }) => style === preferred);
+  const [selected, setSelected] = useState(known ? preferred : null);
   const [opened, setOpened] = useState(false);
   const { styles, idle, recommended, current, unavailable, locked } = check;
   const style = selected ?? recommended ?? styles[0]?.style;
@@ -205,6 +243,7 @@ function Gear({ check, enemy, nameOf }: { check: GearCheck; enemy: string; nameO
       <>
         <h1>{enemy} je zatím moc silný</h1>
         {locked && <p>{locked}</p>}
+        <PlanButton plan={plan} />
         <Unavailable list={unavailable} />
       </>
     );
@@ -230,6 +269,7 @@ function Gear({ check, enemy, nameOf }: { check: GearCheck; enemy: string; nameO
         </p>
       )}
       <Verdict gear={gear} check={checked} />
+      {(locked || gear.safety === "unsafe") && <PlanButton plan={plan} />}
       <div className="figures">
         <Figure
           value={formatNumber(fight.killsPerHour)}
@@ -282,6 +322,14 @@ function Gear({ check, enemy, nameOf }: { check: GearCheck; enemy: string; nameO
         />
       )}
     </div>
+  );
+}
+
+function PlanButton({ plan }: { plan(): void }) {
+  return (
+    <button type="button" className="outline" onClick={plan}>
+      Naplánovat, jak na něj
+    </button>
   );
 }
 

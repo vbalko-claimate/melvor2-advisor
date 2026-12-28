@@ -411,6 +411,13 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
     astrologyNodes: collect("AstrologyNode", (source, id) => ({
       ...readBonusSource(source, id, source.optional("Bonuses")),
       name: id.slice(id.indexOf(":") + 1),
+      requirements: readRequirements(source, "UnlockRequirements"),
+    })),
+    constellations: collect("AstrologyConstellation", (source, id) => ({
+      id,
+      name: source.string("DisplayName"),
+      unlockKnowledge: source.numbers("MinorNodeUnlockKnowledge"),
+      minorNodes: source.strings("MinorNodes").map(gameId),
     })),
     prayers: collect("Prayer", (source, id) =>
       readBonusSource(source, id, source.optional("Bonuses")),

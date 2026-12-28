@@ -5,11 +5,14 @@ import type { GameState } from "../contracts/game-state.js";
 import { MAX_LEVEL } from "../save-reader/experience.js";
 import type { ApiFailure } from "./api.js";
 import { formatDuration, formatNumber, nameFromId } from "./format.js";
+import { PlanMap } from "./PlanMap.js";
 import { Choice } from "./Skills.js";
 import type { Items } from "./use-character.js";
+import { useEnemies } from "./use-combat.js";
 import { useGoal, useGoalOptions, useGoalPlan } from "./use-goal.js";
 
-type GoalType = Goal["type"];
+/** Zamčená akce se vybírá u skillu, ve formuláři by jich bylo moc. */
+type GoalType = Exclude<Goal["type"], "action">;
 interface Option {
   id: GameId;
   name: string;
@@ -20,6 +23,12 @@ const TYPES: [GoalType, string][] = [
   ["item", "Předmět"],
   ["dungeon", "Dungeon"],
   ["quest", "Quest"],
+  ["enemy", "Nepřítel"],
+];
+type View = "graph" | "list";
+const VIEWS: [View, string][] = [
+  ["graph", "Graf"],
+  ["list", "Seznam"],
 ];
 /** Kolik zbývajících kroků ukázat, než si hráč řekne o všechny. */
 const STEP_LIMIT = 10;
@@ -39,13 +48,19 @@ export function Goals({ state, items }: { state: GameState; items: Items | null 
       {!goal && (
         <>
           <h1>Kam se chceš dostat?</h1>
-          <p>Vyber cíl a dostaneš kroky v pořadí, ve kterém jdou udělat.</p>
+          <p>
+            Vyber cíl a dostaneš graf kroků, které k němu vedou. Zamčenou akci naplánuješ u jejího
+            skillu v části <a href="#skilly">Skilly</a>.
+          </p>
         </>
       )}
       {goal && !plan && !failure && (
         <div aria-busy="true">
           <h1>Hledám cestu k cíli</h1>
-          <p className="soft">U velkých cílů to trvá několik vteřin.</p>
+          <p className="soft">
+            U velkých cílů to trvá několik vteřin, u nepřítele, na kterého ještě nemáš, asi půl
+            minuty.
+          </p>
           <div className="skeleton" />
         </div>
       )}
@@ -75,6 +90,7 @@ function Failure({ failure }: { failure: ApiFailure }) {
 
 function Plan({ plan }: { plan: GoalPlan }) {
   const [all, setAll] = useState(false);
+  const [view, setView] = useState<View>("graph");
   if (plan.status === "impossible") {
     return (
       <>
@@ -109,8 +125,10 @@ function Plan({ plan }: { plan: GoalPlan }) {
         <i style={{ width: `${(done.length / steps.length) * 100}%` }} />
       </div>
       <h2>Co zbývá</h2>
-      <Steps steps={all ? open : open.slice(0, STEP_LIMIT)} />
-      {open.length > STEP_LIMIT && !all && (
+      <Choice<View> legend="Zobrazení plánu" options={VIEWS} value={view} onChange={setView} />
+      {view === "graph" && <PlanMap steps={steps} />}
+      {view === "list" && <Steps steps={all ? open : open.slice(0, STEP_LIMIT)} />}
+      {view === "list" && open.length > STEP_LIMIT && !all && (
         <button type="button" className="outline more" onClick={() => setAll(true)}>
           Ukázat všech {open.length} kroků
         </button>
@@ -173,8 +191,9 @@ function GoalForm({
   goal: Goal | null;
   choose(goal: Goal | null): void;
 }) {
+  const enemies = useEnemies();
   const { options, failure } = useGoalOptions(state.characterId);
-  const [type, setType] = useState<GoalType>(goal?.type ?? "level");
+  const [type, setType] = useState<GoalType>(goal && goal.type !== "action" ? goal.type : "level");
   const [picked, setPicked] = useState<Partial<Record<GoalType, GameId>>>({});
   const [level, setLevel] = useState("");
   const [quantity, setQuantity] = useState("1");
@@ -186,6 +205,7 @@ function GoalForm({
       .sort(byName),
     dungeon: options?.dungeons ?? [],
     quest: options?.quests ?? [],
+    enemy: enemies,
   };
   const id = picked[type] ?? null;
   const current = state.skills.find((skill) => skill.id === id)?.level ?? null;
@@ -258,6 +278,8 @@ function toGoal(type: GoalType, id: GameId, level: number, quantity: number): Go
       return { type, dungeon: id };
     case "quest":
       return { type, quest: id };
+    case "enemy":
+      return { type, enemy: id };
   }
 }
 

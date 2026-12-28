@@ -135,7 +135,12 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - `consumedTool` označí akci, která spotřebovává nasazený nástroj, např. Fallen Star. Hlavní radou být nemůže.
 - Měření bere čas z počítadla hry, ne z hodin. Úseky delší než 60 s, se změnou akce nebo se změnou bonusů vynechá. Naměřená rychlost žije jen v paměti serveru, zkušenosti pro opravy se ukládají na disk.
 - Odchylka nad 10 % při aspoň 200 dokončeních změní `confidence` na `estimate`. Číslo mění jen naučená oprava.
-- `NextStep.estimatedMs` je čas do `targetLevel`. Když je `targetLevel` `null`, je to doba, na kterou vystačí suroviny.
+- `GET /api/advice/next` vrací `NextAdvice`. Souboje počítá jen s parametrem `fights=1`, bez něj je `fights: "skipped"` a odpověď je hned.
+- `NextStep` je `SkillStep` nebo `FightStep`, rozliší je `kind`. `estimatedMs` je čas do `targetLevel` nebo `targetKills`. Když jsou `null`, je to doba, na kterou vystačí zásoby.
+- Boj se z návrhů vyřadí jako celek přes `exclude=MelvorBase:Combat`.
+- `NextAdvice.gaps` a `UnattendedAdvice.gaps` jsou všechny levely a předměty, které chybí jinde. Důvod `gap` má návrh, který některý z nich doplní. Když jde o předmět, je v `SkillStep.targetItem`, kolik ho je potřeba.
+- `GoalStep.fight` mají kroky, které jde splnit souboji s jedním nepřítelem, i když na něj hráč ještě nemá.
+- `Goal` typu `enemy` a `action` nikdy není splněný. Poslední krok je na řadě, jakmile na něj hráč má.
 - `GET /api/advice/skills` rozdělí skilly na `supported`, `passive` (rostou na pozadí) a `unsupported` s důvodem. Stejný důvod vrací chyba `UNSUPPORTED`. `withoutModel` vyjmenuje akce bez modelu uvnitř podporovaného skillu.
 - `GET /api/advice/passive` vrací `PassiveAdvice`: co teď běží, kolik XP za hodinu to dává a možnosti po skupinách. `visitHours` je interval sklizně ve Farmingu, nad 0 a nejvýš 168. Bez něj se sklízí hned. Jiný než pasivní skill vrátí `UNSUPPORTED`.
 - `ActionAdvice.correction` je oprava z měření a v `computed` má XP za hodinu bez ní.
@@ -169,7 +174,8 @@ Server naslouchá na `127.0.0.1` a savy kontroluje každou sekundu. `/api/events
 | `GET /api/advice/skills` | – | UC-03 |
 | `GET /api/advice/skill` | `character`, `skill`, `metric` | UC-03, UC-06 |
 | `GET /api/advice/passive` | `character`, `skill`, `visitHours` (nepovinný) | UC-03 |
-| `GET /api/advice/next` | `character`, `exclude` (opakovaně), `goal` (nepovinný `Goal` jako JSON) | UC-04 |
+| `GET /api/advice/unattended` | `character`, `hours` (víc než 0, nejvýš 72), jinak stejné jako u `next` | UC-11 |
+| `GET /api/advice/next` | `character`, `exclude` (opakovaně), `fights` (`1`), `goal` (nepovinný `Goal` jako JSON) | UC-04 |
 | `GET /api/measurements` | `character`, `skill` (nepovinný) | UC-05 |
 | `GET /api/advice/gear` | `character`, `enemy` | UC-07 |
 | `GET /api/advice/upgrades` | `character`, `enemy` | UC-08 |

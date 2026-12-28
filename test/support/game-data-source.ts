@@ -182,6 +182,7 @@ export function sourceData() {
           BaseInterval: 3000,
           MajorNodes: [id("StarMajor1")],
           MinorNodes: [id("StarA1"), id("StarA2")],
+          MinorNodeUnlockKnowledge: [12, 66],
           Requirements: [level("Astrology", 1)],
           SecondaryRequirements: [level("Mining", 8), level("Fishing", 6, true)],
         },

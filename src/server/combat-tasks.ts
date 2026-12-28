@@ -1,23 +1,27 @@
 import type {
   EnemyGoal,
   EnemyReport,
+  FightOption,
   GearCheck,
   Goal,
   GoalPlan,
   UpgradeReport,
+  WantedFights,
 } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { checkGear, chooseEnemies, Scout } from "../engine/enemies.js";
+import { fightOptions } from "../engine/fight-options.js";
 import { bestGear } from "../engine/gear.js";
-import { planGoal } from "../engine/goals.js";
+import { PreparationCache, planGoal } from "../engine/goals.js";
 import { upgrades } from "../engine/upgrades.js";
 
 export type CombatTask =
   | { type: "gear"; enemy: GameId }
   | { type: "upgrades"; enemy: GameId }
   | { type: "enemies"; goal: EnemyGoal }
+  | { type: "fights"; wanted: WantedFights }
   | { type: "plan"; goal: Goal };
 
 export type CombatResult<T extends CombatTask> = T extends { type: "gear" }
@@ -26,7 +30,9 @@ export type CombatResult<T extends CombatTask> = T extends { type: "gear" }
     ? UpgradeReport | null
     : T extends { type: "plan" }
       ? GoalPlan
-      : EnemyReport;
+      : T extends { type: "fights" }
+        ? FightOption[]
+        : EnemyReport;
 
 /** Data se posílají jen při změně, stav pokaždé. */
 export interface CombatRequest {
@@ -38,12 +44,14 @@ export interface CombatRequest {
 /** Drží herní data a průzkum nepřátel, dokud se nezmění save. */
 export class CombatTasks {
   #data: GameData | null = null;
+  #preparations = new PreparationCache();
   #scout: { key: string; scout: Scout } | null = null;
 
   run({ data, state, task }: CombatRequest): CombatResult<CombatTask> {
     if (data) {
       this.#data = data;
       this.#scout = null;
+      this.#preparations = new PreparationCache();
     }
     if (!this.#data) throw new Error("Chybí herní data.");
     const scout = this.#scoutFor(state, this.#data);
@@ -57,8 +65,10 @@ export class CombatTasks {
         return upgrades(state, this.#data, task.enemy, scout);
       case "enemies":
         return chooseEnemies(state, this.#data, task.goal, scout);
+      case "fights":
+        return fightOptions(state, this.#data, task.wanted, scout);
       case "plan":
-        return planGoal(state, this.#data, task.goal, scout);
+        return planGoal(state, this.#data, task.goal, scout, this.#preparations);
     }
   }
 

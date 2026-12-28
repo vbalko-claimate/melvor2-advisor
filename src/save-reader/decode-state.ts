@@ -106,6 +106,7 @@ export function decodeState(save: RawSave, readDiagnostics: readonly Diagnostic[
 
   const journal = decodeOptional(HUNTING, "Journal", readJournal, []);
   const hunts = decodeOptional(HUNTING, "Action", readHunts, []);
+  const constellations = decodeOptional(ASTROLOGY, "Action", readConstellations, []);
   const gear = decode(COMBAT, "Equipment", readEquipment, { equipment: [], loadouts: [] });
 
   return {
@@ -122,7 +123,8 @@ export function decodeState(save: RawSave, readDiagnostics: readonly Diagnostic[
     shopPurchases: decodeOptional(SHOP, "Shop", readShop, []),
     pets,
     techniques: decodeOptional(AGILITY, "Techniques", readTechniques, []),
-    astrologyNodes: decodeOptional(ASTROLOGY, "Action", readAstrologyNodes, []),
+    astrologyNodes: constellations.flatMap(({ nodes }) => nodes),
+    constellations: constellations.map(({ id, knowledge }) => ({ id, knowledge })),
     completedGuildTasks,
     bait: decodeOptional(FISHING, "BaitComponent", readBait, null),
     food,
@@ -252,17 +254,18 @@ function readTechniques(reader: BinaryReader): SkillState[] {
   });
 }
 
-function readAstrologyNodes(reader: BinaryReader): GameId[] {
+function readConstellations(reader: BinaryReader) {
   reader.bytes(16); // Stav akce.
-  const nodes = repeat(reader.count(), () => {
-    reader.string(); // Souhvězdí.
-    reader.bytes(12); // Počítadla poznatků.
+  const constellations = repeat(reader.count(), () => {
+    const id = gameId(reader.string());
+    reader.bytes(4); // Oblast na obloze.
+    const knowledge = reader.float64();
     const minor = repeat(reader.count(), () => gameId(reader.string()));
     const major = repeat(reader.count(), () => gameId(reader.string()));
-    return [...minor, ...major];
+    return { id, knowledge, nodes: [...minor, ...major] };
   });
   reader.rest(); // Vybrané souhvězdí.
-  return nodes.flat();
+  return constellations;
 }
 
 function readGuildTasks(reader: BinaryReader): GameId[] {

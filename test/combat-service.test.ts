@@ -4,6 +4,7 @@ import type { GameData } from "../src/contracts/game-data.js";
 import type { GameState } from "../src/contracts/game-state.js";
 import { AbandonedError, CombatService } from "../src/server/combat-service.js";
 import type { CombatRequest, CombatResult, CombatTask } from "../src/server/combat-tasks.js";
+import { FightCache } from "../src/server/fight-cache.js";
 
 const DATA = { sourceFingerprint: "a" } as GameData;
 const at = (savedAt: string) => ({ characterId: "x", savedAt }) as GameState;
@@ -102,5 +103,44 @@ describe("CombatService", () => {
     await failed;
     service.compute(NOW, DATA, XP);
     expect(requests.map(({ data }) => data)).toEqual([DATA, DATA]);
+  });
+});
+
+describe("FightCache", () => {
+  const state = (minutes: number, changes: Partial<GameState> = {}) =>
+    ({
+      characterId: "x",
+      savedAt: new Date(minutes * 60_000).toISOString(),
+      equipment: [{ slot: "Test:Weapon", item: "Test:Sword", quantity: 1 }],
+      skills: [],
+      ...changes,
+    }) as unknown as GameState;
+  const wanted = { skills: [], enemies: [] };
+
+  it("souboje hledá znovu až po pěti minutách nebo po změně", async () => {
+    const { service, requests, finish } = setup();
+    const cache = new FightCache(service);
+    const ask = async (next: GameState, need = wanted) => {
+      cache.options(next, DATA, need);
+      await finish();
+      return requests.length;
+    };
+    expect(await ask(state(0))).toBe(1);
+    expect(await ask(state(4))).toBe(1);
+    expect(await ask(state(5))).toBe(2);
+    const worn = { equipment: [{ slot: "Test:Weapon", item: "Test:Axe" }] } as never;
+    expect(await ask(state(6, worn))).toBe(3);
+    const attack = "Test:Attack" as GameId;
+    expect(await ask(state(6, worn), { ...wanted, skills: [attack] as never })).toBe(4);
+  });
+
+  it("chybu si nepamatuje", async () => {
+    const { service, requests, finish } = setup();
+    const cache = new FightCache(service);
+    const failed = expect(cache.options(state(0), DATA, wanted)).rejects.toThrow("pád");
+    await finish(new Error("pád"));
+    await failed;
+    cache.options(state(0), DATA, wanted);
+    expect(requests).toHaveLength(2);
   });
 });
