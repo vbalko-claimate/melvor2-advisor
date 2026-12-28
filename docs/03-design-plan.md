@@ -51,9 +51,25 @@ Prázdná komponenta (délka 0) je platná: hra její hodnoty dopočítává za 
 Výsledek je `met`, `unmet` nebo `unknown`. `unknown` se nikdy nepočítá jako splněno.
 
 ### Bonusy
-Zdroje: vybavení, sety, toolbelt, peti, mastery guild, obchod, astrologie, agility, modlitby, lektvary. Každý započtený bonus si nese zdroj. Pořadí skládání je hypotéza, dokud ji nepotvrdí měření:
+Zdroje: vybavení, sety, toolbelt včetně lektvarů, návnada, připravené jídlo, zapnuté modlitby, peti, mastery guild, obchod, astrologie a rozptýlení v Thievingu. Každý započtený bonus si nese zdroj. Pořadí skládání je hypotéza, dokud ji nepotvrdí měření:
 
 `výsledek = (základ + součet flat) × (1 + součet percent)`
+
+- **Škálování:** jediný bonus nebojových skillů závislý na úrovni (Terra, Strength → Mining) se násobí úrovní. Na historii ověřený není, výsledek je proto `estimate`.
+- **Rozptýlení v Thievingu** platí v celé své lokaci, jakmile jsou splněné požadavky (nákup, úroveň, nalezený předmět). Zkrácení intervalu na trhu sedí na čas v historii do 1 % ve třech úsecích. Menší ostražitost a odvrácené omráčení historii neodporují, ale úseky jsou krátké, takže zůstávají `estimate`.
+- **Kořist:** bonus na předmět za úder se přičte jen k předmětu, který akce sama dává. `FlatFishChance` ubírá odpad. Tahle pravidla vycházejí z popisů ve hře, na historii ověřená nejsou.
+
+Zdokumentované výjimky, které se nepočítají:
+
+| Zdroj | Proč | Kde je to vidět |
+|---|---|---|
+| Hořící oheň z Firemakingu | v žádném savu nehořel, jeho zápis neznáme | `unreadSources`, pokud save neříká, že nehoří |
+| Dočasné události (polární záře apod.) | v žádném savu neběžely | `unreadSources` |
+| Obětování výrobků | viz Sacrificial Anvil níže | `unreadSources` |
+| Bonusy a hodnosti podle technik v Agility | křivka levelů technik není ověřená | `unreadSources`, `notApplied` |
+| Loupeže | nemají model | `withoutModel` |
+| Bonus na předmět, který akce nedává | nevíme, jestli ho hra přidá | `notApplied` |
+| Bojové podmínky, styly a efekty | patří do T-23 | `notApplied`, `unsupportedEffects` |
 
 ### Rychlosti
 
@@ -83,7 +99,7 @@ Zdroje: vybavení, sety, toolbelt, peti, mastery guild, obchod, astrologie, agil
 - **Hunting:** bez modelu. Stopování i pasti mají náhodné kroky a opakované pokusy a historie je na ověření krátká.
 - **Fishing:** čas je náhodný mezi dolní a horní mezí. XP přijde i za odpad.
 
-Vzorce jsou porovnané s přírůstky XP a herního času mezi zálohami savu. V úsecích, kde se během nich neměnily bonusy, vychází rozdíl do 5 % (u Smithingu v jednom půlhodinovém úseku 9 %); samotný interval rybaření do 1,1 %. Lokaci a strom save zpětně neuvádí, odvozují se z kořisti; úseky s questovými stromy se proto musí rozpočítat ručně. Ověřené jsou jen staty, které se v historii vyskytly: `PercentXPGained`, `DoubleDamageChance`, `PercentIncreaseRockBreakChance`, `FlatMaxInterval`, `SkipStepChance` a `FlatProficiency`. Jakmile výpočet použije jiný, výsledek je `estimate`. GP je vždy `estimate`.
+Vzorce jsou porovnané s přírůstky XP a herního času mezi zálohami savu. V úsecích, kde se během nich neměnily bonusy, vychází rozdíl do 5 % (u Smithingu v jednom půlhodinovém úseku 9 %); samotný interval rybaření do 1,1 %. Lokaci a strom save zpětně neuvádí, odvozují se z kořisti; úseky s questovými stromy se proto musí rozpočítat ručně. Ověřené jsou jen staty, které se v historii vyskytly: `PercentXPGained`, `DoubleDamageChance`, `PercentIncreaseRockBreakChance`, `FlatMaxInterval`, `SkipStepChance`, `FlatProficiency` a u krádeží `PercentInterval`. Jakmile výpočet použije jiný, výsledek je `estimate`. GP je vždy `estimate`.
 
 Model přejde na `verified`, až když se od měření liší nejvýše o 10 % ve třech nezávislých úsecích.
 

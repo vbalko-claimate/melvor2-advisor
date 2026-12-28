@@ -15,6 +15,9 @@ export interface GameData {
   shopPurchases: ReadonlyMap<GameId, BonusSource>;
   pets: ReadonlyMap<GameId, BonusSource>;
   astrologyNodes: ReadonlyMap<GameId, BonusSource>;
+  prayers: ReadonlyMap<GameId, BonusSource>;
+  /** Rozptýlení v Thievingu. Platí ve své lokaci, jakmile jsou splněné požadavky. */
+  distractions: Distraction[];
   /** Mastery guild podle skillu. */
   guilds: ReadonlyMap<GameId, Guild>;
   /** Objekty, které se nepodařilo převést. */
@@ -29,6 +32,8 @@ export interface Item {
   tool: ToolInfo | null;
   /** Bonusy rybářské návnady. */
   bait: Bonuses | null;
+  /** Bonusy připraveného jídla. */
+  food: Bonuses | null;
 }
 
 export interface EquipmentInfo {
@@ -107,7 +112,11 @@ export interface Product {
   chance: number;
   /** `hit` = při každém zásahu, `completion` = při dokončení akce nebo zabití. */
   trigger: "hit" | "completion";
+  group: ProductGroup;
 }
+
+/** Podle skupiny se pozná, které bonusy na kořist působí. */
+export type ProductGroup = "main" | "random" | "special" | "junk" | "common" | "rare";
 
 export interface CurrencyReward {
   currency: GameId;
@@ -141,6 +150,11 @@ export interface BonusSource {
   bonuses: Bonuses;
 }
 
+export interface Distraction extends BonusSource {
+  location: GameId;
+  requirements: Requirement[];
+}
+
 export interface Guild {
   tasks: GuildTask[];
   /** Vzestupně podle `pointShare`. */
@@ -155,10 +169,17 @@ export interface GuildTask {
   condition: GuildCondition | null;
 }
 
+/** `object` je předmět, trať, událost apod., ke kterému se statistika vede. */
+export interface StatisticCondition {
+  type: "statistic";
+  statistic: GameId;
+  object: GameId | null;
+  value: number;
+}
+
 export type GuildCondition =
   | { type: "level"; skill: GameId; level: number }
-  /** `object` je předmět, trať, událost apod., ke kterému se statistika vede. */
-  | { type: "statistic"; statistic: GameId; object: GameId | null; value: number }
+  | StatisticCondition
   | { type: "astrologyNodes"; nodes: GameId[]; count: number }
   | { type: "pet"; skill: GameId }
   | { type: "unsupported"; sourceType: string };
@@ -168,6 +189,7 @@ export type Requirement =
   | { type: "shopPurchase"; purchase: GameId; amount: number }
   | { type: "masteryGuildRank"; skill: GameId; rank: GameId }
   | { type: "toolEquipped"; skill: GameId; item: GameId }
+  | StatisticCondition
   /** Seznam s příznakem `IsOr`. Jistý je výsledek, jen když se všechny možnosti shodnou. */
   | { type: "anyOf"; options: Requirement[] }
   /** Typ, který appka zatím neumí. Vyhodnotí se jako `unknown`. */
@@ -188,6 +210,8 @@ export interface Modifier {
   target: { entity: GameId; component: string } | null;
   /** Další zúžení, např. `{ dimension: "Recipe", id: "MelvorBase:OakTree" }`. */
   scope: { dimension: string; id: GameId }[];
+  /** Skill, jehož úrovní se hodnota násobí. Null u pevné hodnoty. */
+  perLevelOf: GameId | null;
   /** True, pokud má podmínku nebo škálování, které appka neumí. */
   unsupportedCondition: boolean;
 }

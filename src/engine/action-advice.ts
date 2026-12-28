@@ -1,8 +1,9 @@
 import type { ActionAdvice, Explanation } from "../contracts/advice.js";
 import type { Confidence, GameId, Quantity } from "../contracts/common.js";
-import type { GameData, Recipe, RecipeKind } from "../contracts/game-data.js";
+import type { GameData, Recipe } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { type BonusPool, RecipeBonuses } from "./bonuses.js";
+import { lootValue } from "./loot.js";
 import { clamp, type Pace, paceModel } from "./pace.js";
 import { checkRequirements, combineStatuses } from "./requirements.js";
 import { averageCost, suppliesFor } from "./supplies.js";
@@ -17,7 +18,9 @@ const LOOT_STATS = new Set([
   "BarItemChance",
   "DamageAvoidanceChance",
   "DoublingChance",
+  "EntryCostPreservationChance",
   "EssenceItemChance",
+  "FlatBonfireUnlocked",
   "FlatFishChance",
   "FlatFortune",
   "FlatFortuneUnderSuccess",
@@ -25,8 +28,11 @@ const LOOT_STATS = new Set([
   "FlatOnCutItemQuantity",
   "FlatOnHitItemChance",
   "FlatOnHitItemQuantity",
+  "FlatProductChance",
   "FlatProductQuantity",
+  "IncreasedProductChance",
   "IncreasedSpecialProductChance",
+  "ItemDoublingChance",
   "JunkRerollChance",
   "JunkToGP",
   "KeepObstacleRewardOnFail",
@@ -34,7 +40,9 @@ const LOOT_STATS = new Set([
   "PercentCurrencyLootChance",
   "PercentCurrencyReward",
   "PercentDamageTaken",
+  "PercentEventChance",
   "PercentIngredientCost",
+  "PercentKnowledge",
   "PercentOnHitItemChance",
   "PercentProductQuantity",
   "PercentRareLootChance",
@@ -53,9 +61,6 @@ const PROVEN_STATS = new Set([
   "PercentXPGained",
   "SkipStepChance",
 ]);
-
-/** U těchhle akcí je všechna kořist náhodná. */
-const WITHOUT_MAIN_PRODUCT = new Set<RecipeKind>(["agility", "fishing", "thieving"]);
 
 /** Spočítá rychlost a zásoby jedné akce. Null, pokud pro ni není model. */
 export function actionAdvice(
@@ -90,7 +95,7 @@ export function actionAdvice(
     requirements,
     xpPerHour: {
       formulaId: `${recipe.kind}-xp`,
-      confidence: confidenceOf(bonuses),
+      confidence: confidenceOf(recipe, bonuses),
       base: recipe.baseExperience,
       applied: bonuses.applied,
       notApplied: bonuses.notApplied,
@@ -132,14 +137,29 @@ function consumedTool({ requirements }: Recipe, data: GameData): GameId | null {
   return null;
 }
 
-function confidenceOf(bonuses: RecipeBonuses): Confidence {
-  const proven = bonuses.applied.every(({ stat }) => PROVEN_STATS.has(stat));
+/** Násobí jen kořist, kterou akce dává. Bez ní na výsledku nic nemění. */
+const RELATIVE_LOOT_STATS = [
+  "IncreasedSpecialProductChance",
+  "JunkToGP",
+  "PercentCommonLootChance",
+  "PercentCurrencyLootChance",
+  "PercentCurrencyReward",
+  "PercentOnHitItemChance",
+  "PercentRareLootChance",
+];
+
+/** Kratší interval je ověřený jen u krádeží. */
+function confidenceOf({ kind }: Recipe, bonuses: RecipeBonuses): Confidence {
+  if (bonuses.scaledByLevel) return "estimate";
+  const proven = bonuses.applied.every(
+    ({ stat }) => PROVEN_STATS.has(stat) || (stat === "PercentInterval" && kind === "thieving"),
+  );
   return proven && bonuses.notApplied.length === 0 ? "verified" : "estimate";
 }
 
 /**
- * Prodejní hodnota produktů bez prodejní hodnoty spotřebovaných surovin.
- * Vždy odhad, protože část bonusů ke kořisti není započtená.
+ * Prodejní hodnota kořisti bez prodejní hodnoty spotřebovaných surovin.
+ * Vždy odhad, protože pravidla pro kořist nejsou ověřená na historii.
  */
 function goldPerHour(
   recipe: Recipe,
@@ -154,31 +174,13 @@ function goldPerHour(
     const price = data.items.get(id)?.sellsFor;
     return price?.id === GOLD ? price.quantity : 0;
   };
-  let base = 0;
-  recipe.products.forEach((product, index) => {
-    const price = priceOf(product.item);
-    if (price === 0) return;
-    // Hlavní produkt těžby padá za rozbitý kámen, ne za každý úder.
-    const isMain = index === 0 && !WITHOUT_MAIN_PRODUCT.has(recipe.kind);
-    const chance = isMain && recipe.kind === "mining" ? 1 : product.chance;
-    const times = !isMain && product.trigger === "hit" ? pace.hitsPerCompletion : 1;
-    let quantity = (product.minQuantity + product.maxQuantity) / 2;
-    if (isMain) {
-      quantity += bonuses.sum("FlatProductQuantity");
-      quantity *= 1 + bonuses.sum("PercentProductQuantity");
-    }
-    base += price * quantity * chance * times;
-  });
-  for (const { currency, minQuantity, maxQuantity, chance } of recipe.currencyRewards) {
-    const quantity = ((minQuantity + maxQuantity) / 2) * (1 + bonuses.sum("PercentCurrencyReward"));
-    const lootChance = clamp(chance * (1 + bonuses.sum("PercentCurrencyLootChance")));
-    base += priceOf(currency) * quantity * lootChance;
-  }
+  const base = lootValue(recipe, bonuses, pace, priceOf);
   const spent = cost.reduce((sum, { id, quantity }) => sum + priceOf(id) * quantity, 0);
   if (base === 0 && spent === 0) return null;
 
   const doubling = clamp(bonuses.sum("DoublingChance"));
-  bonuses.reportUnused(new Set(["PercentXPGained", ...paceBonuses.map(({ stat }) => stat)]));
+  const inPace = paceBonuses.map(({ stat }) => stat);
+  bonuses.reportUnused(new Set(["PercentXPGained", ...RELATIVE_LOOT_STATS, ...inPace]));
   const ingredients = { source: "Suroviny", stat: "IngredientValue", value: -spent };
   return {
     formulaId: `${recipe.kind}-gp`,

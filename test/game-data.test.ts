@@ -115,6 +115,28 @@ describe("normalizeGameData", () => {
     });
   });
 
+  it("rozptýlení dostane lokaci místo zástupného textu", () => {
+    expect(data.distractions).toMatchObject([
+      {
+        id: id("Noise"),
+        location: id("Town"),
+        requirements: [
+          { type: "statistic", statistic: id("BankItemFound"), object: id("Fish"), value: 1 },
+        ],
+        bonuses: {
+          modifiers: [
+            {
+              value: -0.05,
+              scope: [{ dimension: "Category", id: id("Town") }],
+              perLevelOf: id("Strength"),
+              unsupportedCondition: false,
+            },
+          ],
+        },
+      },
+    ]);
+  });
+
   it("přečte dropy nepřítele", () => {
     expect(data.enemies.get(id("Rat"))?.drops.map(({ chance }) => chance)).toEqual([
       1, 0.125, 0.375,

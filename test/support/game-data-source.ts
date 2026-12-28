@@ -132,6 +132,33 @@ export function sourceData() {
           Requirements: [{ Type: id("Neznamy"), Data: { IsOr: false } }],
         },
       ],
+      ThievingLocation: [{ Id: "Town", AvailableDistractions: [id("Noise")] }],
+      ThievingDistraction: [
+        {
+          Id: "Noise",
+          DisplayName: "Noise",
+          Bonuses: [
+            {
+              Stat: { StatsType: id("ThievingAction"), Name: "PercentInterval" },
+              Value: -0.05,
+              LocalContext: {
+                Component: { Entity: id("Thieving"), Component: "Action" },
+                Category: "Placeholder:Placeholder",
+              },
+              Scaling: {
+                Type: id("Level"),
+                Data: { Experience: { Entity: id("Strength"), Component: "Experience" } },
+              },
+            },
+          ],
+          Requirements: [
+            {
+              Type: id("ItemStatistic"),
+              Data: { Statistic: id("BankItemFound"), Item: id("Fish"), Value: 1, IsOr: false },
+            },
+          ],
+        },
+      ],
       HerbloreRecipe: [
         {
           Id: "Potion",

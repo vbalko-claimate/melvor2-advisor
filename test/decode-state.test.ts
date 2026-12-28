@@ -133,6 +133,7 @@ describe("decodeState", () => {
       components: {
         Experience: (w) => w.float64(0),
         BaitComponent: (w) => w.uint8(1).string("MelvorBase:Worm"),
+        Food: (w) => w.uint8(1).string("MelvorBase:Trout").bytes(new Uint8Array(16)),
       },
     };
     entities["MelvorBase:Agility"] = {
@@ -167,6 +168,7 @@ describe("decodeState", () => {
       completedGuildTasks: ["MelvorBase:Done"],
       shopPurchases: [{ id: "MelvorBase:Reel", quantity: 3 }],
       bait: "MelvorBase:Worm",
+      food: [{ entity: "MelvorBase:Fishing", item: "MelvorBase:Trout" }],
       techniques: [{ id: "MelvorBase:Climbing", experience: 83, level: 2 }],
       astrologyNodes: ["MelvorBase:TerraA1", "MelvorBase:TerraMajor1"],
       statistics: [
@@ -180,5 +182,45 @@ describe("decodeState", () => {
         },
       ],
     });
+  });
+  it("přečte zapnuté modlitby", () => {
+    const entities = {
+      "MelvorBase:Combat": {
+        components: {
+          Prayer: (w: BinaryWriter) =>
+            w
+              .int32(3)
+              .string("MelvorBase:Prayer1")
+              .block((slot) => slot.uint8(1).string("MelvorBase:Guard").uint8(1))
+              .string("MelvorBase:Prayer2")
+              .block((slot) => slot.uint8(1).string("MelvorBase:Fury").uint8(0))
+              .string("MelvorBase:Prayer3")
+              .block((slot) => slot.uint8(0).uint8(0)),
+        },
+      },
+    };
+    expect(stateOf(entities).prayers).toEqual(["MelvorBase:Guard"]);
+  });
+
+  it("za vyhaslý označí jen oheň ve známém tvaru", () => {
+    const lit = (flag: number) =>
+      stateOf({
+        "MelvorBase:Firemaking": {
+          components: {
+            Experience: (w: BinaryWriter) => w.float64(0),
+            Bonfire: (w: BinaryWriter) =>
+              w
+                .uint8(flag)
+                .int32(6750)
+                .bytes(new Uint8Array(3))
+                .uint8(1)
+                .uint8(1)
+                .string("MelvorBase:Normal")
+                .uint8(0),
+          },
+        },
+      }).bonfireLit;
+    expect(lit(0)).toBe(false);
+    expect(lit(1)).toBeNull();
   });
 });

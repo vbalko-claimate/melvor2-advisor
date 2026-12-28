@@ -70,7 +70,7 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
 
 ## M3 Boj
 
-- [ ] **T-21 Zbývající zdroje bonusů** · L · T-14 · UC-07
+- [x] **T-21 Zbývající zdroje bonusů** · L · T-14 · UC-07
   - Peti, obchod, astrologie, agility, modlitby, lektvary.
   - Hotovo: `notApplied` obsahuje jen podmíněné a zdokumentované výjimky.
 - [ ] **T-22 Kontrolní sada soubojů** · S · T-07 · UC-07
@@ -95,4 +95,4 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
   - Hotovo: splněný krok se po změně savu sám odškrtne.
 
 ## Kudy začít
-Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Bez modelu zůstávají Herblore, Hunting, Farming a Ranching a appka u nich říká proč. Další je T-21 (zbývající zdroje bonusů). T-02 může běžet souběžně. Peti, obchod a astrologie z T-21 už se počítají.
+Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Bez modelu zůstávají Herblore, Hunting, Farming a Ranching a appka u nich říká proč. Zdroje bonusů jsou přečtené, výjimky vyjmenovává plán. Další je boj: T-02 (licence) a T-22 (kontrolní sada soubojů z hry), teprve potom T-23.

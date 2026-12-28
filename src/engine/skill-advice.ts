@@ -6,9 +6,10 @@ import { actionAdvice } from "./action-advice.js";
 import { collectBonuses } from "./bonuses.js";
 import { paceModel } from "./pace.js";
 
-const UNREAD_SOURCES = ["oheň z Firemakingu", "dočasné události"];
+const EVENTS = "dočasné události";
+const BONFIRE = "oheň z Firemakingu";
 const UNREAD_BY_SKILL: Record<GameId, string[]> = {
-  "MelvorBase:Agility": ["pády z překážek"],
+  "MelvorBase:Agility": ["pády z překážek", "bonusy technik"],
   "MelvorBase:Astrology": ["odměny a bonusy z událostí na obloze"],
   "MelvorBase:Beastcrafting": ["obětování výrobků (Astral Offerings)"],
   "MelvorBase:Smithing": ["obětování výrobků (Sacrificial Anvil), které dá v průměru o 5 % víc XP"],
@@ -63,7 +64,11 @@ export function skillAdvice(
       .filter(({ availability }) => availability === "unmet")
       .sort((a, b) => requiredLevel(a) - requiredLevel(b) || byRecipe(a, b)),
     withoutModel: recipes.filter((recipe) => !paceModel(recipe)).map(({ name }) => name),
-    unreadSources: [...UNREAD_SOURCES, ...(UNREAD_BY_SKILL[skill] ?? [])],
+    unreadSources: [
+      ...(state.bonfireLit === false ? [] : [BONFIRE]),
+      EVENTS,
+      ...(UNREAD_BY_SKILL[skill] ?? []),
+    ],
   };
 }
 

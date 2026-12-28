@@ -107,13 +107,16 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - `sourceFingerprint` tvoří velikost a čas změny balíku. Data se drží jen v paměti, načtení trvá asi 70 ms.
 - Požadavek s `IsOr: true` je do vyřešení sémantiky `unsupported`. Náhradní požadavky souhvězdí (`SecondaryRequirements`) jsou `anyOf`: platí, jen když se všechny možnosti shodnou, jinak jsou `unknown`.
 - Bonus s podmínkou má `unsupportedCondition: true`, bojové efekty se počítají v `unsupportedEffects`. Nic se nezahazuje potichu.
+- `perLevelOf` znamená, že se hodnota bonusu násobí úrovní uvedeného skillu.
+- `Product.group` říká, které bonusy na kořist působí.
+- `distractions` mají místo zástupného textu ze zdroje ID své lokace.
 - Nic z herních dat se neukládá do repozitáře.
 
 ## C-04 Doporučení
 - `confidence` celého výsledku odpovídá nejslabšímu použitému vzorci.
 - Bonus s `unsupportedCondition: true` patří do `notApplied` s důvodem.
 - `unknown` požadavek se nikdy nevydává za `met`.
-- `unreadSources` vyjmenuje zdroje bonusů, které appka ze savu nečte: oheň z Firemakingu, dočasné události a obětování výrobků. U Thievingu, Agility a Astrology přidá i nezapočítaná zranění, pády a události. Lektvary jsou v toolbeltu, takže započítané jsou.
+- `unreadSources` vyjmenuje zdroje bonusů, které appka ze savu nečte: dočasné události, obětování výrobků a oheň z Firemakingu, pokud ze savu neplyne, že nehoří. U Thievingu, Agility a Astrology přidá i nezapočítaná zranění, pády a události. Lektvary jsou v toolbeltu, takže započítané jsou.
 - `DisplayRequirements` z herních dat jsou mezi požadavky. Akce dostupné jen během questu proto vyjdou jako `unknown` a nejsou hlavní radou.
 - `recommended` je nejlepší akce s `availability` `met`, bez `consumedTool`, bez `risky` a se surovinami aspoň na 10 minut.
 - `supplies.missing` říká, co chybí k jednomu dokončení. Úspory (`PreservationChance`) prodlouží `lastsForMs`.

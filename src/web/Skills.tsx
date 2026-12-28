@@ -365,6 +365,10 @@ function requirementText(requirement: Requirement, items: Items | null): string 
       return `nákup ${nameFromId(requirement.purchase)} v obchodě`;
     case "masteryGuildRank":
       return `hodnost ${nameFromId(requirement.rank)}`;
+    case "statistic":
+      return requirement.object
+        ? `${formatNumber(requirement.value)}× ${items?.[requirement.object]?.name ?? nameFromId(requirement.object)}`
+        : nameFromId(requirement.statistic);
     case "anyOf":
       return requirement.options.map((option) => requirementText(option, items)).join(" nebo ");
     case "unsupported":

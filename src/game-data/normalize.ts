@@ -3,6 +3,7 @@ import type {
   Bonuses,
   BonusSource,
   CurrencyReward,
+  Distraction,
   Enemy,
   EquipmentInfo,
   GameData,
@@ -13,10 +14,12 @@ import type {
   Modifier,
   Obstacle,
   Product,
+  ProductGroup,
   Recipe,
   RecipeKind,
   Requirement,
   SetBonus,
+  StatisticCondition,
 } from "../contracts/game-data.js";
 import { Source, SourceShapeError } from "./source.js";
 
@@ -124,6 +127,35 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
     recipes.set(agility, own);
   }
 
+  function readDistractions(): Distraction[] {
+    const known = collect("ThievingDistraction", (source) => source);
+    const byLocation = collect("ThievingLocation", (source, location) =>
+      source.strings("AvailableDistractions").flatMap((name) => {
+        const id = gameId(name);
+        const found = known.get(id);
+        return found ? (convertDistraction(found, id, location) ?? []) : [];
+      }),
+    );
+    return [...byLocation.values()].flat();
+  }
+
+  function convertDistraction(source: Source, id: GameId, location: GameId): Distraction | null {
+    return convert("ThievingDistraction", source, () => ({
+      id,
+      name: source.string("DisplayName"),
+      location,
+      requirements: readRequirements(source),
+      bonuses: {
+        // Zdroj má místo lokace zástupný text.
+        modifiers: source.objects("Bonuses").map((entry) => ({
+          ...readComponentModifier(entry),
+          scope: [{ dimension: "Category", id: location }],
+        })),
+        unsupportedEffects: 0,
+      },
+    }));
+  }
+
   function readGuilds(): Map<GameId, Guild> {
     const constellations = collect("AstrologyConstellation", (source) => ({
       major: source.strings("MajorNodes").map(gameId),
@@ -168,6 +200,10 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
       ...readBonusSource(source, id, source.optional("Bonuses")),
       name: id.slice(id.indexOf(":") + 1),
     })),
+    prayers: collect("Prayer", (source, id) =>
+      readBonusSource(source, id, source.optional("Bonuses")),
+    ),
+    distractions: readDistractions(),
     guilds: readGuilds(),
     diagnostics,
   };
@@ -179,6 +215,7 @@ function readItem(source: Source, id: GameId): Item {
   const weapon = capabilities?.optional("MelvorBase:Weapon") ?? null;
   const tool = capabilities?.optional("MelvorBase:Toolbelt");
   const bait = capabilities?.optional("MelvorBase:FishingBait");
+  const food = capabilities?.optional("MelvorBase:Food")?.optional("Bonuses");
   const price = source.optional("SellsFor");
   return {
     id,
@@ -194,6 +231,7 @@ function readItem(source: Source, id: GameId): Item {
         }
       : null,
     bait: bait ? readBonuses(bait.optional("Bonuses")) : null,
+    food: food ? readBonuses(food.optional("Modifiers")) : null,
   };
 }
 
@@ -222,10 +260,22 @@ const STATISTIC_OBJECTS: Record<string, string> = {
   "MelvorBase:AgilityCourseStatistic": "Course",
   "MelvorBase:AstrologyEventStatistic": "Event",
   "MelvorBase:HuntingAnimalSpecies": "Species",
+  "MelvorBase:HuntingAnimalStatistic": "Animal",
   "MelvorBase:ItemStatistic": "Item",
   "MelvorBase:RanchingAnimalStatistic": "Animal",
   "MelvorBase:SlayerMasterStatistic": "Master",
 };
+
+function readStatistic(sourceType: string, data: Source): StatisticCondition | null {
+  const object = STATISTIC_OBJECTS[sourceType];
+  if (!object && sourceType !== "MelvorBase:ValueStatistic") return null;
+  return {
+    type: "statistic",
+    statistic: ref(data, "Statistic"),
+    object: object ? ref(data, object) : null,
+    value: data.number("Value"),
+  };
+}
 
 function readGuildCondition(
   source: Source,
@@ -234,15 +284,8 @@ function readGuildCondition(
   const sourceType = source.string("Type");
   const data = source.object("Data");
   if (data.isTrue("IsOr")) return { type: "unsupported", sourceType };
-  const object = STATISTIC_OBJECTS[sourceType];
-  if (object || sourceType === "MelvorBase:ValueStatistic") {
-    return {
-      type: "statistic",
-      statistic: ref(data, "Statistic"),
-      object: object ? ref(data, object) : null,
-      value: data.number("Value"),
-    };
-  }
+  const statistic = readStatistic(sourceType, data);
+  if (statistic) return statistic;
   const nodes = (size: keyof ConstellationNodes): GuildCondition => {
     const own = constellations.get(ref(data, "Constellation"));
     if (!own) return { type: "unsupported", sourceType };
@@ -400,13 +443,13 @@ function readProducts(source: Source, kind: RecipeKind): Product[] {
   switch (kind) {
     case "woodcutting":
       return [
-        fixedProduct(source.object("Product"), 1, "completion"),
+        fixedProduct(source.object("Product"), 1, "completion", "main"),
         ...source.objects("RandomProductsPerCut").map((p) => chanceProduct(p, "completion")),
         ...source.objects("RandomProductsPerHit").map((p) => chanceProduct(p, "hit")),
       ];
     case "mining":
       return [
-        fixedProduct(source.object("Product"), source.number("BaseProductChance"), "hit"),
+        fixedProduct(source.object("Product"), source.number("BaseProductChance"), "hit", "main"),
         ...source.objects("RandomProductsPerHit").map((p) => chanceProduct(p, "hit")),
       ];
     case "fishing": {
@@ -417,21 +460,26 @@ function readProducts(source: Source, kind: RecipeKind): Product[] {
         maxQuantity: 1,
         chance: 1 - fishChance,
         trigger: "completion",
+        group: "junk",
       };
       return [
-        ...dropTable(source.objects("RandomProducts"), fishChance),
+        ...dropTable(source.objects("RandomProducts"), fishChance, "main"),
         ...(fishChance < 1 ? [junk] : []),
-        ...source.objects("SpecialProducts").map((p) => chanceProduct(p, "completion")),
+        ...source.objects("SpecialProducts").map((p) => chanceProduct(p, "completion", "special")),
       ];
     }
     case "thieving":
       return [
-        ...dropTable(source.objects("CommonDropTable"), source.number("BaseCommonLootChance")),
-        ...dropTable(source.objects("RareDropTable"), source.number("BaseRareLootChance")),
+        ...dropTable(
+          source.objects("CommonDropTable"),
+          source.number("BaseCommonLootChance"),
+          "common",
+        ),
+        ...dropTable(source.objects("RareDropTable"), source.number("BaseRareLootChance"), "rare"),
         ...dropTable(source.objects("CompletionDropTable"), 1),
       ];
     default:
-      return source.objects("Products").map((p) => chanceProduct(p, "completion"));
+      return source.objects("Products").map((p) => chanceProduct(p, "completion", "main"));
   }
 }
 
@@ -498,6 +546,8 @@ function readRequirement(entry: Source, ignoreOr = false): Requirement {
   const data = entry.object("Data");
   const entity = () => ref(data.object("Component"), "Entity");
   if (data.isTrue("IsOr") && !ignoreOr) return { type: "unsupported", sourceType };
+  const statistic = readStatistic(sourceType, data);
+  if (statistic) return statistic;
   switch (sourceType) {
     case "MelvorBase:Level":
       return { type: "level", skill: entity(), level: data.number("Level") };
@@ -526,6 +576,7 @@ function readBonuses(source: Source | null): Bonuses {
           value: entry.number("Value"),
           target: null,
           scope: [],
+          perLevelOf: readLevelScaling(entry),
           unsupportedCondition: hasCondition(entry),
         }),
       ),
@@ -554,37 +605,57 @@ function readComponentModifier(source: Source): Modifier {
       ? { entity: ref(component, "Entity"), component: component.string("Component") }
       : null,
     scope,
+    perLevelOf: readLevelScaling(source),
     unsupportedCondition,
   };
 }
 
 function hasCondition(source: Source): boolean {
-  return source.has("Condition") || source.has("Scaling") || source.has("FromContext");
+  const unknownScaling = source.has("Scaling") && !readLevelScaling(source);
+  return source.has("Condition") || unknownScaling || source.has("FromContext");
 }
 
-function dropTable(entries: Source[], chance: number): Product[] {
+function readLevelScaling(source: Source): GameId | null {
+  const scaling = source.optional("Scaling");
+  if (scaling?.string("Type") !== "MelvorBase:Level") return null;
+  return ref(scaling.object("Data").object("Experience"), "Entity");
+}
+
+function dropTable(entries: Source[], chance: number, group?: ProductGroup): Product[] {
   const total = entries.reduce((sum, entry) => sum + entry.number("Weight"), 0);
   if (total <= 0) return [];
-  return entries.map((entry) => rangeProduct(entry, (chance * entry.number("Weight")) / total));
+  return entries.map((entry) =>
+    rangeProduct(entry, (chance * entry.number("Weight")) / total, group),
+  );
 }
 
-function rangeProduct(source: Source, chance: number): Product {
+function rangeProduct(source: Source, chance: number, group: ProductGroup = "random"): Product {
   return {
     item: ref(source, "Item"),
     minQuantity: source.number("MinQuantity"),
     maxQuantity: source.number("MaxQuantity"),
     chance,
     trigger: "completion",
+    group,
   };
 }
 
-function chanceProduct(source: Source, trigger: Product["trigger"]): Product {
-  return fixedProduct(source, Math.min(1, source.number("Chance")), trigger);
+function chanceProduct(
+  source: Source,
+  trigger: Product["trigger"],
+  group: ProductGroup = "random",
+): Product {
+  return fixedProduct(source, Math.min(1, source.number("Chance")), trigger, group);
 }
 
-function fixedProduct(source: Source, chance: number, trigger: Product["trigger"]): Product {
+function fixedProduct(
+  source: Source,
+  chance: number,
+  trigger: Product["trigger"],
+  group: ProductGroup,
+): Product {
   const { id, quantity: amount } = quantity(source, "Item");
-  return { item: id, minQuantity: amount, maxQuantity: amount, chance, trigger };
+  return { item: id, minQuantity: amount, maxQuantity: amount, chance, trigger, group };
 }
 
 function currencyRange(source: Source, chance: number): CurrencyReward {

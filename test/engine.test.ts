@@ -6,6 +6,7 @@ import type {
   Guild,
   Item,
   Modifier,
+  Product,
   Recipe,
   Requirement,
 } from "../src/contracts/game-data.js";
@@ -67,6 +68,7 @@ const modifier = (
   value,
   target: entity && { entity, component: "Action" },
   scope: [],
+  perLevelOf: null,
   unsupportedCondition: false,
   ...changes,
 });
@@ -287,6 +289,66 @@ describe("bonusy", () => {
     expect(only(three, withShop([oak], global), WOOD).xpPerHour.result).toBeCloseTo(11_700);
   });
 
+  it("bonus podle úrovně se vynásobí a výsledek je odhad", () => {
+    const perLevel = modifier("PercentXPGained", 0.004, WOOD, { perLevelOf: MINING });
+    const { xpPerHour } = only(stateWith(BOUGHT), withShop([oak], perLevel), WOOD);
+    expect(xpPerHour.applied[0]?.value).toBeCloseTo(0.2);
+    expect(xpPerHour.confidence).toBe("estimate");
+    const unknown = modifier("PercentXPGained", 0.004, WOOD, { perLevelOf: id("Nic") });
+    const missing = only(stateWith(BOUGHT), withShop([oak], unknown), WOOD).xpPerHour;
+    expect(missing).toMatchObject({ applied: [], result: 9000 });
+    expect(missing.notApplied).toHaveLength(1);
+  });
+
+  it("započítá modlitbu a jídlo svého skillu", () => {
+    const meal = base.items.get(id("Fish"));
+    if (!meal) throw new Error("chybí jídlo");
+    const data = dataWith([oak], {
+      prayers: new Map([[id("Hymn"), { id: id("Hymn"), name: "Hymn", bonuses: bonuses(xp) }]]),
+      items: new Map([...base.items, [meal.id, { ...meal, food: bonuses(xp) }]]),
+    });
+    const result = (changes: Partial<GameState>) =>
+      only(stateWith(changes), data, WOOD).xpPerHour.result;
+    expect(result({ prayers: [id("Hymn")] })).toBeCloseTo(9900);
+    expect(result({ food: [{ entity: WOOD, item: meal.id }] })).toBeCloseTo(9900);
+    expect(result({ food: [{ entity: MINING, item: meal.id }] })).toBe(9000);
+  });
+
+  it("rozptýlení platí jen ve své lokaci a po splnění požadavků", () => {
+    const distraction = (requirement: Requirement) => ({
+      id: id("Noise"),
+      name: "Noise",
+      location: id("Trees"),
+      requirements: [requirement],
+      bonuses: bonuses({ ...xp, scope: [{ dimension: "Category", id: id("Trees") }] }),
+    });
+    const found: Requirement = {
+      type: "statistic",
+      statistic: id("BankItemFound"),
+      object: id("Fish"),
+      value: 1,
+    };
+    const values = [{ statistic: id("BankItemFound"), object: id("Fish"), value: 1 }];
+    const statistics = [{ skill: id("Bank"), timeSpentMs: 0, values }];
+    const get = (requirement: Requirement, changes = {}, tree = oak) =>
+      only(stateWith(changes), dataWith([tree], { distractions: [distraction(requirement)] }), WOOD)
+        .xpPerHour;
+    expect(get(found, { statistics }).result).toBeCloseTo(9900);
+    expect(get(found)).toMatchObject({ result: 9000, notApplied: [] });
+    const elsewhere = { ...oak, category: id("Bush") };
+    expect(get(found, { statistics }, elsewhere).result).toBe(9000);
+    const unknown: Requirement = { type: "unsupported", sourceType: "x" };
+    expect(get(unknown).notApplied).toHaveLength(1);
+    expect(get(unknown, {}, elsewhere).notApplied).toEqual([]);
+  });
+
+  it("oheň přizná, dokud neví, že nehoří", () => {
+    const unread = (bonfireLit: boolean | null) =>
+      skillAdvice(stateWith({ bonfireLit }), dataWith([oak]), WOOD, "xpPerHour")?.unreadSources;
+    expect(unread(null)).toContain("oheň z Firemakingu");
+    expect(unread(false)).not.toContain("oheň z Firemakingu");
+  });
+
   it("bonus jiného skillu, receptu nebo kategorie se nepoužije", () => {
     const other = [
       modifier("PercentXPGained", 1, MINING),
@@ -345,7 +407,16 @@ describe("rychlosti", () => {
   it("těžba: kámen se rozbije nejpozději po úplném narušení", () => {
     const rock = (chance: number) =>
       recipe("mining", "Rock", {
-        products: [{ item: id("RawGem"), minQuantity: 1, maxQuantity: 1, chance, trigger: "hit" }],
+        products: [
+          {
+            item: id("RawGem"),
+            minQuantity: 1,
+            maxQuantity: 1,
+            chance,
+            trigger: "hit",
+            group: "main",
+          },
+        ],
       });
     const time = (chance: number) =>
       only(stateWith({}), dataWith([rock(chance)]), MINING).msPerCompletion;
@@ -362,7 +433,14 @@ describe("rychlosti", () => {
   it("GP násobí prodejní cenu, množství a šanci na dvojnásobek", () => {
     const tree = recipe("woodcutting", "Oak", {
       products: [
-        { item: id("Fish"), minQuantity: 1, maxQuantity: 1, chance: 1, trigger: "completion" },
+        {
+          item: id("Fish"),
+          minQuantity: 1,
+          maxQuantity: 1,
+          chance: 1,
+          trigger: "completion",
+          group: "main",
+        },
       ],
     });
     const data = withShop([tree], modifier("DoublingChance", 0.5));
@@ -382,7 +460,14 @@ describe("výroba a vaření", () => {
     intervalMs: { min: 2000, max: 2000 },
     ingredients: [{ id: id("RawGem"), quantity: 2 }],
     products: [
-      { item: id("Fish"), minQuantity: 4, maxQuantity: 4, chance: 1, trigger: "completion" },
+      {
+        item: id("Fish"),
+        minQuantity: 4,
+        maxQuantity: 4,
+        chance: 1,
+        trigger: "completion",
+        group: "main",
+      },
     ],
   });
   const bank = (quantity: number) => ({ bank: [{ id: id("RawGem"), quantity, tab: 0 }] });
@@ -563,5 +648,60 @@ describe("nextSteps", () => {
 
   it("skill na nejvyšším levelu nenavrhne", () => {
     expect(suggest({ ...levels(50, 99), ...bank(3600) }, [craft])).toEqual([]);
+  });
+});
+
+describe("kořist", () => {
+  const product = (changes: Partial<Product> = {}): Product => ({
+    item: id("Fish"), // Stojí 5 GP.
+    minQuantity: 1,
+    maxQuantity: 1,
+    chance: 1,
+    trigger: "completion",
+    group: "main",
+    ...changes,
+  });
+  const gp = (entry: Recipe, ...modifiers: Modifier[]) =>
+    only(stateWith(BOUGHT), withShop([entry], ...modifiers), entry.skill).gpPerHour;
+  const forItem = (name: string) => ({ scope: [{ dimension: "Item", id: id(name) }] });
+
+  it("předmět navíc za úder zvedne jen šanci téhož předmětu", () => {
+    // Strom má 4 zdraví, takže 4 úderů na dokončení.
+    const tree = recipe("woodcutting", "Oak", {
+      products: [product({ chance: 0.1, trigger: "hit", group: "random" })],
+    });
+    expect(gp(tree)?.base).toBeCloseTo(2);
+    expect(gp(tree, modifier("FlatOnHitItemChance", 0.1, WOOD, forItem("Fish")))?.base).toBeCloseTo(
+      4,
+    );
+    const other = gp(tree, modifier("FlatOnHitItemChance", 0.1, WOOD, forItem("Junk")));
+    expect(other?.base).toBeCloseTo(2);
+    expect(other?.notApplied).toHaveLength(1);
+  });
+
+  it("množství se přidá hlavnímu produktu a bonus se zapíše jednou", () => {
+    const tree = recipe("woodcutting", "Oak", { products: [product(), product()] });
+    const result = gp(tree, modifier("FlatProductQuantity", 1));
+    expect(result?.base).toBe(20);
+    expect(result?.applied).toHaveLength(1);
+  });
+
+  it("vyšší šance na rybu ubere odpad", () => {
+    const shore = recipe("fishing", "Shore", {
+      products: [
+        product({ chance: 0.8 }),
+        product({ item: id("Junk"), chance: 0.2, group: "junk" }),
+      ],
+    });
+    const more = modifier("FlatFishChance", 0.1, FISHING);
+    const junk = modifier("JunkToGP", 2, FISHING);
+    expect(gp(shore, more)?.base).toBeCloseTo(5);
+    expect(gp(shore, more, junk)?.base).toBeCloseTo(0.9 * 5 + 0.1 * 10);
+  });
+
+  it("bonus na zvláštní úlovek bez zvláštního úlovku nic neznamená", () => {
+    const shore = recipe("fishing", "Shore", { products: [product()] });
+    const special = modifier("IncreasedSpecialProductChance", 0.2, FISHING);
+    expect(gp(shore, special)).toMatchObject({ base: 5, notApplied: [] });
   });
 });

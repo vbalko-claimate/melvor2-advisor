@@ -18,6 +18,7 @@ const COMBAT = "MelvorBase:Combat";
 const SHOP = "MelvorBase:Shop";
 const FISHING = "MelvorBase:Fishing";
 const ASTROLOGY = "MelvorBase:Astrology";
+const FIREMAKING = "MelvorBase:Firemaking";
 const AGILITY = "MelvorBase:Agility";
 
 /** Převede surový save na stav postavy. Chyba jedné komponenty nezastaví ostatní. */
@@ -69,13 +70,16 @@ export function decodeState(save: RawSave, readDiagnostics: readonly Diagnostic[
   const pets: GameId[] = [];
   const completedGuildTasks: GameId[] = [];
   const statistics: SkillStatistics[] = [];
+  const food: GameState["food"] = [];
   for (const [name, entity] of save.entities) {
     if (entity.components.has("Experience")) {
       const skill = decode(name, "Experience", (reader) => readSkill(gameId(name), reader), null);
       if (skill) skills.push(skill);
-      const own = decodeOptional(name, "Statistics", (r) => readStatistics(gameId(name), r), null);
-      if (own) statistics.push(own);
     }
+    const own = decodeOptional(name, "Statistics", (r) => readStatistics(gameId(name), r), null);
+    if (own) statistics.push(own);
+    const item = decodeOptional(name, "Food", readFood, null);
+    if (item) food.push({ entity: gameId(name), item });
     if (entity.components.has("Toolbelt")) {
       const toolbelt = decode(name, "Toolbelt", (r) => readToolbelt(gameId(name), r), null);
       if (toolbelt) toolbelts.push(toolbelt);
@@ -103,6 +107,9 @@ export function decodeState(save: RawSave, readDiagnostics: readonly Diagnostic[
     astrologyNodes: decodeOptional(ASTROLOGY, "Action", readAstrologyNodes, []),
     completedGuildTasks,
     bait: decodeOptional(FISHING, "BaitComponent", readBait, null),
+    food,
+    prayers: decodeOptional(COMBAT, "Prayer", readPrayers, []),
+    bonfireLit: decodeOptional(FIREMAKING, "Bonfire", readBonfire, null),
     statistics,
     activeAction: save.active
       ? { entity: gameId(save.active.entity), name: save.header.actionName, recipe: null }
@@ -233,6 +240,35 @@ function readGuildTasks(reader: BinaryReader): GameId[] {
     data.bytes(data.count() - 2); // Postup.
     return data.uint8() !== 0 ? [id] : [];
   }).flat();
+}
+
+function readFood(reader: BinaryReader): GameId | null {
+  const item = reader.uint8() !== 0 ? gameId(reader.string()) : null;
+  reader.rest(); // Nastavení a jídlo v uložených sestavách.
+  return item;
+}
+
+function readPrayers(reader: BinaryReader): GameId[] {
+  const prayers = repeat(reader.count(), () => {
+    reader.string(); // Slot.
+    const data = new BinaryReader(reader.bytes(reader.count()));
+    if (data.remaining === 0 || data.uint8() === 0) return [];
+    const prayer = gameId(data.string());
+    return data.uint8() !== 0 ? [prayer] : [];
+  });
+  reader.rest(); // Modlitby v uložených sestavách.
+  return prayers.flat();
+}
+
+/** Známe jen zápis vyhaslého ohně. Cokoli jiného zůstane neurčené. */
+function readBonfire(reader: BinaryReader): boolean | null {
+  const before = reader.uint8();
+  reader.int32(); // Počítadlo času.
+  const flags = [before, ...reader.bytes(3)];
+  reader.uint8(); // Ve všech vzorcích 1.
+  if (reader.uint8() !== 0) reader.string(); // Vybraný oheň.
+  const unlit = [...flags, ...reader.rest()].every((byte) => byte === 0);
+  return unlit ? false : null;
 }
 
 function readBait(reader: BinaryReader): GameId | null {

@@ -29,6 +29,12 @@ export interface GameState {
   completedGuildTasks: GameId[];
   /** Nasazená rybářská návnada. */
   bait: GameId | null;
+  /** Připravené jídlo podle skillu nebo boje. */
+  food: { entity: GameId; item: GameId }[];
+  /** Zapnuté modlitby. */
+  prayers: GameId[];
+  /** Oheň z Firemakingu. Null, pokud to ze savu nejde určit. */
+  bonfireLit: boolean | null;
   statistics: SkillStatistics[];
   /** Null, pokud nic neběží nebo se akci nepodařilo určit. */
   activeAction: ActiveAction | null;
@@ -38,6 +44,7 @@ export interface GameState {
 
 /** Součty, které si hra vede od začátku postavy. */
 export interface SkillStatistics {
+  /** Skill nebo jiná část hry, např. banka. */
   skill: GameId;
   /** Čas strávený skillem včetně offline postupu, bez pauz. */
   timeSpentMs: number;

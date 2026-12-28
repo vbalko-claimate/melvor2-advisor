@@ -1,6 +1,12 @@
 import type { RequirementResult, RequirementStatus } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
-import type { GameData, Guild, GuildCondition, Requirement } from "../contracts/game-data.js";
+import type {
+  GameData,
+  Guild,
+  GuildCondition,
+  Requirement,
+  StatisticCondition,
+} from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 
 export function checkRequirements(
@@ -38,6 +44,8 @@ function checkRequirement(
       const toolbelt = state.toolbelts.find(({ skill }) => skill === requirement.skill);
       return toStatus(toolbelt?.slots.some(({ item }) => item === requirement.item) ?? false);
     }
+    case "statistic":
+      return checkStatistic(requirement, state);
     case "anyOf": {
       const results = requirement.options.map((option) => checkRequirement(option, state, data));
       const [first = "unknown"] = results;
@@ -81,12 +89,8 @@ function checkCondition(condition: GuildCondition, state: GameState): Requiremen
   switch (condition.type) {
     case "level":
       return checkLevel(state, condition.skill, condition.level);
-    case "statistic": {
-      const entry = state.statistics
-        .flatMap(({ values }) => values)
-        .find((s) => s.statistic === condition.statistic && s.object === condition.object);
-      return toStatus((entry?.value ?? 0) >= condition.value);
-    }
+    case "statistic":
+      return checkStatistic(condition, state);
     case "astrologyNodes": {
       const unlocked = condition.nodes.filter((id) => state.astrologyNodes.includes(id));
       return toStatus(unlocked.length >= condition.count);
@@ -97,6 +101,16 @@ function checkCondition(condition: GuildCondition, state: GameState): Requiremen
     case "unsupported":
       return "unknown";
   }
+}
+
+function checkStatistic(
+  { statistic, object, value }: StatisticCondition,
+  state: GameState,
+): RequirementStatus {
+  const entry = state.statistics
+    .flatMap(({ values }) => values)
+    .find((known) => known.statistic === statistic && known.object === object);
+  return toStatus((entry?.value ?? 0) >= value);
 }
 
 function checkLevel(state: GameState, skill: GameId, required: number): RequirementStatus {
