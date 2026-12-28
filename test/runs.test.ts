@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GameId } from "../src/contracts/common.js";
 import type { GameState } from "../src/contracts/game-state.js";
+import { alertFor } from "../src/measurement/run-alert.js";
 import { checkRun } from "../src/measurement/run-check.js";
 import { type Run, type RunEstimate, RunLog } from "../src/measurement/run-log.js";
 import { fileRunStore } from "../src/measurement/run-store.js";
@@ -177,6 +178,53 @@ describe("checkRun", () => {
       verdict: "unknown",
       progress: [{ experience: 800, expected: null }],
     });
+  });
+});
+
+describe("alertFor", () => {
+  const MINUTE = 1 / 60;
+  const alertAfter = (points: Point[], remainingMs: number | null = null) => {
+    const log = new RunLog();
+    watch(points, estimate, log);
+    const at = points.at(-1)?.at ?? 0;
+    return alertFor(log.history, new Date(at * HOUR).toISOString(), remainingMs);
+  };
+  const running = [
+    { at: 0, mined: 0 },
+    { at: 1, mined: 1 },
+  ];
+
+  it("ozve se, až se minutu nic neděje, a pamatuje si, co běželo", () => {
+    expect(alertAfter([...running, { at: 1 + 0.5 * MINUTE, mined: 1 }])).toBeNull();
+    const stopped = [...running, { at: 1 + 0.5 * MINUTE, mined: 1 }];
+    // Save může akci dál uvádět, nebo ji vynechat.
+    for (const action of ["Gold", null]) {
+      expect(alertAfter([...stopped, { at: 1 + 2 * MINUTE, mined: 1, action }])).toEqual({
+        kind: "stopped",
+        name: "Gold",
+        since: new Date(HOUR).toISOString(),
+        remainingMs: null,
+      });
+    }
+  });
+
+  it("po spuštění další akce zmizí", () => {
+    const next = { at: 1.2, mined: 1, smithed: 0.1, action: "Bar", entity: SMITHING };
+    expect(alertAfter([...running, { at: 1.1, mined: 1, action: null }, next])).toBeNull();
+  });
+
+  it("před koncem zásob upozorní předem", () => {
+    expect(alertAfter(running, 20 * 60_000)).toBeNull();
+    expect(alertAfter(running, 5 * 60_000)).toMatchObject({
+      kind: "ending",
+      name: "Gold",
+      remainingMs: 5 * 60_000,
+    });
+    expect(alertAfter(running, null)).toBeNull();
+  });
+
+  it("dlouhá mezera s vypnutou hrou konec neznamená", () => {
+    expect(alertAfter([...running, { at: 9, mined: 9 }])).toBeNull();
   });
 });
 

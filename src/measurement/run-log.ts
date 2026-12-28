@@ -45,9 +45,16 @@ export interface RunHistory {
   open: Run | null;
   last: Snapshot | null;
   closed: Run[];
+  /** Od kdy se nic neděje, i když hra dál ukládá. */
+  idleSince: IsoDateTime | null;
 }
 
-export const emptyHistory = (): RunHistory => ({ open: null, last: null, closed: [] });
+export const emptyHistory = (): RunHistory => ({
+  open: null,
+  last: null,
+  closed: [],
+  idleSince: null,
+});
 
 /**
  * Sleduje, jak dlouho která akce běžela a co přinesla. Čas bere z počítadel hry, takže pozná
@@ -65,6 +72,7 @@ export class RunLog {
     const { open, last } = this.history;
     const now = snapshotOf(state);
     this.history.last = now;
+    this.#trackIdle(last, now);
     if (!open || !last) return { started: this.#start(state), closed: null };
 
     const gap = Date.parse(now.savedAt) - Date.parse(last.savedAt);
@@ -102,6 +110,12 @@ export class RunLog {
       ...(open && isLong(open) ? [{ run: open, isOpen: true }] : []),
       ...closed.map((run) => ({ run, isOpen: false })),
     ];
+  }
+
+  #trackIdle(last: Snapshot | null, now: Snapshot): void {
+    if (!last) return;
+    const isStill = sum(now.times) === sum(last.times) && now.savedAt >= last.savedAt;
+    this.history.idleSince = isStill ? (this.history.idleSince ?? last.savedAt) : null;
   }
 
   #start({ activeAction, savedAt }: GameState): Run | null {

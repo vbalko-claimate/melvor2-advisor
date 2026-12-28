@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Measurement, NextAdvice, NextStep, SkillStep } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameState } from "../contracts/game-state.js";
+import { AlertSetting } from "./Alert.js";
 import { Away } from "./Away.js";
 import { actionTitle } from "./action-title.js";
 import { Breakdown } from "./Breakdown.js";
@@ -299,6 +300,7 @@ function Running({
             : ". Rychlost zatím není změřená."}
         </p>
       )}
+      <AlertSetting />
     </section>
   );
 }

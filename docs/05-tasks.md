@@ -134,6 +134,9 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
 - [x] **T-38 Kontrola dlouhých běhů** · M · T-29, T-35 · UC-11
   - Záznam je v `src/measurement/run-log.ts`, srovnání v `run-check.ts`, tabulka v `src/web/Runs.tsx`.
   - Hotovo: appka po noci ukáže, jak dlouho akce běžela, co přinesla a jestli to odpovídá odhadu.
+- [x] **T-39 Upozornění na konec akce** · S · T-38 · UC-11
+  - Rozhodování je v `src/measurement/run-alert.ts`, pruh a systémové upozornění v `src/web/Alert.tsx`.
+  - Hotovo: appka se ozve, když akce skončí nebo jí brzy dojdou zásoby, a řekne, co pustit dál.
 
 ## Kudy začít
 Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Hunting má vlastní výpočet, Farming a Ranching přehled na pozadí a odchylky od měření se appka učí opravovat (T-29 až T-31). Souboje počítají i s bojovými efekty (T-32) a nejlepší z nich je i mezi návrhy na obrazovce Teď (T-33). Bez modelu zůstávají loupeže v Thievingu. Zdroje bonusů jsou přečtené, výjimky vyjmenovává plán. Pravidla z dekompilace se podle T-02 používají a ověřují na historii. Appka umí spočítat celý souboj s nepřítelem v současném vybavení (T-23) a najít nejlepší vlastněnou sestavu (T-24), vybrat nepřítele podle cíle a navrhnout další kus (T-25) a ukázat to na obrazovce Vybavení (T-26). K levelu, předmětu, dungeonu i questu umí sestavit kroky (T-27) a ukázat je na obrazovce Cíle (T-28). Všechny naplánované tasky jsou hotové.

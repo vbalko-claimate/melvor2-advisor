@@ -1,4 +1,4 @@
-import type { ActionAdvice, Measurement, RunCheck } from "../contracts/advice.js";
+import type { ActionAdvice, Measurement, RunAlert, RunCheck } from "../contracts/advice.js";
 import type { CharacterSummary, ServerEvent } from "../contracts/api.js";
 import type { GameData, GameDataResult } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
@@ -8,6 +8,7 @@ import { linkState } from "../engine/link-state.js";
 import { skillAdvice } from "../engine/skill-advice.js";
 import { corrections, type Lesson, learn } from "../measurement/learning.js";
 import type { LessonStore } from "../measurement/lesson-store.js";
+import { alertFor } from "../measurement/run-alert.js";
 import { checkRun } from "../measurement/run-check.js";
 import { type Run, type RunEstimate, type RunHistory, RunLog } from "../measurement/run-log.js";
 import type { RunStore } from "../measurement/run-store.js";
@@ -146,6 +147,19 @@ export class StateService {
   /** Dlouhé běhy proti odhadu, od nejnovějšího. */
   runs(characterId: string): RunCheck[] {
     return this.#characters.get(characterId)?.runs.long().map(checkRun) ?? [];
+  }
+
+  /** Jestli by se měl hráč vrátit ke hře. */
+  alert(characterId: string): RunAlert | null {
+    const character = this.#characters.get(characterId);
+    if (!character?.state) return null;
+    const { open } = character.runs.history;
+    const action = this.#expected(this.#corrected(this.#link(character.state)));
+    const estimated = open?.estimate?.lastsForMs;
+    // U skillu jde zásoby spočítat znovu, u souboje se odečte uplynulý čas od odhadu.
+    const fightLeft = estimated == null || !open ? null : Math.max(0, estimated - open.ranMs);
+    const remainingMs = action ? (action.supplies?.lastsForMs ?? null) : fightLeft;
+    return alertFor(character.runs.history, character.state.savedAt, remainingMs);
   }
 
   #corrected(state: GameState): GameState {

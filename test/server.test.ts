@@ -252,6 +252,7 @@ describe("HTTP server", () => {
     expect(advice.data).toMatchObject({ metric: "xpPerHour", upcoming: [{ name: "Gem Vein" }] });
     expect((await json("/api/measurements")).data).toEqual([]);
     expect((await json("/api/runs")).data).toEqual([]);
+    expect((await json("/api/alert")).data).toBeNull();
     const next = async (query: string) => (await json(`/api/advice/next?${query}`)).data;
     expect(await next("exclude=MelvorBase:Mining")).toEqual({
       steps: [],

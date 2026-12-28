@@ -251,6 +251,11 @@ async function handle(
       const runs: ApiRoutes["GET /api/runs"] = service.runs(characterId);
       return sendData(response, runs, savedAt);
     }
+    case "/api/alert": {
+      const { characterId, savedAt } = readyState(service.lookup(character));
+      const alert: ApiRoutes["GET /api/alert"] = service.alert(characterId);
+      return sendData(response, alert, savedAt);
+    }
     case "/api/events":
       return streamEvents(service, readyState(service.lookup(character)).characterId, response);
   }

@@ -33,7 +33,7 @@ export function usePlanner(characterId: string): (goal: Goal) => void {
   };
 }
 
-function readGoal(key: string): Goal | null {
+export function readGoal(key: string): Goal | null {
   try {
     return parseGoal(JSON.parse(localStorage.getItem(key) ?? "null"));
   } catch {

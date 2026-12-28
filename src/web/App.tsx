@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { GameState } from "../contracts/game-state.js";
+import { Alert } from "./Alert.js";
 import type { ApiFailure } from "./api.js";
 import { Bank } from "./Bank.js";
 import { Character } from "./Character.js";
@@ -59,6 +60,7 @@ export function App() {
               stav.
             </p>
           )}
+          {state && <Alert key={state.characterId} state={state} />}
         </div>
         {state && <Diagnostics state={state} hasItems={items !== null} />}
         <main>

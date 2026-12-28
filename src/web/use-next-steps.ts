@@ -91,9 +91,11 @@ export function useUnattended(
   return { advice, failure };
 }
 
+const excludedKey = (characterId: string): string => `excluded-skills:${characterId}`;
+
 /** Vyřazené skilly si prohlížeč pamatuje pro každou postavu zvlášť. */
 export function useExcludedSkills(characterId: string): [GameId[], (skills: GameId[]) => void] {
-  const key = `excluded-skills:${characterId}`;
+  const key = excludedKey(characterId);
   const [excluded, setExcluded] = useState(() => readSkills(key));
   const update = useCallback(
     (skills: GameId[]) => {
@@ -108,6 +110,9 @@ export function useExcludedSkills(characterId: string): [GameId[], (skills: Game
   );
   return [excluded, update];
 }
+
+export const readExcludedSkills = (characterId: string): GameId[] =>
+  readSkills(excludedKey(characterId));
 
 function readSkills(key: string): GameId[] {
   try {

@@ -220,6 +220,14 @@ Běhy se zatím nepoužívají k učení a neporovnávají se s tím, co appka t
 
 Na historii savů jde zpětně ověřit jen noci, ve kterých skill dělal téměř celou dobu jedinou akci. Všechny tři sedí do 1 %: Rune Essence 15,3 h průměrně 9 409 XP/h proti odhadu 9 383, Sapphire Vein 14,9 h 15 639 proti 15 522 a Windswept Shores 8,5 h 11 816 proti 11 729.
 
+### Upozornění na konec akce (UC-11)
+Rozhoduje `src/measurement/run-alert.ts`, zobrazuje `src/web/Alert.tsx`.
+
+- **Skončilo:** hra dál ukládá, ale počítadla času všech skillů i boje aspoň minutu stojí. Nespoléhá se na to, co save uvádí jako běžící akci.
+- **Brzy skončí:** zásoby vystačí na méně než 10 minut. U skillu se počítají znovu s každým savem, u souboje se od odhadu ze začátku odečte uplynulý čas.
+- **Co dál:** první návrh jako na obrazovce Teď, tedy i s cílem a vyřazenými skilly. Končící akce se znovu nenavrhne.
+- **Systémové upozornění** posílá prohlížeč, jen když ho hráč zapne a má appku otevřenou. Každé přijde jednou. Vypnutá hra neukládá, takže se během ní nic neohlásí.
+
 ### Co jde udělat hned (UC-04, UC-11)
 Hledá to `src/engine/chores.ts`. Nejsou to návrhy tréninku, běžící akci nepřeruší a pořadí návrhů nemění.
 

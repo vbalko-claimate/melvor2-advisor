@@ -256,6 +256,18 @@ export interface RunCheck {
   verdictText: string;
 }
 
+/** Něco, kvůli čemu by se měl hráč vrátit ke hře. */
+export interface RunAlert {
+  /** `stopped`: nic neběží. `ending`: brzy dojdou zásoby. */
+  kind: "stopped" | "ending";
+  /** Null, když appka neviděla, co běželo předtím. */
+  name: string | null;
+  /** Odkdy se nic neděje, nebo kdy končící akce začala. Odliší jednotlivá upozornění. */
+  since: IsoDateTime;
+  /** Na jak dlouho ještě vystačí zásoby. Jen u `ending`. */
+  remainingMs: DurationMs | null;
+}
+
 export interface Measurement {
   skill: GameId;
   recipe: GameId;

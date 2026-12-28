@@ -5,6 +5,7 @@ import type {
   Measurement,
   NextAdvice,
   PassiveAdvice,
+  RunAlert,
   RunCheck,
   SkillAdvice,
   SkillCoverage,
@@ -73,6 +74,7 @@ export interface ApiRoutes {
   "GET /api/advice/enemies": EnemyReport;
   "GET /api/measurements": Measurement[];
   "GET /api/runs": RunCheck[];
+  "GET /api/alert": RunAlert | null;
   "GET /api/goals": GoalOptions;
   "POST /api/goals/plan": GoalPlan;
 }

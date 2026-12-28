@@ -138,6 +138,7 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - `GET /api/advice/next` vrací `NextAdvice`. Souboje počítá jen s parametrem `fights=1`, bez něj je `fights: "skipped"` a odpověď je hned.
 - `NextStep` je `SkillStep` nebo `FightStep`, rozliší je `kind`. `estimatedMs` je čas do `targetLevel` nebo `targetKills`. Když jsou `null`, je to doba, na kterou vystačí zásoby.
 - Boj se z návrhů vyřadí jako celek přes `exclude=MelvorBase:Combat`.
+- `GET /api/alert` vrací `RunAlert`, když nic neběží nebo běžící akci do 10 minut dojdou zásoby, jinak `null`.
 - `GET /api/runs` vrací `RunCheck[]`: dlouhé běhy a jejich srovnání s odhadem ze začátku, od nejnovějšího. Běžící má `isOpen`.
 - `NextAdvice.chores` a `UnattendedAdvice.chores` jsou drobnosti, které jde udělat hned: volné body v Astrology, zralá úroda a prázdné záhony.
 - `NextAdvice.gaps` a `UnattendedAdvice.gaps` jsou všechny levely a předměty, které chybí jinde. Důvod `gap` má návrh, který některý z nich doplní. Když jde o předmět, je v `SkillStep.targetItem`, kolik ho je potřeba.
