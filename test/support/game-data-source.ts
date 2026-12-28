@@ -38,6 +38,11 @@ export function sourceData() {
       [id("Fishing")]: recipes("Shore"),
       [id("Thieving")]: recipes("Guard"),
       [id("Herblore")]: recipes("Potion"),
+      [id("Astrology")]: {
+        Constellations: [{ Id: id("Star") }],
+        MasteryGuildTasks: [{ Id: id("Nodes") }, { Id: id("Total") }],
+      },
+      [id("Agility")]: {},
     },
     Objects: {
       Item: [
@@ -115,6 +120,8 @@ export function sourceData() {
           DisplayName: "Guard",
           BaseExperience: 20,
           BaseInterval: 3000,
+          Stages: 1,
+          Perception: 100,
           BaseCurrencyLootChance: 0.7,
           CurrencyReward: { Currency: id("GoldPieces"), MinQuantity: 8, MaxQuantity: 44 },
           BaseCommonLootChance: 0.5,
@@ -136,6 +143,66 @@ export function sourceData() {
           BaseBottlingInterval: 500,
           Steps: 0,
           Products: [],
+          Requirements: [],
+        },
+      ],
+      AstrologyConstellation: [
+        {
+          Id: "Star",
+          DisplayName: "Star",
+          BaseExperience: 4,
+          BaseInterval: 3000,
+          MajorNodes: [id("StarMajor1")],
+          MinorNodes: [id("StarA1"), id("StarA2")],
+          Requirements: [level("Astrology", 1)],
+          SecondaryRequirements: [level("Mining", 8), level("Fishing", 6, true)],
+        },
+      ],
+      MasteryGuildCategory: [{ Id: "Novice", BasePoints: 1 }],
+      MasteryGuildTask: [
+        {
+          Id: "Nodes",
+          Category: id("Novice"),
+          ConditionGoal: {
+            Type: id("AstrologyMinorNodeUnlockCount"),
+            Data: { IsOr: false, Constellation: id("Star"), Count: 2 },
+          },
+        },
+        {
+          Id: "Total",
+          Category: id("Novice"),
+          ConditionGoal: {
+            Type: id("ValueStatistic"),
+            Data: { IsOr: false, Statistic: id("AstrologyTotalStudyActions"), Value: 9 },
+          },
+        },
+      ],
+      AgilityObstacle: [
+        { Id: "Wall", Technique: id("Climbing"), Difficulty: 5, IsTrap: false, BaseInterval: 2000 },
+        { Id: "Spikes", Technique: null, Difficulty: 0, IsTrap: true, BaseInterval: 1000 },
+      ],
+      AgilityCoursePath: [
+        {
+          Id: "Easy",
+          DisplayName: "Easy Path",
+          BaseExperience: 3,
+          Obstacles: [id("Wall"), id("Wall")],
+          RandomObstacleProducts: [{ Item: id("RawGem"), Quantity: 1, Chance: 0.1 }],
+        },
+        {
+          Id: "Hard",
+          DisplayName: "Hard Path",
+          BaseExperience: 9,
+          Obstacles: [id("Wall"), id("Spikes")],
+          RandomObstacleProducts: [],
+        },
+      ],
+      AgilityCourse: [
+        {
+          Id: "Climb",
+          DisplayName: "Climb",
+          Location: id("Park"),
+          Paths: [id("Easy"), id("Hard")],
           Requirements: [],
         },
       ],

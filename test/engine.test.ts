@@ -12,7 +12,7 @@ import type {
 import type { GameState } from "../src/contracts/game-state.js";
 import { nextSteps } from "../src/engine/next-steps.js";
 import { checkRequirements, combineStatuses } from "../src/engine/requirements.js";
-import { skillAdvice } from "../src/engine/skill-advice.js";
+import { skillAdvice, skillCoverage } from "../src/engine/skill-advice.js";
 import { normalizeGameData } from "../src/game-data/normalize.js";
 import { decodeState } from "../src/save-reader/decode-state.js";
 import { experienceForLevel } from "../src/save-reader/experience.js";
@@ -53,6 +53,7 @@ const recipe = (kind: Recipe["kind"], name: string, changes: Partial<Recipe> = {
   requirements: [],
   nodeHealth: kind === "woodcutting" ? 4 : null,
   difficulty: null,
+  obstacles: [],
   ...changes,
 });
 
@@ -146,11 +147,124 @@ describe("checkRequirements", () => {
     expect(status(rank("Low"), done)).toBe("unknown");
   });
 
+  it("náhradní požadavky platí, jen když se shodnou", () => {
+    const level = (name: GameId, value: number): Requirement => ({
+      type: "level",
+      skill: name,
+      level: value,
+    });
+    const anyOf = (wood: number, mining: number) =>
+      status({ type: "anyOf", options: [level(WOOD, wood), level(MINING, mining)] }, stateWith({}));
+    expect(anyOf(8, 8)).toBe("met");
+    expect(anyOf(8, 60)).toBe("unknown");
+    expect(anyOf(60, 60)).toBe("unmet");
+  });
+
+  it("úkoly guildy pozná ze statistik a uzlů astrologie", () => {
+    const [nodes, total] = base.guilds.get(id("Astrology"))?.tasks ?? [];
+    if (!nodes || !total) throw new Error("chybí úkoly");
+    const guild: Guild = {
+      tasks: [nodes, total],
+      ranks: [{ id: id("Top"), name: "Top", pointShare: 1 }],
+      bonuses: [],
+    };
+    const data = { ...base, guilds: new Map([[WOOD, guild]]) };
+    const top: Requirement = { type: "masteryGuildRank", skill: WOOD, rank: id("Top") };
+    const values = [{ statistic: id("AstrologyTotalStudyActions"), object: null, value: 9 }];
+    const statistics = [{ skill: id("Astrology"), timeSpentMs: 0, values }];
+    const astrologyNodes = [id("StarA1"), id("StarA2")];
+    expect(status(top, stateWith({ statistics, astrologyNodes }), data)).toBe("met");
+    expect(status(top, stateWith({ statistics }), data)).toBe("unmet");
+    expect(status(top, stateWith({ astrologyNodes }), data)).toBe("unmet");
+  });
+
   it("nepodporovaný typ je neznámý a nesplněný má přednost", () => {
     expect(status({ type: "unsupported", sourceType: "x" }, stateWith({}))).toBe("unknown");
     expect(combineStatuses(["met", "unknown", "unmet"])).toBe("unmet");
     expect(combineStatuses(["met", "unknown"])).toBe("unknown");
     expect(combineStatuses([])).toBe("met");
+  });
+});
+
+describe("ostatní skilly", () => {
+  const other = (kind: Recipe["kind"], name: string, changes: Partial<Recipe> = {}) =>
+    recipe(kind, "Akce", { skill: id(name), ...changes });
+  const THIEVING = id("Thieving");
+  const guard = other("thieving", "Thieving", {
+    intervalMs: { min: 3000, max: 3000 },
+    steps: 1,
+    difficulty: 200,
+  });
+  const thief = (changes: Partial<GameState> = {}) =>
+    stateWith({ skills: [skill(THIEVING, 50)], ...changes });
+
+  it("krádež se povede s šancí (100 + level) ÷ (100 + ostražitost) a nezdar omráčí", () => {
+    const action = only(thief(), dataWith([guard]), THIEVING);
+    expect(action.successChance).toBeCloseTo(0.5);
+    // 3 s pokus a v polovině případů 2 s omráčení
+    expect(action.msPerCompletion).toBeCloseTo(4000);
+    expect(action.xpPerHour).toMatchObject({ confidence: "verified", result: 4500 });
+  });
+
+  it("nenápadnost zvedne šanci nejvýš na jistotu", () => {
+    const stealth = modifier("FlatStealth", 500, THIEVING);
+    const action = only(thief(BOUGHT), withShop([guard], stealth), THIEVING);
+    expect(action.successChance).toBe(1);
+    expect(action.msPerCompletion).toBe(3000);
+  });
+
+  it("ukradené peníze počítá jen z povedených pokusů", () => {
+    const reward = {
+      currency: id("GoldPieces"),
+      minQuantity: 10,
+      maxQuantity: 30,
+      chance: 0.5,
+    };
+    const action = only(thief(), dataWith([{ ...guard, currencyRewards: [reward] }]), THIEVING);
+    expect(action.gpPerHour?.result).toBeCloseTo(900 * 0.5 * 10);
+  });
+
+  it("loupež s více fázemi nespočítá, ale přizná", () => {
+    const heist = { ...guard, id: id("Vault"), name: "Vault", steps: 15 };
+    const advice = skillAdvice(thief(), dataWith([guard, heist]), THIEVING, "xpPerHour");
+    expect(advice?.actions.map(({ name }) => name)).toEqual(["Akce"]);
+    expect(advice?.withoutModel).toEqual(["Vault"]);
+    expect(skillAdvice(thief(), dataWith([heist]), THIEVING, "xpPerHour")).toBeNull();
+  });
+
+  it.each(["firemaking", "astrology"] as const)("%s trvá základní interval", (kind) => {
+    const name = id(kind);
+    const action = only(stateWith({}), dataWith([other(kind, kind)]), name);
+    expect(action.xpPerHour).toMatchObject({ confidence: "verified", result: 36_000 });
+  });
+
+  it("trať s těžkou překážkou nebo pastí ohlásí a nedoporučí", () => {
+    const AGILITY = id("Agility");
+    const wall = { technique: id("Climbing"), difficulty: 5, isTrap: false };
+    const course = other("agility", "Agility", { obstacles: [wall] });
+    const advice = (climbing: number, obstacle = wall) =>
+      skillAdvice(
+        stateWith({ techniques: [skill(id("Climbing"), climbing)] }),
+        dataWith([{ ...course, obstacles: [obstacle] }]),
+        AGILITY,
+        "xpPerHour",
+      );
+    expect(advice(5)).toMatchObject({ recommended: course.id, actions: [{ risky: false }] });
+    for (const risky of [advice(4), advice(5, { ...wall, isTrap: true })]) {
+      expect(risky).toMatchObject({
+        recommended: null,
+        actions: [{ risky: true, xpPerHour: { confidence: "estimate" } }],
+      });
+    }
+  });
+
+  it("každý skill má model nebo důvod", () => {
+    const { supported, unsupported } = skillCoverage(base);
+    expect(supported).toContain(THIEVING);
+    expect([...supported, ...unsupported.map((entry) => entry.skill)].sort()).toEqual(
+      [...new Set([...base.recipes.keys(), ...base.guilds.keys()])].sort(),
+    );
+    expect(unsupported.every(({ reason }) => reason.length > 0)).toBe(true);
   });
 });
 

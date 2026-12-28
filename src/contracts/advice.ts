@@ -28,7 +28,7 @@ export interface ActionAdvice {
   /** Průměrný čas a XP jednoho dokončení, např. pokáceného stromu nebo pokusu o uvaření. */
   msPerCompletion: DurationMs;
   xpPerCompletion: number;
-  /** Šance, že dokončení něco dá. Pod 1 jen u Cookingu. */
+  /** Šance, že dokončení něco dá. Pod 1 jen u Cookingu a Thievingu. */
   successChance: number;
   availability: RequirementStatus;
   requirements: RequirementResult[];
@@ -37,6 +37,8 @@ export interface ActionAdvice {
   gpPerHour: Explanation | null;
   /** Nástroj, který akce vyžaduje a spotřebovává. Taková akce nejde dělat nepřetržitě. */
   consumedTool: GameId | null;
+  /** Akce se nejspíš často nepovede a skutečná rychlost může být mnohem nižší. */
+  risky: boolean;
   /** Null u akcí bez surovin. */
   supplies: Supplies | null;
 }
@@ -57,8 +59,16 @@ export interface SkillAdvice {
   actions: ActionAdvice[];
   /** Akce s `availability` `unmet`, od nejbližšího odemknutí. */
   upcoming: ActionAdvice[];
-  /** Zdroje bonusů, které appka ze savu nečte, takže ve výpočtu můžou chybět. */
+  /** Názvy akcí, které appka spočítat neumí. */
+  withoutModel: string[];
+  /** Vlivy, které appka nepočítá, takže ve výpočtu můžou chybět. */
   unreadSources: string[];
+}
+
+/** Skilly, které appka umí porovnat, a důvody u ostatních. */
+export interface SkillCoverage {
+  supported: GameId[];
+  unsupported: { skill: GameId; reason: string }[];
 }
 
 export interface NextStep {

@@ -21,6 +21,8 @@ export interface GameState {
   shopPurchases: Quantity[];
   /** Odemčení peti. */
   pets: GameId[];
+  /** Techniky z Agility. Level počítá se stejnou křivkou jako skilly, což ověřené není. */
+  techniques: SkillState[];
   /** Odemčené uzly astrologie. */
   astrologyNodes: GameId[];
   /** Splněné úkoly mastery guild, které hra sama označuje jako hotové. */
@@ -39,7 +41,8 @@ export interface SkillStatistics {
   skill: GameId;
   /** Čas strávený skillem včetně offline postupu, bez pauz. */
   timeSpentMs: number;
-  items: { statistic: GameId; item: GameId; value: number }[];
+  /** `object` je předmět, trať apod. Null u součtu za celý skill. */
+  values: { statistic: GameId; object: GameId | null; value: number }[];
 }
 
 export interface SkillState {

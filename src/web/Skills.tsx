@@ -14,7 +14,7 @@ import { Breakdown } from "./Breakdown.js";
 import { formatDuration, formatNumber, levelProgress, nameFromId } from "./format.js";
 import { sceneFor } from "./scenes.js";
 import type { Items } from "./use-character.js";
-import { useSkillAdvice, useSupportedSkills } from "./use-skill-advice.js";
+import { useSkillAdvice, useSkillCoverage } from "./use-skill-advice.js";
 
 /** Kolik zamčených akcí ukázat, než si hráč řekne o všechny. */
 const UPCOMING_LIMIT = 8;
@@ -27,14 +27,16 @@ interface SkillsProps {
 }
 
 export function Skills({ state, items }: SkillsProps) {
-  const skills = useSupportedSkills();
+  const { supported, unsupported } = useSkillCoverage();
   const [selected, setSelected] = useState<GameId | null>(null);
   const [metric, setMetric] = useState<SkillMetric>("xpPerHour");
   const [onlySupplied, setOnlySupplied] = useState(true);
   const [opened, setOpened] = useState<{ recipe: GameId; metric: SkillMetric } | null>(null);
-  const running = skills.find((id) => id === state.activeAction?.entity);
-  const skill = selected ?? running ?? skills[0] ?? null;
-  const { loaded, failure } = useSkillAdvice(state, skill, metric);
+  const known = [...supported, ...unsupported.map((entry) => entry.skill)];
+  const running = known.find((id) => id === state.activeAction?.entity);
+  const skill = selected ?? running ?? supported[0] ?? null;
+  const missingModel = unsupported.find((entry) => entry.skill === skill)?.reason;
+  const { loaded, failure } = useSkillAdvice(state, missingModel ? null : skill, metric);
 
   const measurementOf = (recipe: GameId) =>
     loaded?.measurements.find((entry) => entry.recipe === recipe) ?? null;
@@ -55,7 +57,7 @@ export function Skills({ state, items }: SkillsProps) {
   return (
     <>
       {loaded && <Recommendation advice={loaded.advice} state={state} open={open} />}
-      {!loaded && <h1>Skilly</h1>}
+      {!loaded && <h1>{skill ? nameFromId(skill) : "Skilly"}</h1>}
       <div className="row controls">
         <label htmlFor="skill">
           Skill
@@ -64,21 +66,23 @@ export function Skills({ state, items }: SkillsProps) {
             value={skill ?? ""}
             onChange={(event) => setSelected(event.target.value as GameId)}
           >
-            {skills.map((id) => (
-              <option key={id} value={id}>
-                {nameFromId(id)}
-              </option>
-            ))}
+            <SkillOptions skills={supported} />
+            <optgroup label="Zatím bez výpočtu">
+              <SkillOptions skills={unsupported.map((entry) => entry.skill)} />
+            </optgroup>
           </select>
         </label>
-        <Choice<SkillMetric>
-          legend="Co chceš získat"
-          options={Object.entries(METRICS) as [SkillMetric, string][]}
-          value={metric}
-          onChange={setMetric}
-        />
+        {!missingModel && (
+          <Choice<SkillMetric>
+            legend="Co chceš získat"
+            options={Object.entries(METRICS) as [SkillMetric, string][]}
+            value={metric}
+            onChange={setMetric}
+          />
+        )}
       </div>
-      {!loaded && (
+      {missingModel && <p>{missingModel}</p>}
+      {!loaded && !missingModel && (
         <div aria-busy={!failure}>
           {failure ? <p>{failure.message}</p> : <div className="skeleton" />}
         </div>
@@ -105,6 +109,11 @@ export function Skills({ state, items }: SkillsProps) {
           <p className="soft">
             Rádce zatím nepočítá s tímhle: {loaded.advice.unreadSources.join(", ")}.
           </p>
+          {loaded.advice.withoutModel.length > 0 && (
+            <p className="soft">
+              Tyhle akce spočítat neumí: {loaded.advice.withoutModel.join(", ")}.
+            </p>
+          )}
           <Upcoming key={skill} actions={loaded.advice.upcoming} items={items} />
         </>
       )}
@@ -118,6 +127,14 @@ export function Skills({ state, items }: SkillsProps) {
       )}
     </>
   );
+}
+
+function SkillOptions({ skills }: { skills: GameId[] }) {
+  return skills.map((id) => (
+    <option key={id} value={id}>
+      {nameFromId(id)}
+    </option>
+  ));
 }
 
 type Open = (recipe: GameId, metric: SkillMetric) => void;
@@ -247,8 +264,8 @@ function Actions({
       </thead>
       <tbody>
         {actions.map((action) => {
-          const { recipe, name, availability, consumedTool, supplies, xpPerHour, gpPerHour } =
-            action;
+          const { recipe, name, availability, consumedTool, risky, supplies } = action;
+          const { xpPerHour, gpPerHour } = action;
           const measured = measurementOf(recipe);
           return (
             <tr key={recipe} className={recipe === running ? "running" : undefined}>
@@ -261,6 +278,7 @@ function Actions({
                     spotřebovává {items?.[consumedTool]?.name ?? nameFromId(consumedTool)}
                   </small>
                 )}
+                {risky && <small>nejspíš budeš padat</small>}
                 {availability === "unknown" && <small>nevím, jestli je teď dostupné</small>}
               </td>
               <td className="number">
@@ -347,6 +365,8 @@ function requirementText(requirement: Requirement, items: Items | null): string 
       return `nákup ${nameFromId(requirement.purchase)} v obchodě`;
     case "masteryGuildRank":
       return `hodnost ${nameFromId(requirement.rank)}`;
+    case "anyOf":
+      return requirement.options.map((option) => requirementText(option, items)).join(" nebo ");
     case "unsupported":
       return "podmínka, kterou rádce neumí ověřit";
   }

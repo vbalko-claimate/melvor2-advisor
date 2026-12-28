@@ -62,7 +62,9 @@ export type RecipeKind =
   | "cooking"
   | "firemaking"
   | "thieving"
-  | "herblore";
+  | "herblore"
+  | "agility"
+  | "astrology";
 
 export interface Recipe {
   id: GameId;
@@ -76,7 +78,7 @@ export interface Recipe {
   baseExperience: number;
   /** U pevného intervalu platí min = max. U Herblore jde o součet fází. */
   intervalMs: { min: number; max: number };
-  /** Počet kroků na jedno dokončení. Null, pokud ho data neuvádějí. */
+  /** Počet kroků na jedno dokončení, u Thievingu počet fází. Null, pokud ho data neuvádějí. */
   steps: number | null;
   ingredients: Quantity[];
   products: Product[];
@@ -84,8 +86,17 @@ export interface Recipe {
   requirements: Requirement[];
   /** Zdraví uzlu, např. stromu. Null, pokud se nepoužívá. */
   nodeHealth: number | null;
-  /** Obtížnost vaření. Null u ostatních skillů. */
+  /** Obtížnost vaření nebo ostražitost (Perception) oběti. Null u ostatních skillů. */
   difficulty: number | null;
+  /** Překážky na trase. Prázdné mimo Agility. */
+  obstacles: Obstacle[];
+}
+
+export interface Obstacle {
+  technique: GameId | null;
+  difficulty: number;
+  /** Past má vlastní šanci na úspěch, kterou appka nezná. */
+  isTrap: boolean;
 }
 
 export interface Product {
@@ -146,7 +157,9 @@ export interface GuildTask {
 
 export type GuildCondition =
   | { type: "level"; skill: GameId; level: number }
-  | { type: "itemStatistic"; statistic: GameId; item: GameId; value: number }
+  /** `object` je předmět, trať, událost apod., ke kterému se statistika vede. */
+  | { type: "statistic"; statistic: GameId; object: GameId | null; value: number }
+  | { type: "astrologyNodes"; nodes: GameId[]; count: number }
   | { type: "pet"; skill: GameId }
   | { type: "unsupported"; sourceType: string };
 
@@ -155,6 +168,8 @@ export type Requirement =
   | { type: "shopPurchase"; purchase: GameId; amount: number }
   | { type: "masteryGuildRank"; skill: GameId; rank: GameId }
   | { type: "toolEquipped"; skill: GameId; item: GameId }
+  /** Seznam s příznakem `IsOr`. Jistý je výsledek, jen když se všechny možnosti shodnou. */
+  | { type: "anyOf"; options: Requirement[] }
   /** Typ, který appka zatím neumí. Vyhodnotí se jako `unknown`. */
   | { type: "unsupported"; sourceType: string };
 

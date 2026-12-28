@@ -179,11 +179,17 @@ describe("HTTP server", () => {
   });
 
   it("poradí ke skillu a odmítne neplatný dotaz", async () => {
-    expect((await json("/api/advice/skills")).data).toEqual([
-      "MelvorBase:Mining",
-      "MelvorBase:Fishing",
-      "MelvorBase:Crafting",
-    ]);
+    expect((await json("/api/advice/skills")).data).toMatchObject({
+      supported: [
+        "MelvorBase:Mining",
+        "MelvorBase:Fishing",
+        "MelvorBase:Crafting",
+        "MelvorBase:Thieving",
+        "MelvorBase:Astrology",
+        "MelvorBase:Agility",
+      ],
+      unsupported: [{ skill: "MelvorBase:Herblore", reason: expect.stringContaining("fází") }],
+    });
     const advice = await json("/api/advice/skill?skill=MelvorBase:Mining");
     expect(advice.data).toMatchObject({ metric: "xpPerHour", upcoming: [{ name: "Gem Vein" }] });
     expect((await json("/api/measurements")).data).toEqual([]);

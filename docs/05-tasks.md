@@ -64,7 +64,7 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
   - Hotovo: z každého čísla jde otevřít rozpis; naměřená hodnota je vedle spočtené.
 - [x] **T-19 Co dělat teď** · M · T-17, T-18 · UC-04
   - Hotovo: nejvýše tři návrhy se stálým pořadím; vyřazení skillu funguje.
-- [ ] **T-20 Model ostatních skillů** · L · T-17 · UC-03
+- [x] **T-20 Model ostatních skillů** · L · T-17 · UC-03
   - Firemaking, Thieving, Agility, Astrology, Hunting; Farming a Ranching zvlášť.
   - Hotovo: každý skill má model, nebo je výslovně `unsupported`.
 
@@ -95,4 +95,4 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
   - Hotovo: splněný krok se po změně savu sám odškrtne.
 
 ## Kudy začít
-Doporučení pro sběr, výrobu a Cooking i přehled „co dělat teď“ jsou hotové. Další je T-20 (ostatní skilly včetně Herblore). T-02 může běžet souběžně. Peti, obchod a astrologie z T-21 už se počítají.
+Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Bez modelu zůstávají Herblore, Hunting, Farming a Ranching a appka u nich říká proč. Další je T-21 (zbývající zdroje bonusů). T-02 může běžet souběžně. Peti, obchod a astrologie z T-21 už se počítají.

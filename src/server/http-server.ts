@@ -6,7 +6,7 @@ import type { ApiErrorCode, ApiResponse, ApiRoutes, ItemSummary } from "../contr
 import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import { nextSteps } from "../engine/next-steps.js";
-import { skillAdvice, supportedSkills } from "../engine/skill-advice.js";
+import { skillAdvice, skillCoverage, unsupportedReason } from "../engine/skill-advice.js";
 import { applyMeasurements, checkAction } from "../measurement/apply-measurements.js";
 import type { StateLookup, StateService } from "./state-service.js";
 
@@ -98,8 +98,8 @@ async function handle(
       return sendData(response, steps, state.savedAt);
     }
     case "/api/advice/skills": {
-      const skills: ApiRoutes["GET /api/advice/skills"] = supportedSkills(readyGameData(service));
-      return sendData(response, skills, null);
+      const coverage: ApiRoutes["GET /api/advice/skills"] = skillCoverage(readyGameData(service));
+      return sendData(response, coverage, null);
     }
     case "/api/advice/skill": {
       const state = readyState(service.lookup(character));
@@ -112,7 +112,7 @@ async function handle(
         throw new ApiError("UNKNOWN_ID", "Tento skill neznám.");
       }
       const advice = skillAdvice(state, readyGameData(service), skill, metric);
-      if (!advice) throw new ApiError("UNSUPPORTED", "Tento skill zatím neumím spočítat.");
+      if (!advice) throw new ApiError("UNSUPPORTED", unsupportedReason(skill));
       const measured: ApiRoutes["GET /api/advice/skill"] = applyMeasurements(
         advice,
         service.measurements(state.characterId),

@@ -135,6 +135,16 @@ describe("decodeState", () => {
         BaitComponent: (w) => w.uint8(1).string("MelvorBase:Worm"),
       },
     };
+    entities["MelvorBase:Agility"] = {
+      components: {
+        Experience: (w) => w.float64(0),
+        Techniques: (w) =>
+          w
+            .int32(1)
+            .string("MelvorBase:Climbing")
+            .block((b) => b.float64(83)),
+      },
+    };
     entities["MelvorBase:Astrology"] = {
       components: {
         Experience: (w) => w.float64(0),
@@ -157,12 +167,16 @@ describe("decodeState", () => {
       completedGuildTasks: ["MelvorBase:Done"],
       shopPurchases: [{ id: "MelvorBase:Reel", quantity: 3 }],
       bait: "MelvorBase:Worm",
+      techniques: [{ id: "MelvorBase:Climbing", experience: 83, level: 2 }],
       astrologyNodes: ["MelvorBase:TerraA1", "MelvorBase:TerraMajor1"],
       statistics: [
         {
           skill: "MelvorBase:Mining",
           timeSpentMs: 1500,
-          items: [{ statistic: "MelvorBase:MiningItemsGained", item: "MelvorBase:Coal", value: 7 }],
+          values: [
+            { statistic: "MelvorBase:MiningTotalTimeSpent", object: null, value: 1500 },
+            { statistic: "MelvorBase:MiningItemsGained", object: "MelvorBase:Coal", value: 7 },
+          ],
         },
       ],
     });

@@ -11,6 +11,7 @@ import type {
   GuildTask,
   Item,
   Modifier,
+  Obstacle,
   Product,
   Recipe,
   RecipeKind,
@@ -33,6 +34,7 @@ const SKILLS: readonly { skill: string; type: string; kind: RecipeKind }[] = [
   { skill: "Herblore", type: "HerbloreRecipe", kind: "herblore" },
   { skill: "Firemaking", type: "FiremakingRecipe", kind: "firemaking" },
   { skill: "Thieving", type: "ThievingRecipe", kind: "thieving" },
+  { skill: "Astrology", type: "AstrologyConstellation", kind: "astrology" },
 ];
 
 const HERBLORE_PHASES = [
@@ -78,7 +80,8 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
     const skill = gameId(`${namespace}:${name}`);
     const entity = config.optional(skill);
     if (!entity) continue;
-    const allowed = new Set(entity.objects("Recipes").map((entry) => entry.string("Id")));
+    const listed = entity.objects(kind === "astrology" ? "Constellations" : "Recipes");
+    const allowed = new Set(listed.map((entry) => entry.string("Id")));
     const own = new Map<GameId, Recipe>();
     for (const source of objects.objects(type)) {
       if (!allowed.has(`${namespace}:${source.string("Id")}`)) continue;
@@ -97,9 +100,39 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
     recipes.set(skill, own);
   }
 
+  const agility = gameId(`${namespace}:Agility`);
+  if (config.has(agility)) {
+    const obstacles = collect("AgilityObstacle", (source) => ({
+      technique: optionalRef(source, "Technique"),
+      difficulty: source.number("Difficulty"),
+      isTrap: source.isTrue("IsTrap"),
+      intervalMs: source.number("BaseInterval"),
+    }));
+    const paths = collect("AgilityCoursePath", (source) => source);
+    const own = new Map<GameId, Recipe>();
+    for (const source of objects.objects("AgilityCourse")) {
+      const ids = convert("AgilityCourse", source, () => source.strings("Paths").map(gameId));
+      for (const id of ids ?? []) {
+        const recipe = convert("AgilityCourse", source, () => {
+          const path = paths.get(id);
+          if (!path) throw new SourceShapeError(`Paths: chybí ${id}`);
+          return readCourse(source, path, id, agility, (ids?.length ?? 0) > 1, obstacles);
+        });
+        if (recipe) own.set(id, recipe);
+      }
+    }
+    recipes.set(agility, own);
+  }
+
   function readGuilds(): Map<GameId, Guild> {
+    const constellations = collect("AstrologyConstellation", (source) => ({
+      major: source.strings("MajorNodes").map(gameId),
+      minor: source.strings("MinorNodes").map(gameId),
+    }));
     const points = collect("MasteryGuildCategory", (source) => source.number("BasePoints"));
-    const tasks = collect("MasteryGuildTask", (source, id) => readGuildTask(source, id, points));
+    const tasks = collect("MasteryGuildTask", (source, id) =>
+      readGuildTask(source, id, points, constellations),
+    );
     const ranks = collect("MasteryGuildRank", (source, id) => ({
       id,
       name: source.string("DisplayName"),
@@ -168,32 +201,64 @@ function readBonusSource(source: Source, id: GameId, bonuses: Source | null): Bo
   return { id, name: source.string("DisplayName"), bonuses: readBonuses(bonuses) };
 }
 
-function readGuildTask(source: Source, id: GameId, points: Map<GameId, number>): GuildTask {
+type ConstellationNodes = Record<"major" | "minor", GameId[]>;
+
+function readGuildTask(
+  source: Source,
+  id: GameId,
+  points: Map<GameId, number>,
+  constellations: Map<GameId, ConstellationNodes>,
+): GuildTask {
   const condition = source.optional("ConditionGoal");
   return {
     id,
     points: points.get(ref(source, "Category")) ?? 0,
-    condition: condition && readGuildCondition(condition),
+    condition: condition && readGuildCondition(condition, constellations),
   };
 }
 
-function readGuildCondition(source: Source): GuildCondition {
+/** Čeho se statistika týká, podle typu podmínky. */
+const STATISTIC_OBJECTS: Record<string, string> = {
+  "MelvorBase:AgilityCourseStatistic": "Course",
+  "MelvorBase:AstrologyEventStatistic": "Event",
+  "MelvorBase:HuntingAnimalSpecies": "Species",
+  "MelvorBase:ItemStatistic": "Item",
+  "MelvorBase:RanchingAnimalStatistic": "Animal",
+  "MelvorBase:SlayerMasterStatistic": "Master",
+};
+
+function readGuildCondition(
+  source: Source,
+  constellations: Map<GameId, ConstellationNodes>,
+): GuildCondition {
   const sourceType = source.string("Type");
   const data = source.object("Data");
   if (data.isTrue("IsOr")) return { type: "unsupported", sourceType };
+  const object = STATISTIC_OBJECTS[sourceType];
+  if (object || sourceType === "MelvorBase:ValueStatistic") {
+    return {
+      type: "statistic",
+      statistic: ref(data, "Statistic"),
+      object: object ? ref(data, object) : null,
+      value: data.number("Value"),
+    };
+  }
+  const nodes = (size: keyof ConstellationNodes): GuildCondition => {
+    const own = constellations.get(ref(data, "Constellation"));
+    if (!own) return { type: "unsupported", sourceType };
+    return { type: "astrologyNodes", nodes: own[size], count: data.number("Count") };
+  };
   switch (sourceType) {
+    case "MelvorBase:AstrologyMajorNodeUnlockCount":
+      return nodes("major");
+    case "MelvorBase:AstrologyMinorNodeUnlockCount":
+      return nodes("minor");
+    // Úkoly podle technik zůstávají neznámé: levely technik nejsou ověřené.
     case "MelvorBase:Level":
       return {
         type: "level",
         skill: ref(data.object("Component"), "Entity"),
         level: data.number("Level"),
-      };
-    case "MelvorBase:ItemStatistic":
-      return {
-        type: "itemStatistic",
-        statistic: ref(data, "Statistic"),
-        item: ref(data, "Item"),
-        value: data.number("Value"),
       };
     case "MelvorBase:PetUnlocked":
       return { type: "pet", skill: ref(data.object("Component"), "Entity") };
@@ -228,7 +293,8 @@ function readEquipment(source: Source, weapon: Source | null): EquipmentInfo {
 }
 
 function readRecipe(source: Source, id: GameId, skill: GameId, kind: RecipeKind): Recipe {
-  const steps = source.has("Steps") ? source.number("Steps") : 0;
+  const stepsKey = kind === "thieving" ? "Stages" : "Steps";
+  const steps = source.has(stepsKey) ? source.number(stepsKey) : 0;
   return {
     id,
     name: source.string("DisplayName"),
@@ -246,11 +312,64 @@ function readRecipe(source: Source, id: GameId, skill: GameId, kind: RecipeKind)
     requirements: [
       ...readRequirements(source),
       ...readRequirements(source, "AccessRequirements"),
+      ...readAlternatives(source, "SecondaryRequirements"),
       // Kdy hra akci vůbec ukáže, např. jen během questu.
       ...readRequirements(source, "DisplayRequirements"),
     ],
     nodeHealth: kind === "woodcutting" ? source.number("BaseMaxHealth") : null,
-    difficulty: kind === "cooking" ? source.number("Difficulty") : null,
+    difficulty: readDifficulty(source, kind),
+    obstacles: [],
+  };
+}
+
+function readDifficulty(source: Source, kind: RecipeKind): number | null {
+  if (kind === "cooking") return source.number("Difficulty");
+  return kind === "thieving" ? source.number("Perception") : null;
+}
+
+/** Trať může mít víc tras a hráč si vybírá, každá je proto samostatná akce. */
+function readCourse(
+  course: Source,
+  path: Source,
+  id: GameId,
+  skill: GameId,
+  named: boolean,
+  known: ReadonlyMap<GameId, Obstacle & { intervalMs: number }>,
+): Recipe {
+  const own = path.strings("Obstacles").map((obstacle) => {
+    const found = known.get(gameId(obstacle));
+    if (!found) throw new SourceShapeError(`Obstacles: chybí ${obstacle}`);
+    return found;
+  });
+  const interval = own.reduce((sum, { intervalMs }) => sum + intervalMs, 0);
+  const name = course.string("DisplayName");
+  const cost = course.optional("EntryCost");
+  return {
+    id,
+    name: named ? `${name} – ${path.string("DisplayName")}` : name,
+    skill,
+    kind: "agility",
+    category: null,
+    subcategory: optionalRef(course, "Subcategory"),
+    location: optionalRef(course, "Location"),
+    baseExperience: path.number("BaseExperience"),
+    intervalMs: { min: interval, max: interval },
+    steps: own.length,
+    ingredients: cost ? readQuantities(cost) : [],
+    // Odměna může padnout za každou překážku.
+    products: path.objects("RandomObstacleProducts").map((entry) => {
+      const product = chanceProduct(entry, "completion");
+      return {
+        ...product,
+        minQuantity: product.minQuantity * own.length,
+        maxQuantity: product.maxQuantity * own.length,
+      };
+    }),
+    currencyRewards: [],
+    requirements: [...readRequirements(course), ...readRequirements(course, "DisplayRequirements")],
+    nodeHealth: null,
+    difficulty: null,
+    obstacles: own.map(({ technique, difficulty, isTrap }) => ({ technique, difficulty, isTrap })),
   };
 }
 
@@ -267,10 +386,13 @@ function readInterval(source: Source, kind: RecipeKind): Recipe["intervalMs"] {
 
 function readIngredients(source: Source): Quantity[] {
   const ingredients = source.optional("Ingredients");
-  if (!ingredients) return [];
+  return ingredients ? readQuantities(ingredients) : [];
+}
+
+function readQuantities(source: Source): Quantity[] {
   return [
-    ...ingredients.objects("Items").map((entry) => quantity(entry, "Item")),
-    ...ingredients.objects("Currencies").map((entry) => quantity(entry, "Currency")),
+    ...source.objects("Items").map((entry) => quantity(entry, "Item")),
+    ...source.objects("Currencies").map((entry) => quantity(entry, "Currency")),
   ];
 }
 
@@ -361,29 +483,37 @@ function readStats(source: Source): Quantity[] {
   return stats.objects("Stats").map((e) => ({ id: ref(e, "Stat"), quantity: e.number("Value") }));
 }
 
+/** Celý seznam platí, jen když se možnosti shodnou, význam `IsOr` ověřený není. */
+function readAlternatives(source: Source, key: string): Requirement[] {
+  const options = source.objects(key).map((entry) => readRequirement(entry, true));
+  return options.length > 0 ? [{ type: "anyOf", options }] : [];
+}
+
 function readRequirements(source: Source, key = "Requirements"): Requirement[] {
-  return source.objects(key).map((entry) => {
-    const sourceType = entry.string("Type");
-    const data = entry.object("Data");
-    const entity = () => ref(data.object("Component"), "Entity");
-    if (data.isTrue("IsOr")) return { type: "unsupported", sourceType };
-    switch (sourceType) {
-      case "MelvorBase:Level":
-        return { type: "level", skill: entity(), level: data.number("Level") };
-      case "MelvorBase:ShopPurchase":
-        return {
-          type: "shopPurchase",
-          purchase: ref(data, "ShopPurchase"),
-          amount: data.number("Amount"),
-        };
-      case "MelvorBase:MasteryGuildRank":
-        return { type: "masteryGuildRank", skill: entity(), rank: ref(data, "Rank") };
-      case "MelvorBase:ToolbeltItemEquipped":
-        return { type: "toolEquipped", skill: entity(), item: ref(data, "Item") };
-      default:
-        return { type: "unsupported", sourceType };
-    }
-  });
+  return source.objects(key).map((entry) => readRequirement(entry));
+}
+
+function readRequirement(entry: Source, ignoreOr = false): Requirement {
+  const sourceType = entry.string("Type");
+  const data = entry.object("Data");
+  const entity = () => ref(data.object("Component"), "Entity");
+  if (data.isTrue("IsOr") && !ignoreOr) return { type: "unsupported", sourceType };
+  switch (sourceType) {
+    case "MelvorBase:Level":
+      return { type: "level", skill: entity(), level: data.number("Level") };
+    case "MelvorBase:ShopPurchase":
+      return {
+        type: "shopPurchase",
+        purchase: ref(data, "ShopPurchase"),
+        amount: data.number("Amount"),
+      };
+    case "MelvorBase:MasteryGuildRank":
+      return { type: "masteryGuildRank", skill: entity(), rank: ref(data, "Rank") };
+    case "MelvorBase:ToolbeltItemEquipped":
+      return { type: "toolEquipped", skill: entity(), item: ref(data, "Item") };
+    default:
+      return { type: "unsupported", sourceType };
+  }
 }
 
 function readBonuses(source: Source | null): Bonuses {

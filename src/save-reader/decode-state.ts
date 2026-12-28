@@ -18,6 +18,7 @@ const COMBAT = "MelvorBase:Combat";
 const SHOP = "MelvorBase:Shop";
 const FISHING = "MelvorBase:Fishing";
 const ASTROLOGY = "MelvorBase:Astrology";
+const AGILITY = "MelvorBase:Agility";
 
 /** Převede surový save na stav postavy. Chyba jedné komponenty nezastaví ostatní. */
 export function decodeState(save: RawSave, readDiagnostics: readonly Diagnostic[] = []): GameState {
@@ -98,6 +99,7 @@ export function decodeState(save: RawSave, readDiagnostics: readonly Diagnostic[
     toolbelts,
     shopPurchases: decodeOptional(SHOP, "Shop", readShop, []),
     pets,
+    techniques: decodeOptional(AGILITY, "Techniques", readTechniques, []),
     astrologyNodes: decodeOptional(ASTROLOGY, "Action", readAstrologyNodes, []),
     completedGuildTasks,
     bait: decodeOptional(FISHING, "BaitComponent", readBait, null),
@@ -201,6 +203,13 @@ function readPets(reader: BinaryReader): GameId[] {
   }).flat();
 }
 
+function readTechniques(reader: BinaryReader): SkillState[] {
+  return repeat(reader.count(), () => {
+    const id = gameId(reader.string());
+    return readSkill(id, new BinaryReader(reader.bytes(reader.count())));
+  });
+}
+
 function readAstrologyNodes(reader: BinaryReader): GameId[] {
   reader.bytes(16); // Stav akce.
   const nodes = repeat(reader.count(), () => {
@@ -232,21 +241,28 @@ function readBait(reader: BinaryReader): GameId | null {
 
 function readStatistics(skill: GameId, reader: BinaryReader): SkillStatistics {
   let timeSpentMs = 0;
-  repeat(reader.count(), () => {
-    const id = reader.string();
+  const totals = repeat(reader.count(), () => {
+    const statistic = gameId(reader.string());
     const data = new BinaryReader(reader.bytes(reader.count()));
-    if (id === `${skill}TotalTimeSpent`) timeSpentMs = data.float64();
+    const value = data.float64();
+    if (statistic === `${skill}TotalTimeSpent`) timeSpentMs = value;
+    return { statistic, object: null, value };
   });
-  const items = repeat(reader.count(), () => {
+  const values: SkillStatistics["values"][] = [totals];
+  // Zbytek jsou stejně zapsané skupiny: předměty, měny, tratě, události…
+  while (reader.remaining > 0) values.push(...readStatisticGroup(reader));
+  return { skill, timeSpentMs, values: values.flat() };
+}
+
+function readStatisticGroup(reader: BinaryReader): SkillStatistics["values"][] {
+  return repeat(reader.count(), () => {
     const statistic = gameId(reader.string());
     const data = new BinaryReader(reader.bytes(reader.count()));
     return repeat(data.count(), () => {
       const value = data.float64();
-      return { statistic, item: gameId(data.string()), value };
+      return { statistic, object: gameId(data.string()), value };
     });
   });
-  reader.rest(); // Další druhy statistik, které appka nepoužívá.
-  return { skill, timeSpentMs, items: items.flat() };
 }
 
 function repeat<T>(count: number, read: (index: number) => T): T[] {

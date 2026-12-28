@@ -1,6 +1,6 @@
 import type { ActionAdvice, Explanation } from "../contracts/advice.js";
 import type { Confidence, GameId, Quantity } from "../contracts/common.js";
-import type { GameData, Recipe } from "../contracts/game-data.js";
+import type { GameData, Recipe, RecipeKind } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { type BonusPool, RecipeBonuses } from "./bonuses.js";
 import { clamp, type Pace, paceModel } from "./pace.js";
@@ -13,10 +13,14 @@ const GOLD: GameId = "MelvorBase:GoldPieces";
 /** Bonusy, které mění jen kořist nebo spotřebu, ne XP. */
 const LOOT_STATS = new Set([
   "AdditionalProductQuantityChance",
+  "AvoidDamageChance",
   "BarItemChance",
+  "DamageAvoidanceChance",
   "DoublingChance",
   "EssenceItemChance",
   "FlatFishChance",
+  "FlatFortune",
+  "FlatFortuneUnderSuccess",
   "FlatOnCutItemChance",
   "FlatOnCutItemQuantity",
   "FlatOnHitItemChance",
@@ -25,9 +29,15 @@ const LOOT_STATS = new Set([
   "IncreasedSpecialProductChance",
   "JunkRerollChance",
   "JunkToGP",
+  "KeepObstacleRewardOnFail",
+  "PercentCommonLootChance",
+  "PercentCurrencyLootChance",
+  "PercentCurrencyReward",
+  "PercentDamageTaken",
   "PercentIngredientCost",
   "PercentOnHitItemChance",
   "PercentProductQuantity",
+  "PercentRareLootChance",
   "PreservationChance",
   "PreservationChanceOnFail",
   "SecondSpecialItemChance",
@@ -43,6 +53,9 @@ const PROVEN_STATS = new Set([
   "PercentXPGained",
   "SkipStepChance",
 ]);
+
+/** U těchhle akcí je všechna kořist náhodná. */
+const WITHOUT_MAIN_PRODUCT = new Set<RecipeKind>(["agility", "fishing", "thieving"]);
 
 /** Spočítá rychlost a zásoby jedné akce. Null, pokud pro ni není model. */
 export function actionAdvice(
@@ -60,6 +73,8 @@ export function actionAdvice(
   const xpPerCompletion =
     recipe.baseExperience * (1 + bonuses.sum("PercentXPGained")) * pace.successChance;
   bonuses.reportUnused(LOOT_STATS);
+  const risks = obstacleRisks(recipe, state);
+  bonuses.notApplied.push(...risks);
 
   const loot = new RecipeBonuses(pool, recipe);
   const cost = averageCost(recipe, loot);
@@ -83,8 +98,30 @@ export function actionAdvice(
     },
     gpPerHour: goldPerHour(recipe, data, loot, pace, paceBonuses, cost),
     consumedTool: consumedTool(recipe, data),
+    risky: risks.length > 0,
     supplies: suppliesFor(recipe, cost, pace.msPerCompletion, state),
   };
+}
+
+const techniqueLevel = (state: GameState, technique: GameId): number =>
+  state.techniques.find(({ id }) => id === technique)?.level ?? 1;
+
+/** Kolik času stojí pád, appka neví. Bez pádu sedí součet překážek přesně. */
+function obstacleRisks({ obstacles }: Recipe, state: GameState): Explanation["notApplied"] {
+  const risks: Explanation["notApplied"] = [];
+  const hard = obstacles.some(
+    ({ technique, difficulty }) => technique && techniqueLevel(state, technique) < difficulty,
+  );
+  if (hard) {
+    risks.push({
+      source: "Techniky",
+      reason: "Na některou překážku máš nejspíš nízkou techniku. Pády tě zdrží a výpočet je nezná.",
+    });
+  }
+  if (obstacles.some(({ isTrap }) => isTrap)) {
+    risks.push({ source: "Pasti", reason: "Šanci na překonání pasti výpočet nezná." });
+  }
+  return risks;
 }
 
 function consumedTool({ requirements }: Recipe, data: GameData): GameId | null {
@@ -122,7 +159,7 @@ function goldPerHour(
     const price = priceOf(product.item);
     if (price === 0) return;
     // Hlavní produkt těžby padá za rozbitý kámen, ne za každý úder.
-    const isMain = index === 0 && recipe.kind !== "fishing";
+    const isMain = index === 0 && !WITHOUT_MAIN_PRODUCT.has(recipe.kind);
     const chance = isMain && recipe.kind === "mining" ? 1 : product.chance;
     const times = !isMain && product.trigger === "hit" ? pace.hitsPerCompletion : 1;
     let quantity = (product.minQuantity + product.maxQuantity) / 2;
@@ -132,6 +169,11 @@ function goldPerHour(
     }
     base += price * quantity * chance * times;
   });
+  for (const { currency, minQuantity, maxQuantity, chance } of recipe.currencyRewards) {
+    const quantity = ((minQuantity + maxQuantity) / 2) * (1 + bonuses.sum("PercentCurrencyReward"));
+    const lootChance = clamp(chance * (1 + bonuses.sum("PercentCurrencyLootChance")));
+    base += priceOf(currency) * quantity * lootChance;
+  }
   const spent = cost.reduce((sum, { id, quantity }) => sum + priceOf(id) * quantity, 0);
   if (base === 0 && spent === 0) return null;
 

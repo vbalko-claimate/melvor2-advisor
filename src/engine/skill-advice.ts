@@ -1,4 +1,4 @@
-import type { ActionAdvice, SkillAdvice, SkillMetric } from "../contracts/advice.js";
+import type { ActionAdvice, SkillAdvice, SkillCoverage, SkillMetric } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
@@ -8,11 +8,34 @@ import { paceModel } from "./pace.js";
 
 const UNREAD_SOURCES = ["oheň z Firemakingu", "dočasné události"];
 const UNREAD_BY_SKILL: Record<GameId, string[]> = {
+  "MelvorBase:Agility": ["pády z překážek"],
+  "MelvorBase:Astrology": ["odměny a bonusy z událostí na obloze"],
   "MelvorBase:Beastcrafting": ["obětování výrobků (Astral Offerings)"],
   "MelvorBase:Smithing": ["obětování výrobků (Sacrificial Anvil), které dá v průměru o 5 % víc XP"],
+  "MelvorBase:Thieving": ["zranění při nezdaru a jídlo na doléčení"],
 };
 /** Kratší výroba za hlavní radu nestojí. */
 const MIN_SUPPLIES_MS = 10 * 60_000;
+
+const COMBAT = "Boj rádce zatím neumí.";
+const PASSIVE = "Roste na pozadí při jiné činnosti, takže nejde srovnat přes XP za hodinu.";
+/** Proč skill nemá model. */
+const WITHOUT_MODEL: Record<GameId, string> = {
+  "MelvorBase:Attack": COMBAT,
+  "MelvorBase:Defence": COMBAT,
+  "MelvorBase:Farming": PASSIVE,
+  "MelvorBase:Herblore":
+    "Skutečný čas vaření lektvarů je mnohem kratší než součet fází z herních dat a pravidlo zatím neznám.",
+  "MelvorBase:Hitpoints": COMBAT,
+  "MelvorBase:Hunting":
+    "Stopování a pasti mají náhodné kroky a opakované pokusy. Výpočet zatím není na čem ověřit.",
+  "MelvorBase:Magic": COMBAT,
+  "MelvorBase:Prayer": COMBAT,
+  "MelvorBase:Ranching": PASSIVE,
+  "MelvorBase:Ranged": COMBAT,
+  "MelvorBase:Slayer": COMBAT,
+  "MelvorBase:Strength": COMBAT,
+};
 
 /** Vrátí null, pokud appka pro skill nemá model. */
 export function skillAdvice(
@@ -22,9 +45,8 @@ export function skillAdvice(
   metric: SkillMetric,
 ): SkillAdvice | null {
   const pool = collectBonuses(state, data, skill);
-  const all = [...(data.recipes.get(skill)?.values() ?? [])].flatMap(
-    (recipe) => actionAdvice(recipe, state, data, pool) ?? [],
-  );
+  const recipes = [...(data.recipes.get(skill)?.values() ?? [])];
+  const all = recipes.flatMap((recipe) => actionAdvice(recipe, state, data, pool) ?? []);
   if (all.length === 0) return null;
   const value = (action: ActionAdvice) => action[metric]?.result ?? 0;
   const byRecipe = (a: ActionAdvice, b: ActionAdvice) => a.recipe.localeCompare(b.recipe);
@@ -40,6 +62,7 @@ export function skillAdvice(
     upcoming: all
       .filter(({ availability }) => availability === "unmet")
       .sort((a, b) => requiredLevel(a) - requiredLevel(b) || byRecipe(a, b)),
+    withoutModel: recipes.filter((recipe) => !paceModel(recipe)).map(({ name }) => name),
     unreadSources: [...UNREAD_SOURCES, ...(UNREAD_BY_SKILL[skill] ?? [])],
   };
 }
@@ -51,12 +74,27 @@ export function supportedSkills(data: GameData): GameId[] {
     .map(([skill]) => skill);
 }
 
+/** Každý skill buď má model, nebo důvod, proč ho nemá. */
+export function skillCoverage(data: GameData): SkillCoverage {
+  const supported = supportedSkills(data);
+  const known = new Set([...data.recipes.keys(), ...data.guilds.keys()]);
+  return {
+    supported,
+    unsupported: [...known]
+      .filter((skill) => !supported.includes(skill))
+      .map((skill) => ({ skill, reason: unsupportedReason(skill) })),
+  };
+}
+
+export const unsupportedReason = (skill: GameId): string =>
+  WITHOUT_MODEL[skill] ?? "Pro tenhle skill zatím není výpočet.";
+
 const isSustainable = (action: ActionAdvice): boolean =>
   action.availability === "met" && canSustain(action);
 
-/** Akce by šla dělat delší dobu, kdyby ji hráč měl odemčenou. */
-export function canSustain({ consumedTool, supplies }: ActionAdvice): boolean {
-  if (consumedTool) return false;
+/** Akce by šla spolehlivě dělat delší dobu, kdyby ji hráč měl odemčenou. */
+export function canSustain({ consumedTool, risky, supplies }: ActionAdvice): boolean {
+  if (consumedTool || risky) return false;
   return !supplies || supplies.lastsForMs >= MIN_SUPPLIES_MS;
 }
 

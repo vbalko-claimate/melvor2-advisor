@@ -7,7 +7,7 @@ import { Breakdown } from "./Breakdown.js";
 import { formatDuration, formatNumber, nameFromId } from "./format.js";
 import { sceneFor } from "./scenes.js";
 import { useExcludedSkills, useNextSteps } from "./use-next-steps.js";
-import { useSupportedSkills } from "./use-skill-advice.js";
+import { useSkillCoverage } from "./use-skill-advice.js";
 
 const REASONS: Record<NextStep["reason"], string> = {
   unlock: "Brzy odemkneš",
@@ -19,7 +19,7 @@ const REASONS: Record<NextStep["reason"], string> = {
 export function Now({ state }: { state: GameState }) {
   const [excluded, setExcluded] = useExcludedSkills(state.characterId);
   const { loaded, failure } = useNextSteps(state, excluded);
-  const supported = useSupportedSkills();
+  const { unsupported } = useSkillCoverage();
   const [picked, setPicked] = useState<GameId | null>(null);
   const [opened, setOpened] = useState(false);
 
@@ -107,9 +107,10 @@ export function Now({ state }: { state: GameState }) {
           </ul>
         </section>
       )}
-      {supported.length > 0 && (
+      {unsupported.length > 0 && (
         <p className="soft note">
-          Rádce zatím umí porovnat jen {supported.map(nameFromId).join(", ")}.
+          Do porovnání zatím nepatří {unsupported.map(({ skill }) => nameFromId(skill)).join(", ")}.
+          Důvod najdeš u každého ve Skillech.
         </p>
       )}
       {opened && current && (

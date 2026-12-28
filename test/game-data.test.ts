@@ -47,6 +47,46 @@ describe("normalizeGameData", () => {
     });
   });
 
+  it("každou trasu tratě vede jako samostatnou akci", () => {
+    expect(recipe("Agility", "Easy")).toMatchObject({
+      name: "Climb – Easy Path",
+      location: id("Park"),
+      baseExperience: 3,
+      intervalMs: { min: 4000, max: 4000 },
+      products: [{ item: id("RawGem"), minQuantity: 2, maxQuantity: 2, chance: 0.1 }],
+    });
+    expect(recipe("Agility", "Hard")?.obstacles).toEqual([
+      { technique: id("Climbing"), difficulty: 5, isTrap: false },
+      { technique: null, difficulty: 0, isTrap: true },
+    ]);
+  });
+
+  it("přečte souhvězdí s náhradními požadavky a úkoly guildy", () => {
+    expect(recipe("Astrology", "Star")).toMatchObject({
+      intervalMs: { min: 3000, max: 3000 },
+      requirements: [
+        { type: "level", level: 1 },
+        {
+          type: "anyOf",
+          options: [
+            { type: "level", skill: id("Mining"), level: 8 },
+            { type: "level", skill: id("Fishing"), level: 6 },
+          ],
+        },
+      ],
+    });
+    const tasks = data.guilds.get(id("Astrology"))?.tasks;
+    expect(tasks?.map(({ condition }) => condition)).toEqual([
+      { type: "astrologyNodes", nodes: [id("StarA1"), id("StarA2")], count: 2 },
+      {
+        type: "statistic",
+        statistic: id("AstrologyTotalStudyActions"),
+        object: null,
+        value: 9,
+      },
+    ]);
+  });
+
   it("neznámý požadavek a IsOr zachová jako nepodporované", () => {
     expect(recipe("Thieving", "Guard")?.requirements).toEqual([
       { type: "unsupported", sourceType: id("Neznamy") },

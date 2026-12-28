@@ -98,14 +98,14 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - Objekty jsou v `Objects.<Typ>[]` a mají lokální `Id`. Normalizace doplní jmenný prostor z pole `Namespace`.
 - Skill receptu se bere z `EntityConfig.<skill>.Recipes`, ne z názvu.
 - **ID receptu není jedinečné napříč skilly.** `Sapphire` je v Mining i Crafting, `WillowTree` ve Woodcutting i Farming. Recept proto vždy určuje dvojice skill + ID.
-- Skilly bez modelu (Agility, Astrology, Farming, Hunting, Ranching) v `recipes` chybí.
+- Skilly, které appka nečte (Farming, Hunting, Ranching a bojové), v `recipes` chybí. U Astrology jsou recepty souhvězdí, u Agility trasy tratí.
 - `steps` je `null` u většiny Cooking a Herblore, protože zdroj uvádí 0. Skutečný počet kroků zatím neznáme.
 - Šance v tabulce dropů je šance tabulky × podíl váhy položky.
 - Šance nad 1 se omezí na 1 a ohlásí. Ve hře to teď platí jen pro `IronsteelPlatebody`.
 - Vadný objekt se vynechá a zapíše do `diagnostics`, ostatní se načtou.
 - Obsah se ověřuje proti MD5 uloženému v balíku.
 - `sourceFingerprint` tvoří velikost a čas změny balíku. Data se drží jen v paměti, načtení trvá asi 70 ms.
-- Požadavek s `IsOr: true` je do vyřešení sémantiky `unsupported`.
+- Požadavek s `IsOr: true` je do vyřešení sémantiky `unsupported`. Náhradní požadavky souhvězdí (`SecondaryRequirements`) jsou `anyOf`: platí, jen když se všechny možnosti shodnou, jinak jsou `unknown`.
 - Bonus s podmínkou má `unsupportedCondition: true`, bojové efekty se počítají v `unsupportedEffects`. Nic se nezahazuje potichu.
 - Nic z herních dat se neukládá do repozitáře.
 
@@ -113,15 +113,16 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - `confidence` celého výsledku odpovídá nejslabšímu použitému vzorci.
 - Bonus s `unsupportedCondition: true` patří do `notApplied` s důvodem.
 - `unknown` požadavek se nikdy nevydává za `met`.
-- `unreadSources` vyjmenuje zdroje bonusů, které appka ze savu nečte: oheň z Firemakingu, dočasné události a obětování výrobků. Lektvary jsou v toolbeltu, takže započítané jsou.
+- `unreadSources` vyjmenuje zdroje bonusů, které appka ze savu nečte: oheň z Firemakingu, dočasné události a obětování výrobků. U Thievingu, Agility a Astrology přidá i nezapočítaná zranění, pády a události. Lektvary jsou v toolbeltu, takže započítané jsou.
 - `DisplayRequirements` z herních dat jsou mezi požadavky. Akce dostupné jen během questu proto vyjdou jako `unknown` a nejsou hlavní radou.
-- `recommended` je nejlepší akce s `availability` `met`, bez `consumedTool` a se surovinami aspoň na 10 minut.
+- `recommended` je nejlepší akce s `availability` `met`, bez `consumedTool`, bez `risky` a se surovinami aspoň na 10 minut.
 - `supplies.missing` říká, co chybí k jednomu dokončení. Úspory (`PreservationChance`) prodlouží `lastsForMs`.
 - GP výroby je hodnota produktů bez prodejní hodnoty spotřebovaných surovin, takže může být záporné.
 - `consumedTool` označí akci, která spotřebovává nasazený nástroj, např. Fallen Star. Hlavní radou být nemůže.
 - Měření bere čas z počítadla hry, ne z hodin. Úseky delší než 60 s, se změnou akce nebo se změnou bonusů vynechá. Žije jen v paměti serveru.
 - Odchylka nad 10 % při aspoň 200 dokončeních změní `confidence` na `estimate`, spočtené číslo ale ne.
 - `NextStep.estimatedMs` je čas do `targetLevel`. Když je `targetLevel` `null`, je to doba, na kterou vystačí suroviny.
+- `GET /api/advice/skills` rozdělí skilly na `supported` a `unsupported` s důvodem. Stejný důvod vrací chyba `UNSUPPORTED`. `withoutModel` vyjmenuje akce bez modelu uvnitř podporovaného skillu.
 - Vyřazené skilly si pamatuje prohlížeč a posílá je v parametru `exclude`. Server ani save se nemění.
 - Při shodě rozhoduje `skill`, potom `recipe`, abecedně.
 

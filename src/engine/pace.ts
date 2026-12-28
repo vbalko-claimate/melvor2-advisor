@@ -8,10 +8,13 @@ export interface Pace {
   successChance: number;
 }
 
+/** `level` je level skillu, ke kterému akce patří. */
 type PaceModel = (recipe: Recipe, bonuses: RecipeBonuses, level: number) => Pace;
 
 /** Posun ve vzorci pro úspěšnost vaření. */
 const COOKING_OFFSET = 69;
+const THIEVING_OFFSET = 100;
+const STUN_MS = 2000;
 
 const MODELS: Partial<Record<RecipeKind, PaceModel>> = {
   woodcutting: woodcuttingPace,
@@ -19,10 +22,24 @@ const MODELS: Partial<Record<RecipeKind, PaceModel>> = {
   fishing: fishingPace,
   artisan: artisanPace,
   cooking: cookingPace,
+  thieving: thievingPace,
+  firemaking: fixedPace,
+  astrology: fixedPace,
+  // Doba tratě je součet překážek.
+  agility: fixedPace,
 };
 
 /** Model rychlosti, nebo undefined pro akce, které appka spočítat neumí. */
-export const paceModel = ({ kind }: Recipe): PaceModel | undefined => MODELS[kind];
+export function paceModel({ kind, steps }: Recipe): PaceModel | undefined {
+  // Loupež má víc fází a není ověřené, co se stane, když některá nevyjde.
+  if (kind === "thieving" && (steps ?? 1) > 1) return undefined;
+  return MODELS[kind];
+}
+
+/** Každá akce trvá stejně a vždy se povede. */
+function fixedPace(recipe: Recipe, bonuses: RecipeBonuses): Pace {
+  return paceOf(1, recipe, bonuses);
+}
 
 /** Zásah ubere stromu 1 zdraví, s dvojitým poškozením 2. */
 function woodcuttingPace(recipe: Recipe, bonuses: RecipeBonuses): Pace {
@@ -72,6 +89,21 @@ function cookingPace(recipe: Recipe, bonuses: RecipeBonuses, level: number): Pac
     (COOKING_OFFSET + proficiency) / Math.max(1, COOKING_OFFSET + difficulty),
   );
   return { ...paceOf(1, recipe, bonuses), successChance };
+}
+
+/** Nezdar nedá nic a omráčí. */
+function thievingPace(recipe: Recipe, bonuses: RecipeBonuses, level: number): Pace {
+  const stealth = (level + bonuses.sum("FlatStealth")) * (1 + bonuses.sum("PercentStealth"));
+  const perception =
+    ((recipe.difficulty ?? 0) + bonuses.sum("FlatPerception")) *
+    (1 + bonuses.sum("PercentPerception"));
+  const successChance = clamp(
+    (THIEVING_OFFSET + stealth) / Math.max(1, THIEVING_OFFSET + perception),
+  );
+  const stunned = (1 - successChance) * (1 - clamp(bonuses.sum("StunAvoidanceChance")));
+  const stunMs = STUN_MS * Math.max(0, 1 + bonuses.sum("PercentStunInterval"));
+  const pace = paceOf(1, recipe, bonuses);
+  return { ...pace, msPerCompletion: pace.msPerCompletion + stunned * stunMs, successChance };
 }
 
 function paceOf(hits: number, recipe: Recipe, bonuses: RecipeBonuses): Pace {

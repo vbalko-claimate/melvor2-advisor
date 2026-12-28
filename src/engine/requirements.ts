@@ -38,6 +38,11 @@ function checkRequirement(
       const toolbelt = state.toolbelts.find(({ skill }) => skill === requirement.skill);
       return toStatus(toolbelt?.slots.some(({ item }) => item === requirement.item) ?? false);
     }
+    case "anyOf": {
+      const results = requirement.options.map((option) => checkRequirement(option, state, data));
+      const [first = "unknown"] = results;
+      return results.every((status) => status === first) ? first : "unknown";
+    }
     case "unsupported":
       return "unknown";
   }
@@ -76,11 +81,15 @@ function checkCondition(condition: GuildCondition, state: GameState): Requiremen
   switch (condition.type) {
     case "level":
       return checkLevel(state, condition.skill, condition.level);
-    case "itemStatistic": {
+    case "statistic": {
       const entry = state.statistics
-        .flatMap(({ items }) => items)
-        .find((s) => s.statistic === condition.statistic && s.item === condition.item);
+        .flatMap(({ values }) => values)
+        .find((s) => s.statistic === condition.statistic && s.object === condition.object);
       return toStatus((entry?.value ?? 0) >= condition.value);
+    }
+    case "astrologyNodes": {
+      const unlocked = condition.nodes.filter((id) => state.astrologyNodes.includes(id));
+      return toStatus(unlocked.length >= condition.count);
     }
     case "pet":
       // Bez jediného peta je úkol jistě nesplněný, jinak nevíme, ke kterému skillu pet patří.

@@ -3,14 +3,18 @@ import type { GameId } from "../contracts/common.js";
 import { nameFromId } from "./format.js";
 
 const VERBS: Record<GameId, string> = {
+  "MelvorBase:Agility": "Běhej",
+  "MelvorBase:Astrology": "Studuj",
   "MelvorBase:Beastcrafting": "Vyráběj",
   "MelvorBase:Cooking": "Vař",
   "MelvorBase:Crafting": "Vyráběj",
+  "MelvorBase:Firemaking": "Pal",
   "MelvorBase:Fishing": "Rybař na místě",
   "MelvorBase:Fletching": "Vyráběj",
   "MelvorBase:Mining": "Těž",
   "MelvorBase:Runecrafting": "Vyráběj",
   "MelvorBase:Smithing": "Kovej",
+  "MelvorBase:Thieving": "Okrádej",
   "MelvorBase:Woodcutting": "Kácej",
 };
 

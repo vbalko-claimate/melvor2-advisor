@@ -64,13 +64,23 @@ Zdroje: vybavení, sety, toolbelt, peti, mastery guild, obchod, astrologie, agil
 | Mining | XP ÷ (průměrný počet úderů × interval) | ověřeno |
 | Woodcutting | XP stromu ÷ (průměrný počet zásahů × interval) | ověřeno |
 | Fishing | XP ÷ průměrný interval | ověřeno |
+| Thieving | šance na úspěch × XP ÷ (interval + průměrné omráčení) | ověřeno |
+| Firemaking, Astrology | XP ÷ interval | ověřeno |
+| Agility | XP ÷ součet překážek | odhad |
+| Herblore, Hunting | – | bez modelu |
+| Farming, Ranching | – | rostou na pozadí, nejsou srovnatelné přes XP za hodinu |
 
 - **Mining:** úder kámen rozbije se šancí `p` a zároveň ho o `p` naruší. Plně narušený se rozbije vždy, průměr je tedy `(1 − (1 − p)^⌈1/p⌉) ÷ p` úderů.
 - **Woodcutting:** zásah ubere 1 zdraví, s dvojitým poškozením 2.
 - **Artisan:** Smithing, Fletching, Crafting, Runecrafting a Beastcrafting. `SkipStepChance` je šance, že krok zvládne dva.
 - **Cooking:** šance je `(69 + level + FlatProficiency) ÷ (69 + obtížnost)`, nejvýš 1. Vzorec pochází z [neoficiálního průvodce](https://grindnstrat.com/?p=10319) a sedí na historii savů. Spálené jídlo nedá XP, suroviny ale spotřebuje.
 - **Sacrificial Anvil:** podle herních dat dá zhruba polovina obětovaných výrobků 1,1× XP, v průměru tedy 1,05×. Jediný použitelný úsek historie vychází na 1,07×. Do výpočtu nevstupuje, uvádí se v `unreadSources`.
+- **Thieving:** šance je `(100 + stealth) ÷ (100 + Perception)`, nejvýš 1, kde `stealth` je level + `FlatStealth`. Shodně ji uvádějí [neoficiální](https://allthings.how/melvor-idle-2-thieving-guide/) [průvodci](https://tposegaming.com/?p=27182). Nezdar nedá XP a omráčí na 2 s, což v historii sedí přesně. Loupeže mají víc fází a v historii nejsou, proto zůstávají bez modelu a vypíšou se v `withoutModel`.
+- **Firemaking a Astrology:** počet akcí × základní interval i XP sedí na historii přesně, u Astrology včetně +10 % XP za hodnost v guildě. Odměny z událostí se nepočítají.
+- **Agility:** každá trasa tratě je samostatná akce. Když technika stačí na obtížnost, sedí součet překážek přesně (797 tratí). Pod obtížností se část času ztratí pády a kolik, zatím nevíme. Taková trať a trať s pastí má `risky: true` a hlavní radou není.
+- **Levely technik** se počítají stejnou křivkou jako skilly, ale ověřené to není: podle ní by postava už měla mít hodnost s +10 % XP, historie ji ale neukazuje. Úkoly guildy podle technik jsou proto `unsupported`, hodnost v Agility vychází neznámá a výsledky jsou `estimate`.
 - **Herblore:** bez modelu. Skutečný čas je v historii mnohem kratší než součet fází.
+- **Hunting:** bez modelu. Stopování i pasti mají náhodné kroky a opakované pokusy a historie je na ověření krátká.
 - **Fishing:** čas je náhodný mezi dolní a horní mezí. XP přijde i za odpad.
 
 Vzorce jsou porovnané s přírůstky XP a herního času mezi zálohami savu. V úsecích, kde se během nich neměnily bonusy, vychází rozdíl do 5 % (u Smithingu v jednom půlhodinovém úseku 9 %); samotný interval rybaření do 1,1 %. Lokaci a strom save zpětně neuvádí, odvozují se z kořisti; úseky s questovými stromy se proto musí rozpočítat ručně. Ověřené jsou jen staty, které se v historii vyskytly: `PercentXPGained`, `DoubleDamageChance`, `PercentIncreaseRockBreakChance`, `FlatMaxInterval`, `SkipStepChance` a `FlatProficiency`. Jakmile výpočet použije jiný, výsledek je `estimate`. GP je vždy `estimate`.

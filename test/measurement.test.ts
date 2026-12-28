@@ -16,7 +16,7 @@ const point = (at: number, played: number, experience: number, recipe = "Gold"):
   ...empty,
   savedAt: new Date(at * 1000).toISOString(),
   skills: [{ id: MINING, experience, level: 1 }],
-  statistics: [{ skill: MINING, timeSpentMs: 1_000_000 + played * 1000, items: [] }],
+  statistics: [{ skill: MINING, timeSpentMs: 1_000_000 + played * 1000, values: [] }],
   activeAction: { entity: MINING, name: recipe, recipe: id(recipe) },
 });
 function measure(...points: [GameState, number?][]) {
@@ -108,6 +108,7 @@ describe("applyMeasurements", () => {
     },
     gpPerHour: null,
     consumedTool: null,
+    risky: false,
     supplies: null,
   };
   const advice: SkillAdvice = {
@@ -116,6 +117,7 @@ describe("applyMeasurements", () => {
     recommended: null,
     actions: [action],
     upcoming: [],
+    withoutModel: [],
     unreadSources: [],
   };
   const confidence = (deviation: number, seconds: number) => {
