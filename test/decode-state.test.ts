@@ -107,13 +107,17 @@ describe("decodeState", () => {
         w
           .uint8(1)
           .string("MelvorBase:Easy")
-          .int32(3)
+          .int32(5)
           .string("MelvorBase:Done")
           .block(counter(1))
           .string("MelvorBase:Open")
           .block(counter(0))
           .string("MelvorBase:Level")
-          .block((task) => task.uint8(0).uint8(1)),
+          .block((task) => task.uint8(0).uint8(1))
+          .string("MelvorBase:Once")
+          .block((task) => task.uint8(0).uint8(0))
+          .string("MelvorBase:Reset")
+          .block((task) => counter(0)(task).uint8(1)),
       Statistics: (w: BinaryWriter) =>
         w
           .int32(1)
@@ -198,7 +202,7 @@ describe("decodeState", () => {
     expect(stateOf(entities)).toMatchObject({
       diagnostics: [],
       pets: ["MelvorBase:Caramel"],
-      completedGuildTasks: ["MelvorBase:Done"],
+      completedGuildTasks: ["MelvorBase:Done", "MelvorBase:Level"],
       shopPurchases: [{ id: "MelvorBase:Reel", quantity: 3 }],
       bait: "MelvorBase:Worm",
       slayerTasks: [
@@ -279,37 +283,65 @@ describe("decodeState", () => {
     ]);
     expect(state.diagnostics.filter(({ path }) => path?.includes("Quests"))).toEqual([]);
   });
-  it("najde postoje za stavem boje s neznámou délkou a přečte kouzlo", () => {
-    const combat = (prefix: number[]) => ({
-      "MelvorBase:Combat": {
-        components: {
-          Player: (w: BinaryWriter) =>
-            w
-              .bytes(Uint8Array.from(prefix))
-              .int32(2)
-              .string("MelvorBase:Slash")
-              .string("MelvorBase:Accurate")
-              .uint8(0)
-              .int32(2)
-              .string("MelvorBase:Sword")
-              .string("MelvorBase:Slash")
-              .string("MelvorBase:Bow")
-              .string("MelvorBase:Accurate")
-              .int32(1)
-              .string("MelvorBase:Loadout1")
-              .string("MelvorBase:Slash"),
-          MagicSpells: (w: BinaryWriter) =>
-            w.uint8(1).string("MelvorBase:FireWave").bytes(new Uint8Array(7)),
+  it("přečte postoje za tahem každého druhu a kouzlo", () => {
+    const turns: ((w: BinaryWriter) => BinaryWriter)[] = [
+      (w) => w.int32(0).uint8(0),
+      (w) => w.int32(1).uint8(1).string("MelvorBase:Normal").bytes(new Uint8Array(29)),
+      (w) => w.int32(2).uint8(0).string("MelvorBase:Stun").int32(3),
+    ];
+    for (const turn of turns) {
+      for (const hits of [[], ["MelvorBase:Slash", "MelvorBase:Accurate"]]) {
+        const { stances, spell, diagnostics } = stateOf({
+          "MelvorBase:Combat": {
+            components: {
+              Player: (w: BinaryWriter) => {
+                const health = w.block((b) => b.int32(482)).block((b) => b.int32(0));
+                turn(health.block((b) => b.bytes(new Uint8Array(13))));
+                w.bytes(new Uint8Array(12)).int32(hits.length);
+                for (const stance of hits) w.string(stance);
+                return w
+                  .uint8(0)
+                  .int32(1)
+                  .string("MelvorBase:Sword")
+                  .string("MelvorBase:Slash")
+                  .int32(1)
+                  .string("MelvorBase:Loadout1")
+                  .string("MelvorBase:Slash");
+              },
+              MagicSpells: (w: BinaryWriter) =>
+                w.uint8(1).string("MelvorBase:FireWave").bytes(new Uint8Array(7)),
+            },
+          },
+        });
+        expect(stances).toEqual([{ weaponType: "MelvorBase:Sword", stance: "MelvorBase:Slash" }]);
+        expect(spell).toBe("MelvorBase:FireWave");
+        expect(diagnostics.filter(({ path }) => path?.endsWith("Player"))).toEqual([]);
+      }
+    }
+  });
+
+  it("vylosovaný vzácný druh nerozhodí návnadu", () => {
+    const hunt = (species: string | null) => (w: BinaryWriter) => {
+      w.bytes(new Uint8Array(12)).uint8(1).string("MelvorBase:Snare").uint8(1);
+      if (species) w.uint8(1).string(species);
+      else w.uint8(0);
+      return w.int32(1).uint8(1).bytes(new Uint8Array(10));
+    };
+    for (const species of [null, "MelvorBase:RareFox"]) {
+      const { hunting } = stateOf({
+        "MelvorBase:Hunting": {
+          components: {
+            Journal: (w: BinaryWriter) =>
+              w
+                .int32(1)
+                .string("MelvorBase:Fox")
+                .block((b) => b.uint8(1).float64(0)),
+            Action: (w: BinaryWriter) =>
+              w.bytes(new Uint8Array(14)).int32(1).string("MelvorBase:Fox").block(hunt(species)),
+          },
         },
-      },
-    });
-    for (const prefix of [[], [4, 0, 0, 0, 226, 1, 0, 0], [0, 0, 0, 0, 0, 9, 0, 0, 0]]) {
-      const { stances, spell } = stateOf(combat(prefix));
-      expect(stances).toEqual([
-        { weaponType: "MelvorBase:Sword", stance: "MelvorBase:Slash" },
-        { weaponType: "MelvorBase:Bow", stance: "MelvorBase:Accurate" },
-      ]);
-      expect(spell).toBe("MelvorBase:FireWave");
+      });
+      expect(hunting).toMatchObject([{ trap: "MelvorBase:Snare", usesBait: true }]);
     }
   });
 
@@ -357,25 +389,26 @@ describe("decodeState", () => {
     expect(stateOf(entities).prayers).toEqual(["MelvorBase:Guard"]);
   });
 
-  it("za vyhaslý označí jen oheň ve známém tvaru", () => {
-    const lit = (flag: number) =>
+  it("oheň hoří, jen když je zapnutý a zbývá mu čas", () => {
+    const lit = (timeLeft: number, active: number) =>
       stateOf({
         "MelvorBase:Firemaking": {
           components: {
             Experience: (w: BinaryWriter) => w.float64(0),
             Bonfire: (w: BinaryWriter) =>
               w
-                .uint8(flag)
-                .int32(6750)
-                .bytes(new Uint8Array(3))
+                .int32(1_728_000)
+                .int32(timeLeft)
                 .uint8(1)
                 .uint8(1)
                 .string("MelvorBase:Normal")
-                .uint8(0),
+                .uint8(active),
           },
         },
       }).bonfireLit;
-    expect(lit(0)).toBe(false);
-    expect(lit(1)).toBeNull();
+    expect(lit(0, 0)).toBe(false);
+    expect(lit(200, 0)).toBe(false);
+    expect(lit(0, 1)).toBe(false);
+    expect(lit(200, 1)).toBe(true);
   });
 });

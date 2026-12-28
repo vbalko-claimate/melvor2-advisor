@@ -64,12 +64,17 @@ Component
 | `Bank/Inventory` | `int32` nula, `int32` počet záložek; záložka viz níže; zbytek neobsahuje množství | 13 souborů, 1 až 5 záložek, platná ID bez duplicit; hodnoty ve všech záložkách ručně porovnané s hrou |
 | `Combat/Equipment` | `int32` počet, pak `string` slot + `int32` délka + data slotu; pak `int32` počet loadoutů a u každého `string` název + `int32` délka + stejný seznam slotů | platná ID ve všech souborech |
 | `<skill>/Toolbelt` | seznam slotů a loadoutů ve stejném tvaru jako `Combat/Equipment`, jen s jinými daty slotu | platná ID ve všech souborech |
-| `Combat/Player` | stav boje s proměnlivou délkou, pak `int32` počet + `string` použité postoje, `byte` nula, `int32` počet + dvojice `string` typ zbraně a `string` postoj, `int32` počet + dvojice sestava a postoj | 14 souborů, začátek postojů se hledá tak, aby čtení skončilo přesně na konci |
+| `Combat/Player` | 3 bloky s délkou (zdraví, ward, časovač), tah viz níže, 12 bajtů, `int32` počet + `string` postoje, kterými byl hráč zasažen, `byte` rozbitá zbroj, `int32` počet + dvojice `string` typ zbraně a `string` postoj, `int32` počet + dvojice sestava a postoj | 14 souborů verze 33 a 34, z toho jeden uprostřed útoku; omráčení ověřené není |
+| `<skill>/MasteryGuild` | `byte` má kategorii a `string`, `int32` počet úkolů a u každého `string` ID + `int32` délka + blok: `byte` má počítadlo, a pokud ano, `string` ID + `int32` délka + `float64` postup + `byte` splněno + `byte` běží; nakonec `byte` jednorázový úkol splněn | 14 souborů, 3 253 úkolů. Poslední bajt platí jen u úkolu bez počítadla i podmínky |
+| `Firemaking/Bonfire` | `int32` celková doba, `int32` zbývá, `byte` pozastaveno, `byte` má oheň a `string`, `byte` zapnutý | 14 souborů, všude vyhaslý; hořící ověřený není |
+| `Hunting/Action` | 14 bajtů, `int32` počet zvířat a u každého `string` ID + `int32` délka + blok: 12 bajtů, `byte` má past a `string`, `byte`, `byte` má vzácný druh a `string`, `int32` stav, `byte` návnada, 10 bajtů | 14 souborů, v žádném nebyl vzácný druh |
 | `Combat/MagicSpells` | `byte` má kouzlo, a pokud ano, `string` kouzlo; zbytek je kniha a kouzla v sestavách | platná ID ve všech souborech |
 
 Záložka banky: 14 bajtů stejných ve všech vzorcích, `int32` počet předmětů a u každého `int32` množství + 2 bajty nula + `string` předmět, `string` název, `int32` počet pravidel a u každého 2 bajty druh + `string` skill, `byte` má ikonu, a pokud ano, `string` předmět.
 
 Data slotu ve vybavení: `int32` množství, `byte` obsazeno z jiného slotu, `byte` má předmět, a pokud ano, `string` předmět. Prázdný slot a slot obsazený odjinud mají množství `-1`; ve stavu se převádí na 0.
+
+Tah v boji: `int32` druh a `byte` probíhá. Druh 0 (čeká) nemá nic dalšího, 1 (útok) má `string` útok + 29 bajtů, 2 (omráčení) `string` efekt + `int32` zbývající tahy.
 
 Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `string` předmět.
 

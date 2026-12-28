@@ -273,9 +273,12 @@ function readGuildTasks(reader: BinaryReader): GameId[] {
   return repeat(reader.count(), () => {
     const id = gameId(reader.string());
     const data = new BinaryReader(reader.bytes(reader.count()));
-    if (data.uint8() === 0) return []; // Úkol bez počítadla, splnění se počítá ze stavu.
-    data.string(); // ID počítadla.
-    data.bytes(data.count() - 2); // Postup.
+    if (data.uint8() !== 0) {
+      data.string(); // ID počítadla.
+      data.bytes(data.count() - 2); // Postup.
+      return data.uint8() !== 0 ? [id] : [];
+    }
+    // Jednorázový úkol. U úkolu s podmínkou je tu vždy 1 a splnění se počítá ze stavu.
     return data.uint8() !== 0 ? [id] : [];
   }).flat();
 }
@@ -301,31 +304,41 @@ function readPrayers(reader: BinaryReader): GameId[] {
   return prayers.flat();
 }
 
-/**
- * Před postoji je stav boje s proměnlivou délkou, kterou neznáme. Začátek se proto hledá:
- * platí první místo, od kterého jdou postoje přečíst přesně do konce dat.
- */
+/** Postoje jsou až za rozběhnutým tahem, jehož délka záleží na jeho druhu. */
 function readStances(reader: BinaryReader): GameState["stances"] {
-  const bytes = reader.rest();
-  for (let start = 0; start < bytes.length; start++) {
-    try {
-      const candidate = new BinaryReader(bytes.subarray(start));
-      const used = repeat(candidate.count(), () => gameId(candidate.string()));
-      candidate.uint8(); // Ve všech vzorcích nula.
-      const stances = repeat(candidate.count(), () => {
-        const weaponType = gameId(candidate.string());
-        return { weaponType, stance: gameId(candidate.string()) };
-      });
-      repeat(candidate.count(), () => {
-        candidate.string(); // Uložená sestava.
-        candidate.string(); // Její postoj.
-      });
-      if (used.length > 0 && candidate.remaining === 0) return stances;
-    } catch (error) {
-      if (!(error instanceof BinaryReadError)) throw error;
-    }
+  for (let block = 0; block < 3; block++) reader.bytes(reader.count()); // Zdraví, ward a časovač.
+  skipTurn(reader);
+  reader.bytes(12); // Poslední poškození a herní čas.
+  repeat(reader.count(), () => reader.string()); // Postoje, kterými byl hráč zasažen.
+  reader.uint8(); // Rozbitá zbroj.
+  const stances = repeat(reader.count(), () => {
+    const weaponType = gameId(reader.string());
+    return { weaponType, stance: gameId(reader.string()) };
+  });
+  repeat(reader.count(), () => {
+    reader.string(); // Uložená sestava.
+    reader.string(); // Její postoj.
+  });
+  return stances;
+}
+
+function skipTurn(reader: BinaryReader): void {
+  const kind = reader.int32();
+  reader.uint8(); // Právě probíhá.
+  switch (kind) {
+    case 0: // Čeká.
+      return;
+    case 1: // Útočí.
+      reader.string();
+      reader.bytes(29); // Časovač a počítadla zásahů.
+      return;
+    case 2: // Je omráčený.
+      reader.string();
+      reader.int32();
+      return;
+    default:
+      throw new BinaryReadError("Tah má neznámý druh.");
   }
-  throw new BinaryReadError("Postoje se nepodařilo najít.");
 }
 
 function readSpell(reader: BinaryReader): GameId | null {
@@ -391,15 +404,15 @@ function readQuests(reader: BinaryReader): QuestProgress[] {
   return quests;
 }
 
-/** Známe jen zápis vyhaslého ohně. Cokoli jiného zůstane neurčené. */
-function readBonfire(reader: BinaryReader): boolean | null {
-  const before = reader.uint8();
-  reader.int32(); // Počítadlo času.
-  const flags = [before, ...reader.bytes(3)];
-  reader.uint8(); // Ve všech vzorcích 1.
-  if (reader.uint8() !== 0) reader.string(); // Vybraný oheň.
-  const unlit = [...flags, ...reader.rest()].every((byte) => byte === 0);
-  return unlit ? false : null;
+/** Oheň hoří, jen když je zapnutý a zbývá mu čas. */
+function readBonfire(reader: BinaryReader): boolean {
+  reader.int32(); // Celková doba.
+  const timeLeft = reader.int32();
+  reader.uint8(); // Pozastavený časovač.
+  const hasBonfire = reader.uint8() !== 0;
+  if (hasBonfire) reader.string();
+  const isActive = reader.uint8() !== 0;
+  return hasBonfire && isActive && timeLeft > 0;
 }
 
 function readJournal(reader: BinaryReader): Pick<HuntedAnimal, "animal" | "journalLevel">[] {
@@ -420,8 +433,9 @@ function readHunts(reader: BinaryReader): Omit<HuntedAnimal, "journalLevel">[] {
     const data = new BinaryReader(reader.bytes(reader.count()));
     data.bytes(12); // Fáze, hotové kroky a potřebné kroky.
     const trap = data.uint8() !== 0 ? gameId(data.string()) : null;
-    data.bytes(2); // Příznaky rozběhnutého lovu.
-    data.int32(); // Nezdary v rozběhnutém lovu.
+    data.uint8(); // Už se losovalo o vzácný druh.
+    if (data.uint8() !== 0) data.string(); // Vylosovaný vzácný druh.
+    data.int32(); // Stav lovu.
     return { animal, trap, usesBait: data.uint8() !== 0 };
   });
   reader.rest(); // Vybrané zvíře a lokace.

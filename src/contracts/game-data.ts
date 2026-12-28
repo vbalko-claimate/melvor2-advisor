@@ -548,7 +548,7 @@ export interface Guild {
 export interface GuildTask {
   id: GameId;
   points: number;
-  /** Null u úkolů s vlastním počítadlem, jejichž splnění uvádí save. */
+  /** Null u úkolů s počítadlem a jednorázových, jejichž splnění uvádí save. */
   condition: GuildCondition | null;
 }
 

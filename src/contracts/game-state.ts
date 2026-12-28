@@ -27,7 +27,10 @@ export interface GameState {
   astrologyNodes: GameId[];
   /** Nasbírané poznatky v souhvězdích. */
   constellations: { id: GameId; knowledge: number }[];
-  /** Splněné úkoly mastery guild, které hra sama označuje jako hotové. */
+  /**
+   * Úkoly mastery guild, které hra sama označuje jako hotové. Úkoly s podmínkou
+   * jsou tu všechny, jejich splnění se počítá ze stavu.
+   */
   completedGuildTasks: GameId[];
   /** Nasazená rybářská návnada. */
   bait: GameId | null;
@@ -43,7 +46,7 @@ export interface GameState {
   slayerTasks: SlayerTask[];
   /** Questy, které hra opravdu nabízí. Rozpracované questy z dat tu chybí. */
   quests: QuestProgress[];
-  /** Oheň z Firemakingu. Null, pokud to ze savu nejde určit. */
+  /** Oheň z Firemakingu. Null, když v savu chybí. */
   bonfireLit: boolean | null;
   statistics: SkillStatistics[];
   /** Deník a výbava ke každému zvířeti v Huntingu. */
