@@ -57,7 +57,7 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
   - Hotovo: změna akce, pauza a offline postup měření nezkreslí.
 - [x] **T-16 Model Woodcutting, Mining, Fishing** · M · T-13, T-14, T-15 · UC-03
   - Hotovo: u každého skillu aspoň jedna akce `verified`.
-- [ ] **T-17 Model artisan skillů a Cooking** · L · T-16 · UC-03
+- [x] **T-17 Model artisan skillů a Cooking** · L · T-16 · UC-03
   - Včetně zásob a chybějících surovin.
   - Hotovo: aspoň dva artisan skilly mají akci `verified`.
 - [x] **T-18 API a obrazovka skillů** · M · T-12, T-16 · UC-03, UC-05, UC-06
@@ -95,4 +95,4 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
   - Hotovo: splněný krok se po změně savu sám odškrtne.
 
 ## Kudy začít
-První doporučení (Woodcutting, Mining, Fishing) jsou hotová. Další je T-17 (artisan skilly a Cooking), pak T-19 (co dělat teď). T-02 může běžet souběžně. Peti, obchod a astrologie z T-21 už se počítají.
+Doporučení pro sběr, výrobu a Cooking jsou hotová. Další je T-19 (co dělat teď), pak T-20 (ostatní skilly včetně Herblore). T-02 může běžet souběžně. Peti, obchod a astrologie z T-21 už se počítají.

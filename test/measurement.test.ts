@@ -95,6 +95,7 @@ describe("applyMeasurements", () => {
     name: "Gold",
     msPerCompletion: 1000,
     xpPerCompletion: 1,
+    successChance: 1,
     availability: "met",
     requirements: [],
     xpPerHour: {
@@ -112,6 +113,7 @@ describe("applyMeasurements", () => {
   const advice: SkillAdvice = {
     skill: MINING,
     metric: "xpPerHour",
+    recommended: null,
     actions: [action],
     upcoming: [],
     unreadSources: [],

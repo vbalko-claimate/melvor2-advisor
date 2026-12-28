@@ -25,9 +25,11 @@ export interface ActionAdvice {
   skill: GameId;
   recipe: GameId;
   name: string;
-  /** Průměrný čas a XP jednoho dokončení, např. pokáceného stromu. */
+  /** Průměrný čas a XP jednoho dokončení, např. pokáceného stromu nebo pokusu o uvaření. */
   msPerCompletion: DurationMs;
   xpPerCompletion: number;
+  /** Šance, že dokončení něco dá. Pod 1 jen u Cookingu. */
+  successChance: number;
   availability: RequirementStatus;
   requirements: RequirementResult[];
   xpPerHour: Explanation;
@@ -36,12 +38,21 @@ export interface ActionAdvice {
   /** Nástroj, který akce vyžaduje a spotřebovává. Taková akce nejde dělat nepřetržitě. */
   consumedTool: GameId | null;
   /** Null u akcí bez surovin. */
-  supplies: { missing: Quantity[]; lastsForMs: DurationMs } | null;
+  supplies: Supplies | null;
+}
+
+export interface Supplies {
+  /** Co chybí k jednomu dokončení. */
+  missing: Quantity[];
+  /** Na jak dlouho vystačí zásoby v bance. */
+  lastsForMs: DurationMs;
 }
 
 export interface SkillAdvice {
   skill: GameId;
   metric: SkillMetric;
+  /** Hlavní rada: nejlepší akce, která jde jistě dělat delší dobu. */
+  recommended: GameId | null;
   /** Akce s `availability` `met` nebo `unknown`, seřazené sestupně podle metriky. */
   actions: ActionAdvice[];
   /** Akce s `availability` `unmet`, od nejbližšího odemknutí. */

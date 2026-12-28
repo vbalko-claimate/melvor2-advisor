@@ -1,5 +1,11 @@
 import { useState } from "react";
-import type { ActionAdvice, Measurement, SkillAdvice, SkillMetric } from "../contracts/advice.js";
+import type {
+  ActionAdvice,
+  Measurement,
+  SkillAdvice,
+  SkillMetric,
+  Supplies,
+} from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
 import type { Requirement } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
@@ -9,10 +15,19 @@ import { sceneFor } from "./scenes.js";
 import type { Items } from "./use-character.js";
 import { useSkillAdvice, useSupportedSkills } from "./use-skill-advice.js";
 
+/** Kolik zamčených akcí ukázat, než si hráč řekne o všechny. */
+const UPCOMING_LIMIT = 8;
+
 const METRICS: Record<SkillMetric, string> = { xpPerHour: "XP", gpPerHour: "GP" };
 const VERBS: Record<GameId, string> = {
+  "MelvorBase:Beastcrafting": "Vyráběj",
+  "MelvorBase:Cooking": "Vař",
+  "MelvorBase:Crafting": "Vyráběj",
   "MelvorBase:Fishing": "Rybař na místě",
+  "MelvorBase:Fletching": "Vyráběj",
   "MelvorBase:Mining": "Těž",
+  "MelvorBase:Runecrafting": "Vyráběj",
+  "MelvorBase:Smithing": "Kovej",
   "MelvorBase:Woodcutting": "Kácej",
 };
 
@@ -25,6 +40,7 @@ export function Skills({ state, items }: SkillsProps) {
   const skills = useSupportedSkills();
   const [selected, setSelected] = useState<GameId | null>(null);
   const [metric, setMetric] = useState<SkillMetric>("xpPerHour");
+  const [onlySupplied, setOnlySupplied] = useState(true);
   const [opened, setOpened] = useState<{ recipe: GameId; metric: SkillMetric } | null>(null);
   const running = skills.find((id) => id === state.activeAction?.entity);
   const skill = selected ?? running ?? skills[0] ?? null;
@@ -40,17 +56,31 @@ export function Skills({ state, items }: SkillsProps) {
       ({ recipe }) => recipe === opened.recipe,
     );
 
+  const actions = loaded?.advice.actions ?? [];
+  const crafted = actions.some(({ supplies }) => supplies);
+  const visible = actions.filter(
+    ({ supplies }) => !onlySupplied || !supplies || supplies.missing.length === 0,
+  );
+
   return (
     <>
       {loaded && <Recommendation advice={loaded.advice} state={state} open={open} />}
       {!loaded && <h1>Skilly</h1>}
       <div className="row controls">
-        <Choice<GameId>
-          legend="Skill"
-          options={skills.map((id) => [id, nameFromId(id)])}
-          value={skill}
-          onChange={setSelected}
-        />
+        <label htmlFor="skill">
+          Skill
+          <select
+            id="skill"
+            value={skill ?? ""}
+            onChange={(event) => setSelected(event.target.value as GameId)}
+          >
+            {skills.map((id) => (
+              <option key={id} value={id}>
+                {nameFromId(id)}
+              </option>
+            ))}
+          </select>
+        </label>
         <Choice<SkillMetric>
           legend="Co chceš získat"
           options={Object.entries(METRICS) as [SkillMetric, string][]}
@@ -65,18 +95,27 @@ export function Skills({ state, items }: SkillsProps) {
       )}
       {loaded && (
         <>
+          {crafted && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={onlySupplied}
+                onChange={(event) => setOnlySupplied(event.target.checked)}
+              />
+              Jen to, na co mám suroviny
+            </label>
+          )}
           <Actions
-            actions={loaded.advice.actions}
+            actions={visible}
             items={items}
             running={state.activeAction?.recipe ?? null}
             measurementOf={measurementOf}
             open={open}
           />
           <p className="soft">
-            Ve výpočtu můžou chybět: {loaded.advice.unreadSources.join(", ")}. Tyhle údaje rádce ze
-            savu zatím nečte.
+            Rádce zatím nepočítá s tímhle: {loaded.advice.unreadSources.join(", ")}.
           </p>
-          <Upcoming actions={loaded.advice.upcoming} items={items} />
+          <Upcoming key={skill} actions={loaded.advice.upcoming} items={items} />
         </>
       )}
       {detail && opened && (
@@ -103,15 +142,20 @@ function Recommendation({
   open: Open;
 }) {
   const { actions, metric, skill } = advice;
-  // Hlavní rada musí být jistě dostupná a jít dělat pořád.
-  const best = actions.find(
-    ({ availability, consumedTool }) => availability === "met" && !consumedTool,
-  );
+  const best = actions.find(({ recipe }) => recipe === advice.recommended);
   const value = best?.[metric];
-  if (!best || !value) return <h1>{nameFromId(skill)}</h1>;
+  if (!best || !value) {
+    return (
+      <>
+        <h1>{nameFromId(skill)}</h1>
+        <p>Teď tu není nic, co by se vyplatilo a na co máš suroviny aspoň na 10 minut.</p>
+      </>
+    );
+  }
 
   const skillState = state.skills.find(({ id }) => id === skill);
   const progress = skillState && levelProgress(skillState);
+  const untilLevel = progress && (progress.remaining / best.xpPerHour.result) * 3_600_000;
   const running =
     state.activeAction?.entity === skill
       ? actions.find(({ recipe }) => recipe === state.activeAction?.recipe)
@@ -128,10 +172,16 @@ function Recommendation({
             <b>{formatNumber(value.result)}</b>
             <span>{METRICS[metric]} za hodinu</span>
           </div>
-          {progress && (
+          {skillState && untilLevel && (
             <div>
-              <b>{formatDuration((progress.remaining / best.xpPerHour.result) * 3_600_000)}</b>
+              <b>{formatDuration(untilLevel)}</b>
               <span>do levelu {(skillState.level ?? 0) + 1}</span>
+            </div>
+          )}
+          {best.supplies && (
+            <div>
+              <b>{formatDuration(best.supplies.lastsForMs)}</b>
+              <span>vystačí suroviny</span>
             </div>
           )}
         </div>
@@ -150,8 +200,10 @@ function reasonFor(best: ActionAdvice, running: ActionAdvice | undefined, metric
     return `Už to děláš. Víc ${unit} ti teď v tomhle skillu nic trvale nedá.`;
   const current = running?.[metric]?.result;
   const top = best[metric]?.result;
-  const general = `Z toho, co můžeš dělat pořád, dá nejvíc ${unit}.`;
-  if (!current || !top) return general;
+  const general = best.supplies
+    ? `Z toho, na co máš suroviny aspoň na 10 minut, dá nejvíc ${unit}.`
+    : `Z toho, co můžeš dělat pořád, dá nejvíc ${unit}.`;
+  if (!current || !top || current < 0) return general;
   return `${general} O ${formatNumber((top / current - 1) * 100)} % víc než ${running.name}, co děláš teď.`;
 }
 
@@ -191,6 +243,7 @@ function Actions({
   measurementOf(recipe: GameId): Measurement | null;
   open: Open;
 }) {
+  if (actions.length === 0) return <p>Na žádnou odemčenou akci teď nemáš suroviny.</p>;
   return (
     <table>
       <thead>
@@ -206,13 +259,15 @@ function Actions({
       </thead>
       <tbody>
         {actions.map((action) => {
-          const { recipe, name, availability, consumedTool, xpPerHour, gpPerHour } = action;
+          const { recipe, name, availability, consumedTool, supplies, xpPerHour, gpPerHour } =
+            action;
           const measured = measurementOf(recipe);
           return (
             <tr key={recipe} className={recipe === running ? "running" : undefined}>
               <td>
                 {name}
                 {recipe === running && <small>běží teď</small>}
+                {supplies && <small>{suppliesText(supplies, items)}</small>}
                 {consumedTool && (
                   <small>
                     spotřebovává {items?.[consumedTool]?.name ?? nameFromId(consumedTool)}
@@ -245,8 +300,18 @@ function Actions({
   );
 }
 
+function suppliesText({ missing, lastsForMs }: Supplies, items: Items | null): string {
+  if (missing.length === 0) return `suroviny na ${formatDuration(lastsForMs)}`;
+  const list = missing.map(
+    ({ id, quantity }) => `${formatNumber(quantity)}× ${items?.[id]?.name ?? nameFromId(id)}`,
+  );
+  return `chybí ${list.join(", ")}`;
+}
+
 function Upcoming({ actions, items }: { actions: ActionAdvice[]; items: Items | null }) {
+  const [expanded, setExpanded] = useState(false);
   if (actions.length === 0) return null;
+  const visible = expanded ? actions : actions.slice(0, UPCOMING_LIMIT);
   return (
     <section>
       <h2>Zatím zamčené</h2>
@@ -261,7 +326,7 @@ function Upcoming({ actions, items }: { actions: ActionAdvice[]; items: Items | 
           </tr>
         </thead>
         <tbody>
-          {actions.map(({ recipe, name, requirements, xpPerHour }) => (
+          {visible.map(({ recipe, name, requirements, xpPerHour }) => (
             <tr key={recipe}>
               <td>{name}</td>
               <td>
@@ -275,6 +340,11 @@ function Upcoming({ actions, items }: { actions: ActionAdvice[]; items: Items | 
           ))}
         </tbody>
       </table>
+      {visible.length < actions.length && (
+        <button type="button" className="outline more" onClick={() => setExpanded(true)}>
+          Ukázat všech {actions.length}
+        </button>
+      )}
     </section>
   );
 }

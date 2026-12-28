@@ -17,6 +17,8 @@ export const formatDecimal = (value: number): string => decimal.format(value);
 export function formatBonus(stat: string, value: number): string {
   if (stat === "FlatInterval" || stat === "FlatMaxInterval")
     return `${signed.format(value / 1000)} s`;
+  if (stat === "IngredientValue") return `${signed.format(value)} GP`;
+  if (stat === "FlatProficiency" || stat === "FlatDifficulty") return signed.format(value);
   if (stat === "FlatMaxHealth" || stat.endsWith("Quantity")) return signed.format(value);
   return `${signed.format(value * 100)} %`;
 }

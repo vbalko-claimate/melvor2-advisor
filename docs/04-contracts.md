@@ -113,8 +113,11 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - `confidence` celého výsledku odpovídá nejslabšímu použitému vzorci.
 - Bonus s `unsupportedCondition: true` patří do `notApplied` s důvodem.
 - `unknown` požadavek se nikdy nevydává za `met`.
-- `unreadSources` vyjmenuje zdroje bonusů, které appka ze savu nečte: lektvary, oheň z Firemakingu a dočasné události.
+- `unreadSources` vyjmenuje zdroje bonusů, které appka ze savu nečte: oheň z Firemakingu, dočasné události a obětování výrobků. Lektvary jsou v toolbeltu, takže započítané jsou.
 - `DisplayRequirements` z herních dat jsou mezi požadavky. Akce dostupné jen během questu proto vyjdou jako `unknown` a nejsou hlavní radou.
+- `recommended` je nejlepší akce s `availability` `met`, bez `consumedTool` a se surovinami aspoň na 10 minut.
+- `supplies.missing` říká, co chybí k jednomu dokončení. Úspory (`PreservationChance`) prodlouží `lastsForMs`.
+- GP výroby je hodnota produktů bez prodejní hodnoty spotřebovaných surovin, takže může být záporné.
 - `consumedTool` označí akci, která spotřebovává nasazený nástroj, např. Fallen Star. Hlavní radou být nemůže.
 - Měření bere čas z počítadla hry, ne z hodin. Úseky delší než 60 s, se změnou akce nebo se změnou bonusů vynechá. Žije jen v paměti serveru.
 - Odchylka nad 10 % při aspoň 200 dokončeních změní `confidence` na `estimate`, spočtené číslo ale ne.

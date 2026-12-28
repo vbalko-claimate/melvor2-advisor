@@ -41,6 +41,7 @@ const recipe = (kind: Recipe["kind"], name: string, changes: Partial<Recipe> = {
   skill: { woodcutting: WOOD, mining: MINING, fishing: FISHING }[kind as "mining"] ?? MINING,
   kind,
   category: null,
+  subcategory: null,
   location: null,
   baseExperience: 10,
   intervalMs: { min: 1000, max: 1000 },
@@ -50,6 +51,7 @@ const recipe = (kind: Recipe["kind"], name: string, changes: Partial<Recipe> = {
   currencyRewards: [],
   requirements: [],
   nodeHealth: kind === "woodcutting" ? 4 : null,
+  difficulty: null,
   ...changes,
 });
 
@@ -255,6 +257,82 @@ describe("rychlosti", () => {
       result: 6750,
       confidence: "estimate",
     });
+  });
+});
+
+describe("výroba a vaření", () => {
+  const CRAFT = MINING; // Na jménu skillu nezáleží, rozhoduje druh receptu.
+  const bow = recipe("artisan", "Bow", {
+    steps: 3,
+    intervalMs: { min: 2000, max: 2000 },
+    ingredients: [{ id: id("RawGem"), quantity: 2 }],
+    products: [
+      { item: id("Fish"), minQuantity: 4, maxQuantity: 4, chance: 1, trigger: "completion" },
+    ],
+  });
+  const bank = (quantity: number) => ({ bank: [{ id: id("RawGem"), quantity, tab: 0 }] });
+  const craft = (state: Partial<GameState>, ...modifiers: Modifier[]) =>
+    only(stateWith({ ...BOUGHT, ...state }), withShop([bow], ...modifiers), CRAFT);
+
+  it("čas je počet kroků krát interval a přeskočený krok ho zkrátí", () => {
+    expect(craft({}).msPerCompletion).toBe(6000);
+    expect(craft({}, modifier("SkipStepChance", 1, CRAFT)).msPerCompletion).toBe(4000);
+  });
+
+  it("spočítá výdrž surovin včetně úspor", () => {
+    expect(craft(bank(20)).supplies).toEqual({ missing: [], lastsForMs: 60_000 });
+    const saving = modifier("PreservationChance", 0.5, CRAFT);
+    expect(craft(bank(20), saving).supplies?.lastsForMs).toBe(120_000);
+    expect(craft(bank(1)).supplies).toEqual({
+      missing: [{ id: id("RawGem"), quantity: 1 }],
+      lastsForMs: 0,
+    });
+    const free = modifier("PreservationChance", 1, CRAFT);
+    expect(Number.isFinite(craft(bank(2), free).supplies?.lastsForMs)).toBe(true);
+  });
+
+  it("od GP odečte cenu surovin", () => {
+    // 4 produkty po 5 GP bez 2 surovin po 5 GP, 600× za hodinu.
+    expect(craft({}).gpPerHour?.result).toBeCloseTo(6000);
+  });
+
+  it("hlavní rada vyžaduje suroviny aspoň na 10 minut", () => {
+    const data = dataWith([bow]);
+    const recommended = (quantity: number) =>
+      skillAdvice(stateWith(bank(quantity)), data, CRAFT, "xpPerHour")?.recommended;
+    expect(recommended(199)).toBeNull();
+    expect(recommended(200)).toBe(id("Bow"));
+  });
+
+  it("vaření dá XP jen za povedené jídlo", () => {
+    const soup = recipe("cooking", "Soup", { difficulty: 169 });
+    const action = (state: GameState, ...modifiers: Modifier[]) =>
+      only(state, withShop([soup], ...modifiers), CRAFT);
+    // (69 + level 50) ÷ (69 + 169)
+    expect(action(stateWith({})).successChance).toBeCloseTo(0.5);
+    expect(action(stateWith({})).xpPerHour.result).toBeCloseTo(18_000);
+    const skilled = modifier("FlatProficiency", 500, CRAFT);
+    expect(action(stateWith(BOUGHT), skilled).successChance).toBe(1);
+  });
+
+  it("bonus pro podkategorii platí jen v ní", () => {
+    const scoped = modifier("PercentXPGained", 1, CRAFT, {
+      scope: [{ dimension: "Subcategory", id: id("Runes") }],
+    });
+    const xp = (subcategory: GameId | null) =>
+      only(stateWith(BOUGHT), withShop([{ ...bow, subcategory }], scoped), CRAFT).xpPerCompletion;
+    expect(xp(null)).toBe(10);
+    expect(xp(id("Runes"))).toBe(20);
+  });
+
+  it("bonus s neznámým rozsahem nezapočítá a ohlásí", () => {
+    const scoped = modifier("PercentXPGained", 1, CRAFT, {
+      scope: [{ dimension: "Neznámý", id: id("Runes") }],
+    });
+    const action = craft({}, scoped);
+    expect(action.xpPerCompletion).toBe(10);
+    expect(action.xpPerHour.confidence).toBe("estimate");
+    expect(action.xpPerHour.notApplied).toHaveLength(1);
   });
 });
 

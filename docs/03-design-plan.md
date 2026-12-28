@@ -59,16 +59,21 @@ Zdroje: vybavení, sety, toolbelt, peti, mastery guild, obchod, astrologie, agil
 
 | Typ akce | Výchozí model | Stav |
 |---|---|---|
-| Artisan | XP akce ÷ (kroky × interval) | hypotéza |
+| Artisan | XP ÷ (průměrný počet kroků × interval) | ověřeno |
+| Cooking | šance na úspěch × XP ÷ interval | ověřeno |
 | Mining | XP ÷ (průměrný počet úderů × interval) | ověřeno |
 | Woodcutting | XP stromu ÷ (průměrný počet zásahů × interval) | ověřeno |
 | Fishing | XP ÷ průměrný interval | ověřeno |
 
 - **Mining:** úder kámen rozbije se šancí `p` a zároveň ho o `p` naruší. Plně narušený se rozbije vždy, průměr je tedy `(1 − (1 − p)^⌈1/p⌉) ÷ p` úderů.
 - **Woodcutting:** zásah ubere 1 zdraví, s dvojitým poškozením 2.
+- **Artisan:** Smithing, Fletching, Crafting, Runecrafting a Beastcrafting. `SkipStepChance` je šance, že krok zvládne dva.
+- **Cooking:** šance je `(69 + level + FlatProficiency) ÷ (69 + obtížnost)`, nejvýš 1. Vzorec pochází z [neoficiálního průvodce](https://grindnstrat.com/?p=10319) a sedí na historii savů. Spálené jídlo nedá XP, suroviny ale spotřebuje.
+- **Sacrificial Anvil:** podle herních dat dá zhruba polovina obětovaných výrobků 1,1× XP, v průměru tedy 1,05×. Jediný použitelný úsek historie vychází na 1,07×. Do výpočtu nevstupuje, uvádí se v `unreadSources`.
+- **Herblore:** bez modelu. Skutečný čas je v historii mnohem kratší než součet fází.
 - **Fishing:** čas je náhodný mezi dolní a horní mezí. XP přijde i za odpad.
 
-Vzorce jsou porovnané s přírůstky XP a herního času mezi zálohami savu. V úsecích, kde se během nich neměnily bonusy, vychází rozdíl do 5 %; samotný interval rybaření do 1,1 %. Lokaci a strom save zpětně neuvádí, odvozují se z kořisti; úseky s questovými stromy se proto musí rozpočítat ručně. Ověřené jsou jen staty, které se v historii vyskytly: `PercentXPGained`, `DoubleDamageChance`, `PercentIncreaseRockBreakChance` a `FlatMaxInterval`. Jakmile výpočet použije jiný, výsledek je `estimate`. GP je vždy `estimate`.
+Vzorce jsou porovnané s přírůstky XP a herního času mezi zálohami savu. V úsecích, kde se během nich neměnily bonusy, vychází rozdíl do 5 % (u Smithingu v jednom půlhodinovém úseku 9 %); samotný interval rybaření do 1,1 %. Lokaci a strom save zpětně neuvádí, odvozují se z kořisti; úseky s questovými stromy se proto musí rozpočítat ručně. Ověřené jsou jen staty, které se v historii vyskytly: `PercentXPGained`, `DoubleDamageChance`, `PercentIncreaseRockBreakChance`, `FlatMaxInterval`, `SkipStepChance` a `FlatProficiency`. Jakmile výpočet použije jiný, výsledek je `estimate`. GP je vždy `estimate`.
 
 Model přejde na `verified`, až když se od měření liší nejvýše o 10 % ve třech nezávislých úsecích.
 

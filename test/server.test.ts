@@ -182,6 +182,7 @@ describe("HTTP server", () => {
     expect((await json("/api/advice/skills")).data).toEqual([
       "MelvorBase:Mining",
       "MelvorBase:Fishing",
+      "MelvorBase:Crafting",
     ]);
     const advice = await json("/api/advice/skill?skill=MelvorBase:Mining");
     expect(advice.data).toMatchObject({ metric: "xpPerHour", upcoming: [{ name: "Gem Vein" }] });

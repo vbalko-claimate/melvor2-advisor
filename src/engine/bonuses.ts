@@ -25,6 +25,7 @@ const GLOBAL_STATS: Record<string, string> = {
 const RECIPE_SCOPES: Record<string, (recipe: Recipe) => GameId | null> = {
   Recipe: ({ id }) => id,
   Category: ({ category }) => category,
+  Subcategory: ({ subcategory }) => subcategory,
   Location: ({ location }) => location,
 };
 
@@ -114,6 +115,13 @@ export class RecipeBonuses {
         });
         continue;
       }
+      if (modifier.scope.some(({ dimension }) => !RECIPE_SCOPES[dimension])) {
+        this.notApplied.push({
+          source,
+          reason: `${statLabel(stat)}: platí jen pro něco, co appka nerozezná.`,
+        });
+        continue;
+      }
       total += modifier.value;
       this.applied.push({ source, stat, value: modifier.value });
     }
@@ -135,7 +143,7 @@ function statFor({ stat, target, scope }: Modifier, recipe: Recipe): string | nu
   if (target?.entity !== recipe.skill) return null;
   for (const { dimension, id } of scope) {
     const own = RECIPE_SCOPES[dimension];
-    // Bonus k jednomu předmětu se ohlásí, pokud ho výpočet potřebuje.
+    // Neznámý rozsah ohlásí až `sum`, pokud ho výpočet potřebuje.
     if (own && own(recipe) !== id) return null;
   }
   return stat.name;

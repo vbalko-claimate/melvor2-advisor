@@ -71,6 +71,7 @@ export interface Recipe {
   kind: RecipeKind;
   /** Kategorie a lokace, na které se můžou vázat bonusy. */
   category: GameId | null;
+  subcategory: GameId | null;
   location: GameId | null;
   baseExperience: number;
   /** U pevného intervalu platí min = max. U Herblore jde o součet fází. */
@@ -83,6 +84,8 @@ export interface Recipe {
   requirements: Requirement[];
   /** Zdraví uzlu, např. stromu. Null, pokud se nepoužívá. */
   nodeHealth: number | null;
+  /** Obtížnost vaření. Null u ostatních skillů. */
+  difficulty: number | null;
 }
 
 export interface Product {

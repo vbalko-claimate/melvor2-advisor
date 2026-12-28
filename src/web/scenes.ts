@@ -7,6 +7,7 @@ import woodcutting from "./scenes/woodcutting.svg";
 
 const SCENES: Record<GameId, string> = {
   "MelvorBase:Fishing": fishing,
+  "MelvorBase:Cooking": camp,
   "MelvorBase:Mining": mining,
   "MelvorBase:Smithing": smithing,
   "MelvorBase:Woodcutting": woodcutting,

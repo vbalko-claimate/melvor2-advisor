@@ -235,6 +235,7 @@ function readRecipe(source: Source, id: GameId, skill: GameId, kind: RecipeKind)
     skill,
     kind,
     category: optionalRef(source, "Category"),
+    subcategory: optionalRef(source, "Subcategory"),
     location: optionalRef(source, "Location"),
     baseExperience: source.number("BaseExperience"),
     intervalMs: readInterval(source, kind),
@@ -249,6 +250,7 @@ function readRecipe(source: Source, id: GameId, skill: GameId, kind: RecipeKind)
       ...readRequirements(source, "DisplayRequirements"),
     ],
     nodeHealth: kind === "woodcutting" ? source.number("BaseMaxHealth") : null,
+    difficulty: kind === "cooking" ? source.number("Difficulty") : null,
   };
 }
 

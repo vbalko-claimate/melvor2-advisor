@@ -54,6 +54,12 @@ export function Breakdown({ action, metric, measurement, close }: BreakdownProps
           <dt>Za hodinu jich stihneš</dt>
           <dd>{formatDecimal(perHour)}</dd>
         </div>
+        {action.successChance < 1 && (
+          <div className="pair">
+            <dt>Šance na úspěch</dt>
+            <dd>{formatDecimal(action.successChance * 100)} %</dd>
+          </div>
+        )}
         <div className="pair">
           <dt>Základ za jedno dokončení</dt>
           <dd>
@@ -61,7 +67,7 @@ export function Breakdown({ action, metric, measurement, close }: BreakdownProps
           </dd>
         </div>
         <div className="pair">
-          <dt>S bonusy za jedno dokončení</dt>
+          <dt>Průměrně za jedno dokončení</dt>
           <dd>
             {formatDecimal(result / perHour)} {unit}
           </dd>
