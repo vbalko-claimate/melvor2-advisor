@@ -25,14 +25,14 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
 - [x] **T-05 Čtečka struktury savu** · M · T-03 · C-01
   - Brotli, hlavička, entity, komponenty, kontrola délek.
   - Hotovo: poškozený vstup skončí chybou, ne pádem nebo zacyklením; začátek entit se nehledá podle názvu.
-- [ ] **T-06 Dekodér XP, měn a banky** · M · T-05 · C-02
+- [x] **T-06 Dekodér XP, měn a banky** · M · T-05 · C-02
   - Hotovo: hodnoty ručně porovnané s hrou u tří skillů, všech měn a deseti předmětů.
-  - Stav: banka souhlasí s hrou včetně všech záložek. Zbývá výslovně potvrdit měny a tři skilly.
+  - Stav: s hrou souhlasí banka včetně všech záložek, všechny tři měny a XP i level u Woodcutting, Magic a Thieving.
 - [x] **T-07 Dekodér vybavení, loadoutů a toolbeltů** · M · T-05 · C-02
   - Hotovo: vysvětlené příznaky slotů; prázdný slot i bumerang se čtou správně.
-- [ ] **T-08 Dekodér běžící akce** · M · T-05 · C-02
+- [x] **T-08 Dekodér běžící akce** · M · T-05 · C-02
   - Hotovo: správná entita i recept u pěti různých skillů.
-  - Stav: funguje i s receptem u Woodcutting, Mining, Fishing a Thieving. Zbývá ověřit pátý skill a rozpoznání nepřítele nebo dungeonu.
+  - Stav: funguje i s receptem u Woodcutting, Mining, Fishing, Thieving a Firemakingu. Nepřítele i dungeon potvrdily dva savy uložené během boje, recept u boje není.
 - [x] **T-09 Převod XP na level** · S · T-06
   - Porovnat kandidátní tabulku s celkovým levelem v hlavičce savu.
   - Hotovo: součet levelů sedí ve všech dostupných savech. Levely nad 73 ověřit, až budou.
@@ -105,4 +105,4 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
   - Cíl je jeden na postavu a zvýhodňuje i návrhy na obrazovce Teď.
 
 ## Kudy začít
-Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Bez modelu zůstávají Hunting, Farming a Ranching a appka u nich říká proč. Zdroje bonusů jsou přečtené, výjimky vyjmenovává plán. Pravidla z dekompilace se podle T-02 používají a ověřují na historii. Appka umí spočítat celý souboj s nepřítelem v současném vybavení (T-23) a najít nejlepší vlastněnou sestavu (T-24), vybrat nepřítele podle cíle a navrhnout další kus (T-25) a ukázat to na obrazovce Vybavení (T-26). K levelu, předmětu, dungeonu i questu umí sestavit kroky (T-27) a ukázat je na obrazovce Cíle (T-28). Z původních tasků zbývá jen dokončit ruční ověření u T-06 a T-08.
+Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Bez modelu zůstávají Hunting, Farming a Ranching a appka u nich říká proč. Zdroje bonusů jsou přečtené, výjimky vyjmenovává plán. Pravidla z dekompilace se podle T-02 používají a ověřují na historii. Appka umí spočítat celý souboj s nepřítelem v současném vybavení (T-23) a najít nejlepší vlastněnou sestavu (T-24), vybrat nepřítele podle cíle a navrhnout další kus (T-25) a ukázat to na obrazovce Vybavení (T-26). K levelu, předmětu, dungeonu i questu umí sestavit kroky (T-27) a ukázat je na obrazovce Cíle (T-28). Všechny naplánované tasky jsou hotové.
