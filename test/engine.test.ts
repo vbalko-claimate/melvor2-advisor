@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { GoalStep } from "../src/contracts/advice.js";
 import type { GameId } from "../src/contracts/common.js";
 import type {
   Bonuses,
@@ -54,6 +55,7 @@ const recipe = (kind: Recipe["kind"], name: string, changes: Partial<Recipe> = {
   requirements: [],
   nodeHealth: kind === "woodcutting" ? 4 : null,
   difficulty: null,
+  brewing: null,
   obstacles: [],
   ...changes,
 });
@@ -149,7 +151,7 @@ describe("checkRequirements", () => {
     expect(status(rank("Low"), done)).toBe("unknown");
   });
 
-  it("náhradní požadavky platí, jen když se shodnou", () => {
+  it("z náhradních požadavků stačí jeden", () => {
     const level = (name: GameId, value: number): Requirement => ({
       type: "level",
       skill: name,
@@ -158,7 +160,7 @@ describe("checkRequirements", () => {
     const anyOf = (wood: number, mining: number) =>
       status({ type: "anyOf", options: [level(WOOD, wood), level(MINING, mining)] }, stateWith({}));
     expect(anyOf(8, 8)).toBe("met");
-    expect(anyOf(8, 60)).toBe("unknown");
+    expect(anyOf(8, 60)).toBe("met");
     expect(anyOf(60, 60)).toBe("unmet");
   });
 
@@ -242,7 +244,7 @@ describe("ostatní skilly", () => {
 
   it("trať s těžkou překážkou nebo pastí ohlásí a nedoporučí", () => {
     const AGILITY = id("Agility");
-    const wall = { technique: id("Climbing"), difficulty: 5, isTrap: false };
+    const wall = { technique: id("Climbing"), difficulty: 5, isTrap: false, intervalMs: 1000 };
     const course = other("agility", "Agility", { obstacles: [wall] });
     const advice = (climbing: number, obstacle = wall) =>
       skillAdvice(
@@ -258,6 +260,37 @@ describe("ostatní skilly", () => {
         actions: [{ risky: true, xpPerHour: { confidence: "estimate" } }],
       });
     }
+  });
+
+  it("pády z překážek prodlouží trať podle techniky", () => {
+    const AGILITY = id("Agility");
+    const wall = { technique: id("Climbing"), difficulty: 5, isTrap: false, intervalMs: 1000 };
+    const time = (climbing: number, techniques = new Map()) =>
+      only(
+        stateWith({ techniques: [skill(id("Climbing"), climbing)] }),
+        dataWith([other("agility", "Agility", { obstacles: [wall, wall] })], { techniques }),
+        AGILITY,
+      ).msPerCompletion;
+    expect(time(6)).toBe(2000);
+    // Se šancí p na překážku trvá trať (1 + p) ÷ p² sekund.
+    const p = 0.95 ** 0.5;
+    expect(time(5)).toBeCloseTo((1000 * (1 + p)) / p ** 2);
+    const retry = bonuses(modifier("RepeatFailedObstacleChance", 1, AGILITY));
+    const climbing = { id: id("Climbing"), name: "Climbing", bonuses: retry };
+    expect(time(5, new Map([[climbing.id, climbing]]))).toBeCloseTo(2000 / p);
+  });
+
+  it("lektvar dělí přípravu kotlíku mezi deset lahviček", () => {
+    const HERBLORE = id("Herblore");
+    const brewing = { preparing: 4500, heating: 15000, stirring: 5500, bottling: 500, bottles: 10 };
+    const potion = other("herblore", "Herblore", { brewing, baseExperience: 3 });
+    const faster = modifier("PercentHeatingInterval", -0.2, HERBLORE);
+    expect(only(stateWith({}), dataWith([potion]), HERBLORE)).toMatchObject({
+      msPerCompletion: 3000,
+      xpPerHour: { confidence: "estimate", result: 3600 },
+    });
+    const { msPerCompletion } = only(stateWith(BOUGHT), withShop([potion], faster), HERBLORE);
+    expect(msPerCompletion).toBe(2700);
   });
 
   it("každý skill má model nebo důvod", () => {
@@ -307,11 +340,14 @@ describe("bonusy", () => {
       prayers: new Map([[id("Hymn"), { id: id("Hymn"), name: "Hymn", bonuses: bonuses(xp) }]]),
       items: new Map([...base.items, [meal.id, { ...meal, food: bonuses(xp) }]]),
     });
+    const bank = [{ id: meal.id, quantity: 1, tab: 0 }];
     const result = (changes: Partial<GameState>) =>
-      only(stateWith(changes), data, WOOD).xpPerHour.result;
+      only(stateWith({ bank, ...changes }), data, WOOD).xpPerHour.result;
     expect(result({ prayers: [id("Hymn")] })).toBeCloseTo(9900);
     expect(result({ food: [{ entity: WOOD, item: meal.id }] })).toBeCloseTo(9900);
     expect(result({ food: [{ entity: MINING, item: meal.id }] })).toBe(9000);
+    // Vybrané jídlo, které došlo, bonus nedává.
+    expect(result({ food: [{ entity: WOOD, item: meal.id }], bank: [] })).toBe(9000);
   });
 
   it("rozptýlení platí jen ve své lokaci a po splnění požadavků", () => {
@@ -361,7 +397,7 @@ describe("bonusy", () => {
 
   it("podmíněný a neznámý bonus ohlásí a výsledek označí za odhad", () => {
     const conditional = modifier("PercentXPGained", 0.1, WOOD, { unsupportedCondition: true });
-    for (const bonus of [conditional, modifier("WeakSpotChance", 0.1)]) {
+    for (const bonus of [conditional, modifier("NeznamyStat", 0.1)]) {
       const { xpPerHour } = only(stateWith(BOUGHT), withShop([oak], bonus), WOOD);
       expect(xpPerHour).toMatchObject({
         applied: [],
@@ -597,6 +633,33 @@ describe("nextSteps", () => {
   const bank = (quantity: number) => ({ bank: [{ id: id("RawGem"), quantity, tab: 0 }] });
   const suggest = (state: Partial<GameState>, recipes: Recipe[], excludedSkills: GameId[] = []) =>
     nextSteps(stateWith(state), dataWith(recipes), { excludedSkills });
+
+  it("zvýhodní skill, který jde kvůli cíli trénovat hned", () => {
+    const step = (changes: Partial<GoalStep>): GoalStep => ({
+      id: "a",
+      dependsOn: [],
+      description: "",
+      note: null,
+      estimatedMs: null,
+      done: false,
+      ready: true,
+      training: { skill: MINING, level: 55 },
+      ...changes,
+    });
+    const withStep = (changes: Partial<GoalStep>) => {
+      const goal = { type: "level", skill: MINING, level: 55 } as const;
+      const steps = [step(changes)];
+      const goalPlan = { status: "planned", goal, steps, estimatedMs: 0, unknownSteps: 1 } as const;
+      const state = stateWith({ ...levels(50, 10), ...bank(3600) });
+      return nextSteps(state, dataWith([ore, craft]), { excludedSkills: [], goalPlan });
+    };
+    const [first, second] = withStep({});
+    expect(first).toMatchObject({ reason: "goal", targetLevel: 55, action: { skill: MINING } });
+    expect(first?.reasonText).toContain("level 55");
+    expect(second?.action.skill).toBe(CRAFT);
+    // Na krok, který ještě čeká, se nečeká ani v návrzích.
+    expect(withStep({ ready: false }).map(({ reason }) => reason)).not.toContain("goal");
+  });
 
   it("navrhne blízké odemknutí výrazně lepší akce", () => {
     const better = (name: string, level: number, baseExperience: number) =>

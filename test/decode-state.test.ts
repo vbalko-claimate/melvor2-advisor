@@ -143,7 +143,39 @@ describe("decodeState", () => {
           w
             .int32(1)
             .string("MelvorBase:Climbing")
-            .block((b) => b.float64(83)),
+            .block((b) => b.float64(124)),
+      },
+    };
+    entities["MelvorBase:Slayer"] = {
+      components: {
+        Experience: (w) => w.float64(0),
+        Tasks: (w) =>
+          w
+            .int32(2)
+            .string("MelvorBase:Kuren")
+            .int32(91)
+            .uint8(1)
+            .string("MelvorBase:Rat")
+            .int32(60)
+            .int32(5)
+            .bytes(Uint8Array.from([0, 1]))
+            .int32(2)
+            .string("KurenBlock1")
+            .int32(2)
+            .uint8(1)
+            .uint8(1)
+            .string("MelvorBase:Cow")
+            .string("KurenBlock2")
+            .int32(2)
+            .bytes(new Uint8Array(2))
+            // Master bez úkolu.
+            .string("MelvorBase:Hans")
+            .int32(66)
+            .uint8(0)
+            .bytes(new Uint8Array(10))
+            .int32(0)
+            .uint8(1)
+            .string("MelvorBase:Kuren"),
       },
     };
     entities["MelvorBase:Astrology"] = {
@@ -168,8 +200,17 @@ describe("decodeState", () => {
       completedGuildTasks: ["MelvorBase:Done"],
       shopPurchases: [{ id: "MelvorBase:Reel", quantity: 3 }],
       bait: "MelvorBase:Worm",
+      slayerTasks: [
+        {
+          master: "MelvorBase:Kuren",
+          enemy: "MelvorBase:Rat",
+          killed: 5,
+          total: 60,
+          active: true,
+        },
+      ],
       food: [{ entity: "MelvorBase:Fishing", item: "MelvorBase:Trout" }],
-      techniques: [{ id: "MelvorBase:Climbing", experience: 83, level: 2 }],
+      techniques: [{ id: "MelvorBase:Climbing", experience: 124, level: 2 }],
       astrologyNodes: ["MelvorBase:TerraA1", "MelvorBase:TerraMajor1"],
       statistics: [
         {
@@ -183,15 +224,127 @@ describe("decodeState", () => {
       ],
     });
   });
-  it("přečte zapnuté modlitby", () => {
+  it("přečte postup questů včetně rozpracovaného úkolu", () => {
+    const task = (w: BinaryWriter, id: string, progress: number[], state: number) =>
+      w.string(id).block((b) => {
+        b.int32(progress.length);
+        for (const [index, value] of progress.entries()) {
+          b.string(String(index)).block((g) =>
+            g
+              .float64(value)
+              .uint8(value >= 5 ? 1 : 0)
+              .uint8(0),
+          );
+        }
+        b.bytes(new Uint8Array(3)).int32(state);
+      });
+    const quests = (w: BinaryWriter) =>
+      w
+        .int32(2)
+        .string("MelvorBase:MQ1")
+        .block((q) => q.int32(3).int32(0))
+        .string("MelvorBase:MQ2")
+        .block((q) =>
+          q
+            .int32(1)
+            .int32(1)
+            .string("0")
+            .block((s) => {
+              s.int32(2);
+              task(s, "0", [5], 2);
+              task(s, "1", [2], 1);
+              s.uint8(1).int32(1);
+            }),
+        )
+        .bytes(new Uint8Array(9));
+    const state = stateOf({ "MelvorBase:Quests": { components: { Quests: quests } } });
+    expect(state.quests).toEqual([
+      { quest: "MelvorBase:MQ1", status: "complete", steps: [] },
+      {
+        quest: "MelvorBase:MQ2",
+        status: "active",
+        steps: [
+          {
+            id: "0",
+            done: false,
+            tasks: [
+              { id: "0", done: true, goals: [{ id: "0", progress: 5, done: true }] },
+              { id: "1", done: false, goals: [{ id: "0", progress: 2, done: false }] },
+            ],
+          },
+        ],
+      },
+    ]);
+    expect(state.diagnostics.filter(({ path }) => path?.includes("Quests"))).toEqual([]);
+  });
+  it("najde postoje za stavem boje s neznámou délkou a přečte kouzlo", () => {
+    const combat = (prefix: number[]) => ({
+      "MelvorBase:Combat": {
+        components: {
+          Player: (w: BinaryWriter) =>
+            w
+              .bytes(Uint8Array.from(prefix))
+              .int32(2)
+              .string("MelvorBase:Slash")
+              .string("MelvorBase:Accurate")
+              .uint8(0)
+              .int32(2)
+              .string("MelvorBase:Sword")
+              .string("MelvorBase:Slash")
+              .string("MelvorBase:Bow")
+              .string("MelvorBase:Accurate")
+              .int32(1)
+              .string("MelvorBase:Loadout1")
+              .string("MelvorBase:Slash"),
+          MagicSpells: (w: BinaryWriter) =>
+            w.uint8(1).string("MelvorBase:FireWave").bytes(new Uint8Array(7)),
+        },
+      },
+    });
+    for (const prefix of [[], [4, 0, 0, 0, 226, 1, 0, 0], [0, 0, 0, 0, 0, 9, 0, 0, 0]]) {
+      const { stances, spell } = stateOf(combat(prefix));
+      expect(stances).toEqual([
+        { weaponType: "MelvorBase:Sword", stance: "MelvorBase:Slash" },
+        { weaponType: "MelvorBase:Bow", stance: "MelvorBase:Accurate" },
+      ]);
+      expect(spell).toBe("MelvorBase:FireWave");
+    }
+  });
+
+  it("nečitelné postoje ohlásí", () => {
+    const entities = {
+      "MelvorBase:Combat": { components: { Player: (w: BinaryWriter) => w.int32(7) } },
+    };
+    const { stances, diagnostics } = stateOf(entities);
+    expect(stances).toEqual([]);
+    expect(diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: "COMPONENT_DECODE_FAILED",
+        path: "MelvorBase:Combat/Player",
+      }),
+    );
+  });
+
+  it("přečte jen běžící modlitby", () => {
     const entities = {
       "MelvorBase:Combat": {
         components: {
           Prayer: (w: BinaryWriter) =>
             w
-              .int32(3)
+              .int32(4)
               .string("MelvorBase:Prayer1")
-              .block((slot) => slot.uint8(1).string("MelvorBase:Guard").uint8(1))
+              .block((slot) =>
+                slot
+                  .uint8(1)
+                  .string("MelvorBase:Guard")
+                  .uint8(1)
+                  .int32(1)
+                  .string("MelvorBase:Guard"),
+              )
+              .string("MelvorBase:Prayer4")
+              .block((slot) =>
+                slot.uint8(1).string("MelvorBase:Idle").uint8(1).int32(0).string("MelvorBase:Idle"),
+              )
               .string("MelvorBase:Prayer2")
               .block((slot) => slot.uint8(1).string("MelvorBase:Fury").uint8(0))
               .string("MelvorBase:Prayer3")

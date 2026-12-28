@@ -43,6 +43,7 @@ export function sourceData() {
         MasteryGuildTasks: [{ Id: id("Nodes") }, { Id: id("Total") }],
       },
       [id("Agility")]: {},
+      [id("Combat")]: { EquipmentSlots: [{ Id: id("RingSlot1") }] },
     },
     Objects: {
       Item: [
@@ -238,15 +239,87 @@ export function sourceData() {
           Id: "Rat",
           DisplayName: "Rat",
           Levels: [{ Key: id("Hitpoints"), Value: 5 }],
-          Stats: { Stats: [] },
+          Stats: {
+            Stats: [],
+            PowerRatings: [{ DamageType: id("Normal"), Value: 63 }],
+            ProtectionRatings: [],
+          },
           DamageType: id("Normal"),
           Element: id("Neutral"),
+          Stances: [{ Stance: id("Stab"), Weight: 1 }],
+          Attacks: [{ Attack: id("Combo"), Chance: 0.2 }],
+          Passives: [id("Slime")],
           Requirements: [],
           Drops: {
             FixedItems: [{ Item: id("Junk"), MinQuantity: 1, MaxQuantity: 1 }],
             ItemTables: [{ Chance: 0.5, Table: [drop("Fish", 1), drop("RawGem", 3)] }],
             FixedCurrencies: [{ Currency: id("GoldPieces"), MinQuantity: 1, MaxQuantity: 9 }],
           },
+        },
+      ],
+      ItemUpgrade: [
+        {
+          Id: "BigBow",
+          UpgradedItem: id("Bow"),
+          QuantityPerUpgrade: 1,
+          Costs: {
+            Items: [{ Item: id("RawGem"), Quantity: 3 }],
+            Currencies: [{ Currency: id("GoldPieces"), Quantity: 50 }],
+          },
+          Requirements: [level("Ranged", 30)],
+        },
+      ],
+      EquipmentSlot: [
+        { Id: "RingSlot1", FitsType: id("Ring") },
+        { Id: "RingSlot2", FitsType: id("Ring") },
+      ],
+      CombatStyle: [
+        {
+          Id: "Magic",
+          AccuracyRatingLevels: [{ Level: id("Magic"), Ratio: 1 }],
+          EvasionLevels: [
+            { Level: id("Defence"), Ratio: 0.3 },
+            { Level: id("Magic"), Ratio: 0.7 },
+          ],
+          MaxHitFormula: {
+            Type: id("DamageBonus"),
+            Data: {
+              MaxHitStat: id("SpellMaxHit"),
+              DamageBonusStat: id("MagicDamageBonus"),
+              Levels: [{ Level: id("Magic"), Ratio: 1 }],
+            },
+          },
+          AttackIntervalStat: id("AttackInterval"),
+          ArmourStat: id("Armour"),
+          MaxWardStat: id("MaximumWard"),
+          MaxHitpointsLevel: id("Hitpoints"),
+          UsesSpells: true,
+        },
+        { Id: "Odd", MaxHitFormula: { Type: id("Neznamy"), Data: { Levels: [] } } },
+      ],
+      Attack: [
+        {
+          Id: "Combo",
+          DisplayName: "Combo",
+          IsAvoidable: false,
+          PreHitEffects: [],
+          OnHitEffects: [{}],
+          Hits: [
+            {
+              Count: 2,
+              Interval: 500,
+              Damage: [
+                {
+                  Character: "Attacker",
+                  Formula: { Type: id("MaxHit"), Data: { Percent: 0.75 } },
+                },
+                {
+                  Character: "Defender",
+                  Formula: { Type: id("CurrentHitpoints"), Data: { Percent: 0.1 } },
+                },
+              ],
+            },
+          ],
         },
       ],
       EquipmentSetBonus: [

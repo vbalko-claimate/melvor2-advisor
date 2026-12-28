@@ -13,13 +13,23 @@ export interface GameData {
   enemies: ReadonlyMap<GameId, Enemy>;
   setBonuses: SetBonus[];
   shopPurchases: ReadonlyMap<GameId, BonusSource>;
+  /** Předměty, které jde koupit nebo vyrobit upgradem z jiných. */
+  offers: ItemOffer[];
+  /** Truhly a skilly bez modelu. Říkají jen odkud předmět je, ne jak dlouho to trvá. */
+  origins: ItemOrigin[];
+  dungeons: ReadonlyMap<GameId, Dungeon>;
+  quests: ReadonlyMap<GameId, Quest>;
   pets: ReadonlyMap<GameId, BonusSource>;
   astrologyNodes: ReadonlyMap<GameId, BonusSource>;
   prayers: ReadonlyMap<GameId, BonusSource>;
+  /** Techniky Agility. Bonus platí na překážce, na kterou technika stačí. */
+  techniques: ReadonlyMap<GameId, Technique>;
+  slayerMasters: ReadonlyMap<GameId, SlayerMaster>;
   /** Rozptýlení v Thievingu. Platí ve své lokaci, jakmile jsou splněné požadavky. */
   distractions: Distraction[];
   /** Mastery guild podle skillu. */
   guilds: ReadonlyMap<GameId, Guild>;
+  combat: CombatRules;
   /** Objekty, které se nepodařilo převést. */
   diagnostics: Diagnostic[];
 }
@@ -34,6 +44,8 @@ export interface Item {
   bait: Bonuses | null;
   /** Bonusy připraveného jídla. */
   food: Bonuses | null;
+  /** Kolik zdraví vyléčí jeden kus. Null u předmětu, který není jídlo. */
+  healing: number | null;
 }
 
 export interface EquipmentInfo {
@@ -42,8 +54,14 @@ export interface EquipmentInfo {
   occupiesSlots: GameId[];
   requirements: Requirement[];
   stats: Quantity[];
+  ratings: DamageRatings;
   bonuses: Bonuses;
   weaponType: GameId | null;
+  /** Druh poškození a živel zbraně. Bez zbraně null. */
+  damageType: GameId | null;
+  element: GameId | null;
+  /** Zvláštní útoky, které předmět přidává. */
+  attacks: AttackChance[];
   /** Druh munice, kterou předmět je. */
   ammoType: GameId | null;
   /** Druh munice, kterou zbraň potřebuje. */
@@ -81,8 +99,10 @@ export interface Recipe {
   subcategory: GameId | null;
   location: GameId | null;
   baseExperience: number;
-  /** U pevného intervalu platí min = max. U Herblore jde o součet fází. */
+  /** U pevného intervalu platí min = max. U Herblore jde o průměr na lahvičku. */
   intervalMs: { min: number; max: number };
+  /** Fáze jednoho cyklu Herblore. Null u ostatních skillů. */
+  brewing: BrewingPhases | null;
   /** Počet kroků na jedno dokončení, u Thievingu počet fází. Null, pokud ho data neuvádějí. */
   steps: number | null;
   ingredients: Quantity[];
@@ -97,10 +117,21 @@ export interface Recipe {
   obstacles: Obstacle[];
 }
 
+/** Příprava, zahřívání a míchání proběhnou jednou, plnění u každé lahvičky. V ms. */
+export interface BrewingPhases {
+  preparing: number;
+  heating: number;
+  stirring: number;
+  bottling: number;
+  /** Kolik lahviček dá jeden cyklus. */
+  bottles: number;
+}
+
 export interface Obstacle {
+  intervalMs: number;
   technique: GameId | null;
   difficulty: number;
-  /** Past má vlastní šanci na úspěch, kterou appka nezná. */
+  /** Past má pevnou šanci na úspěch. */
   isTrap: boolean;
 }
 
@@ -130,11 +161,179 @@ export interface Enemy {
   name: string;
   levels: Quantity[];
   stats: Quantity[];
+  ratings: DamageRatings;
   damageType: GameId;
   element: GameId;
+  /** Postoj se losuje podle váhy při každém souboji. */
+  stances: { stance: GameId; weight: number }[];
+  /** Zvláštní útoky. Zbytek do 100 % připadá na běžný útok. */
+  attacks: AttackChance[];
+  passives: GameId[];
   requirements: Requirement[];
   drops: Product[];
   currencyRewards: CurrencyReward[];
+}
+
+/** Síla a ochrana podle druhu poškození. Určují odolnost. */
+export interface DamageRatings {
+  power: Quantity[];
+  protection: Quantity[];
+}
+
+export interface AttackChance {
+  attack: GameId;
+  chance: number;
+}
+
+/** Pravidla boje, která hra drží v datech. */
+export interface CombatRules {
+  /** Sloty, které hra v boji používá, a typ vybavení, který do nich patří. */
+  slots: { id: GameId; type: GameId }[];
+  styles: ReadonlyMap<GameId, CombatStyleRules>;
+  stances: ReadonlyMap<GameId, AttackStance>;
+  /** Postoje podle typu zbraně, první je výchozí. */
+  weaponStances: ReadonlyMap<GameId, GameId[]>;
+  stats: ReadonlyMap<GameId, { isPercent: boolean; allowNegative: boolean }>;
+  spells: ReadonlyMap<GameId, Spell>;
+  attacks: ReadonlyMap<GameId, Attack>;
+  passives: ReadonlyMap<GameId, BonusSource>;
+  areas: ReadonlyMap<GameId, CombatArea>;
+  /** Trojúhelník stylů a výhody živlů. */
+  matchups: Matchup[];
+}
+
+export interface CombatStyleRules {
+  accuracyLevels: LevelRatio[];
+  evasionLevels: LevelRatio[];
+  /** `strength` je Melee a Ranged, `spell` je Magic. */
+  maxHit:
+    | { type: "strength"; stat: GameId; levels: LevelRatio[] }
+    | { type: "spell"; stat: GameId; bonusStat: GameId; levels: LevelRatio[] };
+  intervalStat: GameId;
+  armourStat: GameId;
+  wardStat: GameId;
+  hitpointsLevel: GameId;
+  usesSpells: boolean;
+}
+
+export interface LevelRatio {
+  level: GameId;
+  ratio: number;
+}
+
+export interface AttackStance {
+  id: GameId;
+  name: string;
+  style: GameId;
+  accuracyStat: GameId;
+  evasionStat: GameId;
+  experience: { skill: GameId; perDamage: number }[];
+  bonuses: Bonuses;
+}
+
+export interface Spell {
+  id: GameId;
+  name: string;
+  element: GameId;
+  stats: Quantity[];
+  ratings: DamageRatings;
+  runes: Quantity[];
+  /** Včetně požadavků celé knihy kouzel. */
+  requirements: Requirement[];
+  /** Útok, kterým kouzlo nahrazuje běžný. */
+  attack: GameId | null;
+}
+
+export interface Attack {
+  id: GameId;
+  name: string;
+  /** Zásah nejde uhnout. */
+  unavoidable: boolean;
+  /** Zásahy v pořadí. `delayMs` je prodleva před zásahem, první zásah ji nemá. */
+  hits: { damage: AttackDamage[]; delayMs: number }[];
+  /** Počet efektů, které appka neumí započítat. */
+  unsupportedEffects: number;
+}
+
+/** `normal` losuje mezi min a max hitem, `maxHit` dá vždy max hit. */
+export interface AttackDamage {
+  type: "normal" | "maxHit" | "unsupported";
+  percent: number;
+}
+
+export interface CombatArea {
+  id: GameId;
+  name: string;
+  enemies: GameId[];
+  darkness: number;
+  passives: GameId[];
+  hasEffect: boolean;
+  requirements: Requirement[];
+}
+
+/** Zdroj předmětů, u kterého appka nezná čas. */
+export interface ItemOrigin {
+  type: "gather" | "chest";
+  id: GameId;
+  name: string;
+  /** Null u truhly. */
+  skill: GameId | null;
+  /** Průměr na jedno provedení nebo otevření. */
+  products: Quantity[];
+  costs: Quantity[];
+  requirements: Requirement[];
+}
+
+export interface Dungeon {
+  id: GameId;
+  name: string;
+  darkness: number;
+  requirements: Requirement[];
+  /** Po sobě jdoucí skupiny. Z víc možných nepřátel se losuje podle váhy. */
+  waves: { enemies: { enemy: GameId; weight: number }[]; count: number }[];
+  /** Předměty, které dá jedno dokončení v průměru. */
+  rewards: Quantity[];
+}
+
+export interface Quest {
+  id: GameId;
+  name: string;
+  requirements: Requirement[];
+  steps: { id: string; tasks: QuestTask[] }[];
+}
+
+/** Úkoly v kroku jdou po sobě. Úkol je hotový po splnění cílů a odevzdání věcí. */
+export interface QuestTask {
+  id: string;
+  goals: QuestGoal[];
+  conditions: Requirement[];
+  costs: Quantity[];
+}
+
+export type QuestGoal = { id: string; count: number } & (
+  | { type: "item"; skill: GameId; item: GameId }
+  | { type: "kill"; enemy: GameId; style: GameId | null }
+  /** `perOutput`: počítají se vyrobené kusy, ne dokončení. */
+  | { type: "recipe"; skill: GameId; recipe: GameId; perOutput: boolean }
+  | { type: "dungeon"; dungeon: GameId }
+  /** Činnost bez modelu, např. sázení nebo lov. */
+  | { type: "other"; skill: GameId; object: GameId | null }
+);
+
+/** Nákup v obchodě nebo upgrade předmětu. */
+export interface ItemOffer {
+  id: GameId;
+  type: "shop" | "upgrade";
+  items: Quantity[];
+  /** Předměty i měny za jeden nákup. */
+  costs: Quantity[];
+  requirements: Requirement[];
+}
+
+export interface Matchup extends BonusSource {
+  dimension: "style" | "element";
+  player: GameId;
+  enemy: GameId;
 }
 
 export interface SetBonus {
@@ -148,6 +347,17 @@ export interface BonusSource {
   id: GameId;
   name: string;
   bonuses: Bonuses;
+}
+
+export interface Technique extends BonusSource {
+  requirements: Requirement[];
+  levelCap: number;
+}
+
+export interface SlayerMaster {
+  id: GameId;
+  name: string;
+  requirements: Requirement[];
 }
 
 export interface Distraction extends BonusSource {
@@ -182,6 +392,9 @@ export type GuildCondition =
   | StatisticCondition
   | { type: "astrologyNodes"; nodes: GameId[]; count: number }
   | { type: "pet"; skill: GameId }
+  | { type: "techniqueLevel"; technique: GameId; level: number }
+  /** Aspoň `count` technik na daném levelu. */
+  | { type: "techniqueCount"; count: number; level: number }
   | { type: "unsupported"; sourceType: string };
 
 export type Requirement =
@@ -190,7 +403,12 @@ export type Requirement =
   | { type: "masteryGuildRank"; skill: GameId; rank: GameId }
   | { type: "toolEquipped"; skill: GameId; item: GameId }
   | StatisticCondition
-  /** Seznam s příznakem `IsOr`. Jistý je výsledek, jen když se všechny možnosti shodnou. */
+  | { type: "questComplete"; quest: GameId }
+  /** Platí, jen když quest zrovna čeká na tenhle krok, případně na jeho úkol. */
+  | { type: "questStepActive"; quest: GameId; step: number; task: number | null }
+  | { type: "techniqueLevel"; technique: GameId; level: number }
+  | { type: "itemEquipped"; item: GameId }
+  /** Stačí splnit jednu z možností. */
   | { type: "anyOf"; options: Requirement[] }
   /** Typ, který appka zatím neumí. Vyhodnotí se jako `unknown`. */
   | { type: "unsupported"; sourceType: string };

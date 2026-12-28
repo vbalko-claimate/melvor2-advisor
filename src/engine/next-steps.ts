@@ -7,8 +7,13 @@ import { canSustain, skillAdvice, supportedSkills } from "./skill-advice.js";
 
 const MAX_STEPS = 3;
 const HOUR_MS = 3_600_000;
-/** Výchozí odhad důležitosti. Součet je 1. */
-const WEIGHTS: Record<NextStep["reason"], number> = { unlock: 0.5, supplies: 0.3, lagging: 0.2 };
+/** Výchozí odhad důležitosti. Součet je 1, cíl převáží všechno ostatní dohromady. */
+const WEIGHTS: Record<NextStep["reason"], number> = {
+  goal: 0.52,
+  unlock: 0.24,
+  supplies: 0.144,
+  lagging: 0.096,
+};
 /** Vzdálenější odemknutí už důvodem není. */
 const UNLOCK_HORIZON_MS = 4 * HOUR_MS;
 /** Menší zlepšení za odemykání nestojí. */
@@ -25,13 +30,18 @@ type Reason = Pick<NextStep, "reason" | "reasonText" | "estimatedMs" | "targetLe
 export function nextSteps(
   state: GameState,
   data: GameData,
-  { excludedSkills }: NextStepOptions,
+  { excludedSkills, goalPlan }: NextStepOptions,
 ): NextStep[] {
   const levels = state.skills.flatMap(({ level }) => level ?? []);
   const averageLevel = levels.reduce((sum, level) => sum + level, 0) / Math.max(1, levels.length);
+  const wanted = new Map(
+    (goalPlan?.status === "planned" ? goalPlan.steps : []).flatMap(({ ready, training }) =>
+      ready && training ? [[training.skill, training.level] as const] : [],
+    ),
+  );
   return supportedSkills(data)
     .filter((skill) => !excludedSkills.includes(skill))
-    .flatMap((skill) => stepFor(skill, state, data, averageLevel) ?? [])
+    .flatMap((skill) => stepFor(skill, state, data, averageLevel, wanted.get(skill) ?? null) ?? [])
     .sort((a, b) => b.score - a.score || a.action.skill.localeCompare(b.action.skill))
     .slice(0, MAX_STEPS);
 }
@@ -41,6 +51,7 @@ function stepFor(
   state: GameState,
   data: GameData,
   averageLevel: number,
+  goalLevel: number | null,
 ): NextStep | null {
   const skill = state.skills.find((entry) => entry.id === id);
   if (!skill || skill.level === null || skill.level >= MAX_LEVEL) return null;
@@ -49,6 +60,7 @@ function stepFor(
   if (!advice || !action) return null;
 
   const reasons = [
+    goalLevel === null ? null : goalReason(skill, goalLevel, action),
     unlockReason(skill, action, advice.upcoming),
     suppliesReason(action),
     laggingReason(skill, skill.level, action, averageLevel),
@@ -59,6 +71,18 @@ function stepFor(
   const { reason, reasonText, estimatedMs, targetLevel } = main;
   const score = reasons.reduce((sum, entry) => sum + weighted(entry), 0);
   return { action, reason, reasonText, estimatedMs, targetLevel, score };
+}
+
+function goalReason(skill: SkillState, level: number, action: ActionAdvice): Reason {
+  const untilLevel = timeToLevel(skill, level, action);
+  const reachable = lastsFor(action, untilLevel);
+  return {
+    reason: "goal",
+    reasonText: `Tvůj cíl potřebuje level ${level}, teď máš ${skill.level}.`,
+    estimatedMs: reachable ? untilLevel : (action.supplies?.lastsForMs ?? untilLevel),
+    targetLevel: reachable ? level : null,
+    strength: 1,
+  };
 }
 
 /** Nejbližší level, který odemkne výrazně lepší akci, na kterou jsou suroviny. */

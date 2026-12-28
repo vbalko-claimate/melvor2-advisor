@@ -1,12 +1,12 @@
 import type {
-  EnemyAdvice,
-  GearAdvice,
+  EnemyReport,
+  GearCheck,
   GoalPlan,
   Measurement,
   NextStep,
   SkillAdvice,
   SkillCoverage,
-  UpgradeAdvice,
+  UpgradeReport,
 } from "./advice.js";
 import type { GameId, IsoDateTime, Quantity } from "./common.js";
 import type { GameState } from "./game-state.js";
@@ -38,18 +38,36 @@ export interface ItemSummary {
   sellPrice: Quantity | null;
 }
 
+/** Nepřítel, kterého jde vybrat na obrazovce vybavení. */
+export interface EnemySummary {
+  id: GameId;
+  name: string;
+  /** Null u nepřátel, kteří jsou jen v dungeonu. */
+  area: string | null;
+  /** Co z něj padá. */
+  drops: GameId[];
+}
+
+/** Dungeony a nedokončené questy, které jde zvolit jako cíl. */
+export interface GoalOptions {
+  dungeons: { id: GameId; name: string }[];
+  quests: { id: GameId; name: string }[];
+}
+
 /** Typ `data` pro každý endpoint. */
 export interface ApiRoutes {
   "GET /api/characters": CharacterSummary[];
   "GET /api/state": GameState;
   "GET /api/items": Record<GameId, ItemSummary>;
+  "GET /api/enemies": EnemySummary[];
   "GET /api/advice/next": NextStep[];
   "GET /api/advice/skills": SkillCoverage;
   "GET /api/advice/skill": SkillAdvice;
-  "GET /api/advice/gear": GearAdvice[];
-  "GET /api/advice/upgrades": UpgradeAdvice[];
-  "GET /api/advice/enemies": EnemyAdvice[];
+  "GET /api/advice/gear": GearCheck;
+  "GET /api/advice/upgrades": UpgradeReport;
+  "GET /api/advice/enemies": EnemyReport;
   "GET /api/measurements": Measurement[];
+  "GET /api/goals": GoalOptions;
   "POST /api/goals/plan": GoalPlan;
 }
 

@@ -1,0 +1,293 @@
+import { type FormEvent, useState } from "react";
+import type { Goal, GoalPlan, GoalStep } from "../contracts/advice.js";
+import type { GameId } from "../contracts/common.js";
+import type { GameState } from "../contracts/game-state.js";
+import { MAX_LEVEL } from "../save-reader/experience.js";
+import type { ApiFailure } from "./api.js";
+import { formatDuration, formatNumber, nameFromId } from "./format.js";
+import { Choice } from "./Skills.js";
+import type { Items } from "./use-character.js";
+import { useGoal, useGoalOptions, useGoalPlan } from "./use-goal.js";
+
+type GoalType = Goal["type"];
+interface Option {
+  id: GameId;
+  name: string;
+}
+
+const TYPES: [GoalType, string][] = [
+  ["level", "Level"],
+  ["item", "Předmět"],
+  ["dungeon", "Dungeon"],
+  ["quest", "Quest"],
+];
+/** Kolik zbývajících kroků ukázat, než si hráč řekne o všechny. */
+const STEP_LIMIT = 10;
+
+/** Cesta ke zvolenému cíli krok za krokem. */
+export function Goals({ state, items }: { state: GameState; items: Items | null }) {
+  const [goal, setGoal] = useGoal(state.characterId);
+  const { plan, failure } = useGoalPlan(state, goal);
+
+  const choose = (next: Goal | null) => {
+    setGoal(next);
+    window.scrollTo(0, 0);
+  };
+
+  return (
+    <>
+      {!goal && (
+        <>
+          <h1>Kam se chceš dostat?</h1>
+          <p>Vyber cíl a dostaneš kroky v pořadí, ve kterém jdou udělat.</p>
+        </>
+      )}
+      {goal && !plan && !failure && (
+        <div aria-busy="true">
+          <h1>Hledám cestu k cíli</h1>
+          <p className="soft">U velkých cílů to trvá několik vteřin.</p>
+          <div className="skeleton" />
+        </div>
+      )}
+      {goal && !plan && failure && (
+        <>
+          <h1>Plán se nepovedl</h1>
+          <Failure failure={failure} />
+        </>
+      )}
+      {goal && plan && (
+        <>
+          <Plan key={JSON.stringify(goal)} plan={plan} />
+          {failure && <Failure failure={failure} />}
+        </>
+      )}
+      <section>
+        {goal && <h2>Jiný cíl</h2>}
+        <GoalForm state={state} items={items} goal={goal} choose={choose} />
+      </section>
+    </>
+  );
+}
+
+function Failure({ failure }: { failure: ApiFailure }) {
+  return <p>{failure.message} Zkusím to znovu s dalším savem.</p>;
+}
+
+function Plan({ plan }: { plan: GoalPlan }) {
+  const [all, setAll] = useState(false);
+  if (plan.status === "impossible") {
+    return (
+      <>
+        <h1>K tomuhle cíli cestu neznám</h1>
+        <p>{plan.reason}</p>
+      </>
+    );
+  }
+  const { steps, estimatedMs, unknownSteps } = plan;
+  const open = steps.filter(({ done }) => !done);
+  const done = steps.filter((step) => step.done);
+  // Poslední krok je vždycky samotný cíl.
+  const title = steps.at(-1)?.description;
+  if (open.length === 0) {
+    return (
+      <>
+        <h1>Cíl máš splněný</h1>
+        <p>„{title}“ už je hotové. Můžeš si vybrat další cíl.</p>
+      </>
+    );
+  }
+  return (
+    <>
+      <h1>{title}</h1>
+      <p>
+        Hotovo {done.length} z {steps.length} kroků.
+        {estimatedMs > 0 && ` Zbývá asi ${formatDuration(estimatedMs)} hraní.`}
+        {unknownSteps > 0 &&
+          ` ${unknownSteps === 1 ? "U jednoho kroku" : `U ${unknownSteps} kroků`} čas odhadnout neumím${estimatedMs > 0 ? " a v součtu není" : ""}.`}
+      </p>
+      <div className="bar progress">
+        <i style={{ width: `${(done.length / steps.length) * 100}%` }} />
+      </div>
+      <h2>Co zbývá</h2>
+      <Steps steps={all ? open : open.slice(0, STEP_LIMIT)} />
+      {open.length > STEP_LIMIT && !all && (
+        <button type="button" className="outline more" onClick={() => setAll(true)}>
+          Ukázat všech {open.length} kroků
+        </button>
+      )}
+      {done.length > 0 && (
+        <details>
+          <summary>Hotové kroky ({done.length})</summary>
+          <Steps steps={done} />
+        </details>
+      )}
+    </>
+  );
+}
+
+function Steps({ steps }: { steps: GoalStep[] }) {
+  return (
+    <ol className="steps">
+      {steps.map(({ id, description, note, estimatedMs, done, ready }) => (
+        <li key={id}>
+          <Mark done={done} />
+          <div>
+            <strong>{description}</strong>
+            {ready && <span className="good"> na řadě</span>}
+            {note && <small>{note}</small>}
+          </div>
+          {!done && (
+            <span className={estimatedMs === null ? "soft" : undefined}>
+              {estimatedMs === null ? "čas neznám" : formatDuration(estimatedMs)}
+            </span>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Mark({ done }: { done: boolean }) {
+  return (
+    <svg viewBox="0 0 30 30" role="img" aria-label={done ? "Hotovo" : "Zbývá"}>
+      {done ? (
+        <>
+          <circle cx="15" cy="15" r="14" fill="var(--good)" />
+          <path d="M8 15l5 5 9-10" fill="none" stroke="var(--bg)" strokeWidth="3" />
+        </>
+      ) : (
+        <circle cx="15" cy="15" r="13" fill="none" stroke="var(--soft)" strokeWidth="2" />
+      )}
+    </svg>
+  );
+}
+
+function GoalForm({
+  state,
+  items,
+  goal,
+  choose,
+}: {
+  state: GameState;
+  items: Items | null;
+  goal: Goal | null;
+  choose(goal: Goal | null): void;
+}) {
+  const { options, failure } = useGoalOptions(state.characterId);
+  const [type, setType] = useState<GoalType>(goal?.type ?? "level");
+  const [picked, setPicked] = useState<Partial<Record<GoalType, GameId>>>({});
+  const [level, setLevel] = useState("");
+  const [quantity, setQuantity] = useState("1");
+
+  const choices: Record<GoalType, Option[]> = {
+    level: state.skills.map(({ id }) => ({ id, name: nameFromId(id) })).sort(byName),
+    item: Object.entries(items ?? {})
+      .map(([id, { name }]) => ({ id: id as GameId, name }))
+      .sort(byName),
+    dungeon: options?.dungeons ?? [],
+    quest: options?.quests ?? [],
+  };
+  const id = picked[type] ?? null;
+  const current = state.skills.find((skill) => skill.id === id)?.level ?? null;
+
+  const changeType = (next: GoalType) => setType(next);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!id) return;
+    choose(toGoal(type, id, Number(level), Number(quantity)));
+  };
+
+  return (
+    <form className="row controls" onSubmit={submit}>
+      <Choice legend="Druh cíle" options={TYPES} value={type} onChange={changeType} />
+      <Select
+        label={type === "level" ? "Skill" : (TYPES.find(([key]) => key === type)?.[1] ?? "")}
+        options={choices[type]}
+        value={id}
+        onChange={(next) => setPicked({ ...picked, [type]: next })}
+      />
+      {type === "level" && (
+        <label htmlFor="goal-level">
+          {current === null ? "Level" : `Level, teď máš ${formatNumber(current)}`}
+          <input
+            id="goal-level"
+            type="number"
+            required
+            min={1}
+            max={MAX_LEVEL}
+            value={level}
+            onChange={(event) => setLevel(event.target.value)}
+          />
+        </label>
+      )}
+      {type === "item" && (
+        <label htmlFor="goal-quantity">
+          Kolik jich chceš mít
+          <input
+            id="goal-quantity"
+            type="number"
+            required
+            min={1}
+            value={quantity}
+            onChange={(event) => setQuantity(event.target.value)}
+          />
+        </label>
+      )}
+      <button type="submit" className="outline">
+        Naplánovat
+      </button>
+      {goal && (
+        <button type="button" className="link" onClick={() => choose(null)}>
+          Zrušit cíl
+        </button>
+      )}
+      {failure && (type === "dungeon" || type === "quest") && <p>{failure.message}</p>}
+    </form>
+  );
+}
+
+const byName = (a: Option, b: Option) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+
+function toGoal(type: GoalType, id: GameId, level: number, quantity: number): Goal {
+  switch (type) {
+    case "level":
+      return { type, skill: id, level };
+    case "item":
+      return { type, item: id, quantity };
+    case "dungeon":
+      return { type, dungeon: id };
+    case "quest":
+      return { type, quest: id };
+  }
+}
+
+function Select({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: Option[];
+  value: GameId | null;
+  onChange(id: GameId): void;
+}) {
+  return (
+    <label htmlFor="goal-target">
+      {label}
+      <select
+        id="goal-target"
+        required
+        value={value ?? ""}
+        onChange={(event) => onChange(event.target.value as GameId)}
+      >
+        {!value && <option value="">vyber</option>}
+        {options.map(({ id, name }) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}

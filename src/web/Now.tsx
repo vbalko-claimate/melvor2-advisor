@@ -6,10 +6,12 @@ import { actionTitle } from "./action-title.js";
 import { Breakdown } from "./Breakdown.js";
 import { formatDuration, formatNumber, nameFromId } from "./format.js";
 import { sceneFor } from "./scenes.js";
+import { useGoal } from "./use-goal.js";
 import { useExcludedSkills, useNextSteps } from "./use-next-steps.js";
 import { useSkillCoverage } from "./use-skill-advice.js";
 
 const REASONS: Record<NextStep["reason"], string> = {
+  goal: "Vede k cíli",
   unlock: "Brzy odemkneš",
   supplies: "Máš suroviny",
   lagging: "Zaostává",
@@ -18,7 +20,8 @@ const REASONS: Record<NextStep["reason"], string> = {
 /** Úvodní obrazovka: co dělat teď napříč skilly. */
 export function Now({ state }: { state: GameState }) {
   const [excluded, setExcluded] = useExcludedSkills(state.characterId);
-  const { loaded, failure } = useNextSteps(state, excluded);
+  const [goal] = useGoal(state.characterId);
+  const { loaded, failure } = useNextSteps(state, excluded, goal);
   const { unsupported } = useSkillCoverage();
   const [picked, setPicked] = useState<GameId | null>(null);
   const [opened, setOpened] = useState(false);
@@ -34,6 +37,7 @@ export function Now({ state }: { state: GameState }) {
       {!loaded && (
         <div aria-busy={!failure}>
           <h1>Co dělat teď</h1>
+          {!failure && goal && <p className="soft">Počítám i cestu k tvému cíli.</p>}
           {failure ? <p>{failure.message}</p> : <div className="skeleton" />}
         </div>
       )}
@@ -77,6 +81,11 @@ export function Now({ state }: { state: GameState }) {
             </button>
           ))}
         </fieldset>
+      )}
+      {loaded && goal && (
+        <p className="note">
+          Návrhy počítají i s tvým cílem. Všechny kroky k němu najdeš v <a href="#cile">Cílech</a>.
+        </p>
       )}
       {loaded && (
         <Running

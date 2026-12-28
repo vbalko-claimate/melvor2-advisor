@@ -1,0 +1,318 @@
+import { describe, expect, it } from "vitest";
+import type { Goal, GoalPlan, GoalStep } from "../src/contracts/advice.js";
+import type { GameId } from "../src/contracts/common.js";
+import type { ItemOffer, Quest, Recipe, Requirement } from "../src/contracts/game-data.js";
+import type { GameState, QuestProgress } from "../src/contracts/game-state.js";
+import { DUNGEON_COMPLETED } from "../src/engine/goal-graph.js";
+import { planGoal } from "../src/engine/goals.js";
+import { experienceForLevel } from "../src/save-reader/experience.js";
+import { combat, gear, quantities, type Setup, setUp } from "./support/combat-data.js";
+import { id } from "./support/game-data-source.js";
+
+const MINING = id("Mining");
+const thing = (name: string) => ({ ...gear(name, "Ring", {}), equipment: null });
+const level = (skill: GameId, value: number): Requirement => ({
+  type: "level",
+  skill,
+  level: value,
+});
+
+const mine = (name: string, item: string, changes: Partial<Recipe> = {}): Recipe => ({
+  id: id(name),
+  name,
+  skill: MINING,
+  kind: "woodcutting",
+  category: null,
+  subcategory: null,
+  location: null,
+  baseExperience: 10,
+  intervalMs: { min: 1000, max: 1000 },
+  steps: null,
+  ingredients: [],
+  products: [
+    {
+      item: id(item),
+      minQuantity: 1,
+      maxQuantity: 1,
+      chance: 1,
+      trigger: "completion",
+      group: "main",
+    },
+  ],
+  currencyRewards: [],
+  requirements: [],
+  nodeHealth: 1,
+  difficulty: null,
+  brewing: null,
+  obstacles: [],
+  ...changes,
+});
+
+const upgrade = (from: string, to: string): ItemOffer => ({
+  id: id(`${from}To${to}`),
+  type: "upgrade",
+  items: quantities({ [to]: 1 }),
+  costs: quantities({ [from]: 2 }),
+  requirements: [],
+});
+
+interface World extends Omit<Setup, "items"> {
+  items: string[];
+  recipes?: Recipe[];
+}
+
+function plan(goal: Goal, { items, recipes = [], amounts, data, state, ...rest }: World): GoalPlan {
+  const none = Object.fromEntries(items.map((name) => [name, 0]));
+  const { own, known } = setUp({
+    items: items.map(thing),
+    amounts: { ...none, ...amounts },
+    data: {
+      recipes: new Map([[MINING, new Map(recipes.map((recipe) => [recipe.id, recipe]))]]),
+      offers: [],
+      origins: [],
+      quests: new Map(),
+      dungeons: new Map(),
+      ...data,
+    },
+    state: {
+      skills: [{ id: MINING, level: 30, experience: experienceForLevel(30) }],
+      ...state,
+    },
+    ...rest,
+  });
+  return planGoal(own, known, goal);
+}
+
+function stepsOf(result: GoalPlan): GoalStep[] {
+  if (result.status !== "planned") throw new Error(result.reason);
+  const before = new Set<string>();
+  for (const step of result.steps) {
+    // Hlavní slib plánu: krok smí čekat jen na kroky před sebou.
+    expect(step.dependsOn.filter((key) => !before.has(key))).toEqual([]);
+    before.add(step.id);
+  }
+  return result.steps;
+}
+const texts = (result: GoalPlan) =>
+  stepsOf(result).map(({ done, description }) => `${done ? "✓" : "–"} ${description}`);
+const reasonOf = (result: GoalPlan) => (result.status === "impossible" ? result.reason : null);
+const item = (name: string, quantity = 1): Goal => ({ type: "item", item: id(name), quantity });
+
+describe("planGoal", () => {
+  const ore = mine("Vein", "Ore");
+  const bar = mine("Bar", "Bar", {
+    ingredients: quantities({ Ore: 2 }),
+    requirements: [level(MINING, 40)],
+  });
+  const smithy = { items: ["Ore", "Bar"], recipes: [ore, bar] };
+
+  it("seřadí level, suroviny a výrobu za sebou", () => {
+    const result = plan(item("Bar", 10), { ...smithy, amounts: { Ore: 5 } });
+    expect(texts(result)).toEqual([
+      "– Vytrénuj Mining na level 40",
+      "– Získej 20× Ore",
+      "– Vyrob 10× Bar",
+    ]);
+    const [training, gathering, making] = stepsOf(result);
+    expect(making?.dependsOn).toEqual([training?.id, gathering?.id]);
+    // Pět kusů už je v bance, chybí tedy jen patnáct.
+    expect(gathering?.estimatedMs).toBeCloseTo((making?.estimatedMs ?? 0) * 1.5);
+    expect(training?.note).toContain("Vein");
+    expect(training?.training).toEqual({ skill: MINING, level: 40 });
+    expect([training?.ready, gathering?.ready, making?.ready]).toEqual([true, true, false]);
+    expect(result).toMatchObject({ unknownSteps: 0 });
+  });
+
+  it("po změně stavu odškrtne splněné kroky a ID nechá stejná", () => {
+    const before = stepsOf(plan(item("Bar", 10), smithy));
+    const skills = [{ id: MINING, level: 45, experience: experienceForLevel(45) }];
+    const after = plan(item("Bar", 10), { ...smithy, amounts: { Ore: 20 }, state: { skills } });
+    expect(texts(after)).toEqual([
+      "✓ Vytrénuj Mining na level 40",
+      "✓ Připrav 20× Ore",
+      "– Vyrob 10× Bar",
+    ]);
+    expect(stepsOf(after).map((step) => step.id)).toEqual(before.map((step) => step.id));
+    expect(stepsOf(after).map(({ ready }) => ready)).toEqual([false, false, true]);
+    const finished = plan(item("Bar", 10), { ...smithy, amounts: { Bar: 10 } });
+    expect(texts(finished)).toEqual(["✓ Připrav 10× Bar"]);
+    expect(finished).toMatchObject({ estimatedMs: 0, unknownSteps: 0 });
+  });
+
+  it("kruh ukončí vysvětlením, ale najde cestu kolem něj", () => {
+    const offers = [upgrade("A", "B"), upgrade("B", "A")];
+    const world = { items: ["A", "B"], data: { offers } };
+    expect(reasonOf(plan(item("A"), world))).toBe("Kruh, ze kterého nevede cesta: A → B → A.");
+    expect(texts(plan(item("A"), { ...world, recipes: [mine("Dig", "B")] }))).toEqual([
+      "– Získej 2× B",
+      "– Vylepši na 1× A",
+    ]);
+  });
+
+  it("věc bez zdroje dovolí jen ze zásob", () => {
+    const world = { items: ["Relic", "Crown"], data: { offers: [upgrade("Relic", "Crown")] } };
+    expect(reasonOf(plan(item("Crown"), { ...world, amounts: { Relic: 1 } }))).toBe(
+      "Crown → Relic: appka pro to nezná žádný zdroj.",
+    );
+    expect(texts(plan(item("Crown"), { ...world, amounts: { Relic: 2 } }))).toEqual([
+      "✓ Připrav 2× Relic",
+      "– Vylepši na 1× Crown",
+    ]);
+  });
+
+  it("nesmyslný cíl odmítne s důvodem", () => {
+    const max: Goal = { type: "level", skill: MINING, level: 100 };
+    expect(reasonOf(plan(max, smithy))).toContain("nejvyšší level je 99");
+    expect(reasonOf(plan(item("Bar", 0), smithy))).toBe("Počet musí být kladné celé číslo.");
+    expect(reasonOf(plan(item("Nic"), smithy))).toContain("v herních datech není");
+  });
+
+  it("splněnou možnost z „nebo“ nerozepisuje a jinak vybere snazší", () => {
+    const either = (first: number, second: number) =>
+      mine("Bar", "Bar", {
+        requirements: [
+          { type: "anyOf", options: [level(MINING, first), level(id("Hunting"), second)] },
+        ],
+      });
+    const with_ = (recipe: Recipe) =>
+      texts(plan(item("Bar"), { ...smithy, recipes: [ore, recipe] }));
+    expect(with_(either(20, 90))).toEqual(["– Získej 1× Bar"]);
+    expect(with_(either(35, 90))).toEqual(["– Vytrénuj Mining na level 35", "– Získej 1× Bar"]);
+  });
+
+  it("dungeon odemkne přes zabití a po dokončení je hotový", () => {
+    const camp = {
+      id: id("Camp"),
+      name: "Camp",
+      darkness: 0,
+      requirements: [
+        {
+          type: "statistic" as const,
+          statistic: id("CombatEnemyKilled"),
+          object: id("Rat"),
+          value: 5,
+        },
+      ],
+      waves: [{ enemies: [{ enemy: id("Rat"), weight: 1 }], count: 3 }],
+      rewards: [],
+    };
+    const dungeons = new Map([[camp.id, camp]]);
+    const sewer = {
+      id: id("Sewer"),
+      name: "Sewer",
+      enemies: [id("Rat")],
+      darkness: 0,
+      passives: [],
+      hasEffect: false,
+      requirements: [],
+    };
+    const areas = new Map([[sewer.id, sewer]]);
+    const world = { items: [], data: { dungeons, combat: { ...combat, areas } } };
+    const goal: Goal = { type: "dungeon", dungeon: camp.id };
+    const result = plan(goal, world);
+    expect(texts(result)).toEqual(["– Poraz 5× Rat", "– Dokonči dungeon Camp"]);
+    // Kdyby krysa žila jen v tomhle dungeonu, nešlo by ji zabít dřív.
+    expect(reasonOf(plan(goal, { items: [], data: { dungeons } }))).toContain("Kruh");
+    const values = [{ statistic: DUNGEON_COMPLETED, object: camp.id, value: 1 }];
+    const statistics: GameState["statistics"] = [{ skill: id("Combat"), timeSpentMs: 0, values }];
+    expect(texts(plan(goal, { ...world, state: { statistics } }))).toEqual([
+      "✓ Dokonči dungeon Camp",
+    ]);
+  });
+
+  describe("quest", () => {
+    const quest = (name: string, changes: Partial<Quest>): Quest => ({
+      id: id(name),
+      name,
+      requirements: [],
+      steps: [],
+      ...changes,
+    });
+    const task = { goals: [], conditions: [], costs: [] };
+    const first = quest("First", {
+      steps: [
+        {
+          id: "0",
+          tasks: [
+            {
+              ...task,
+              id: "0",
+              goals: [{ id: "0", type: "item", skill: MINING, item: id("Ore"), count: 4 }],
+            },
+            { ...task, id: "1", costs: quantities({ Ore: 6 }) },
+          ],
+        },
+      ],
+    });
+    const second = quest("Second", {
+      requirements: [{ type: "questComplete", quest: first.id }],
+      steps: [{ id: "0", tasks: [{ ...task, id: "0" }] }],
+    });
+    const quests = new Map([first, second].map((entry) => [entry.id, entry]));
+    const progress = (
+      name: string,
+      status: QuestProgress["status"],
+      done: boolean[],
+      gained = 0,
+    ): QuestProgress => ({
+      quest: id(name),
+      status,
+      steps: [
+        {
+          id: "0",
+          done: done.every(Boolean),
+          tasks: done.map((finished, index) => ({
+            id: String(index),
+            done: finished,
+            goals:
+              name === "First" && index === 0
+                ? [{ id: "0", progress: gained, done: gained >= 4 }]
+                : [],
+          })),
+        },
+      ],
+    });
+    const goal: Goal = { type: "quest", quest: second.id };
+    const world = { items: ["Ore"], recipes: [ore], data: { quests } };
+
+    it("naváže úkoly a předchozí quest a nevyrábí věci podruhé", () => {
+      const state = {
+        quests: [
+          progress("First", "active", [false, false], 1),
+          progress("Second", "waiting", [false]),
+        ],
+      };
+      const result = plan(goal, { ...world, state });
+      expect(texts(result)).toEqual([
+        "– Quest First (1/1): získej 4× Ore",
+        // Tři kusy ještě přibydou plněním cíle, zvlášť se tedy shánějí jen další tři.
+        "– Získej 3× Ore",
+        "– Quest First (1/1): odevzdej 6× Ore",
+        "– Dokonči quest First",
+        "– Quest Second (1/1): pokračuj v rozhovoru",
+        "– Dokonči quest Second",
+      ]);
+    });
+
+    it("hotové úkoly odškrtne", () => {
+      const state = {
+        quests: [
+          progress("First", "active", [true, false], 4),
+          progress("Second", "waiting", [false]),
+        ],
+      };
+      const result = plan(goal, { ...world, state, amounts: { Ore: 6 } });
+      expect(texts(result).slice(0, 3)).toEqual([
+        "✓ Připrav 6× Ore",
+        "– Quest First (1/1): odevzdej 6× Ore",
+        "– Dokonči quest First",
+      ]);
+    });
+
+    it("quest, který v savu chybí, neplánuje", () => {
+      const missing = { quests: [progress("First", "active", [false, false])] };
+      expect(reasonOf(plan(goal, { ...world, state: missing }))).toContain("zatím nenabízí");
+      expect(reasonOf(plan(goal, world))).toContain("nepodařilo přečíst");
+    });
+  });
+});

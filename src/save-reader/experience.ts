@@ -13,6 +13,24 @@ function buildThresholds(): number[] {
   return thresholds;
 }
 
+/** Techniky v Agility mají vlastní, strmější křivku a nižší strop. */
+export const MAX_TECHNIQUE_LEVEL = 40;
+
+/** Souhlasí s hodností v guildě v historii savů, viz docs/03-design-plan.md. */
+export function experienceForTechniqueLevel(level: number): number {
+  const first = 2 ** (4 / 13);
+  const growth = (600 * (2 ** (level / 3.25) - first)) / (first - 1);
+  return Math.floor((level * level - level + growth) / 6);
+}
+
+export function techniqueLevelForExperience(experience: number): number {
+  let level = 1;
+  while (level < MAX_TECHNIQUE_LEVEL && experience >= experienceForTechniqueLevel(level + 1)) {
+    level++;
+  }
+  return level;
+}
+
 /**
  * Převod XP na level. Součet levelů souhlasil s celkovým levelem v hlavičce
  * u 14 savů; nejvyšší level ve vzorcích byl 73, vyšší hodnoty ověřené nejsou.

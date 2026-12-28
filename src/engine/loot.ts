@@ -13,13 +13,10 @@ export function lootValue(
   priceOf: PriceOf,
 ): number {
   let value = 0;
-  for (const product of adjustFishing(recipe, bonuses)) {
-    const { chance, quantity } = adjust(product, recipe, bonuses);
-    // Hlavní produkt těžby padá za rozbitý kámen, ne za každý úder.
-    const perHit = product.trigger === "hit" && product.group !== "main";
+  for (const { product, quantity } of averageProducts(recipe, bonuses, pace)) {
     let price = priceOf(product.item);
     if (product.group === "junk") price *= bonuses.sum("JunkToGP") || 1;
-    value += price * quantity * chance * (perHit ? pace.hitsPerCompletion : 1);
+    value += price * quantity;
   }
   for (const { currency, minQuantity, maxQuantity, chance } of recipe.currencyRewards) {
     const reward = 1 + bonuses.sum("PercentCurrencyReward", { Currency: currency });
@@ -29,6 +26,16 @@ export function lootValue(
   return value;
 }
 
+/** Průměrný počet kusů za jedno povedené dokončení. */
+export function averageProducts(recipe: Recipe, bonuses: RecipeBonuses, pace: Pace) {
+  return adjustFishing(recipe, bonuses).map((product) => {
+    const { chance, quantity } = adjust(product, recipe, bonuses);
+    // Hlavní produkt těžby padá za rozbitý kámen, ne za každý úder.
+    const perHit = product.trigger === "hit" && product.group !== "main";
+    return { product, quantity: quantity * chance * (perHit ? pace.hitsPerCompletion : 1) };
+  });
+}
+
 function adjust(product: Product, { kind }: Recipe, bonuses: RecipeBonuses) {
   const subject = { Item: product.item };
   let { chance } = product;
@@ -36,7 +43,11 @@ function adjust(product: Product, { kind }: Recipe, bonuses: RecipeBonuses) {
   if (product.group === "main") {
     quantity += bonuses.sum("FlatProductQuantity", subject);
     quantity *= 1 + bonuses.sum("PercentProductQuantity", subject);
-    if (kind === "mining") chance = 1;
+    if (kind === "mining") {
+      chance = 1;
+      // Roztříštěný kámen dá trojnásobek.
+      quantity *= 1 + 2 * clamp(bonuses.sum("ShatterChance"));
+    }
     if (kind === "firemaking") {
       chance += bonuses.sum("FlatProductChance");
       chance *= 1 + bonuses.sum("IncreasedProductChance", subject);

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { experienceForLevel, levelForExperience } from "../src/save-reader/experience.js";
+import {
+  experienceForLevel,
+  experienceForTechniqueLevel,
+  levelForExperience,
+  techniqueLevelForExperience,
+} from "../src/save-reader/experience.js";
 
 describe("levelForExperience", () => {
   it.each([
@@ -19,5 +24,23 @@ describe("levelForExperience", () => {
 
   it("odmítne level mimo rozsah", () => {
     expect(() => experienceForLevel(100)).toThrow(RangeError);
+  });
+});
+
+describe("techniqueLevelForExperience", () => {
+  it.each([
+    [0, 1],
+    [123, 1],
+    [124, 2],
+    [704, 5],
+    [8397, 14],
+    [9649, 14],
+    [1e9, 40],
+  ])("%i XP je level techniky %i", (experience, level) => {
+    expect(techniqueLevelForExperience(experience)).toBe(level);
+  });
+
+  it("práh prvního levelu je nula", () => {
+    expect(experienceForTechniqueLevel(1)).toBe(0);
   });
 });

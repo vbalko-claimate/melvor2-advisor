@@ -64,6 +64,8 @@ Component
 | `Bank/Inventory` | `int32` nula, `int32` počet záložek; záložka viz níže; zbytek neobsahuje množství | 13 souborů, 1 až 5 záložek, platná ID bez duplicit; hodnoty ve všech záložkách ručně porovnané s hrou |
 | `Combat/Equipment` | `int32` počet, pak `string` slot + `int32` délka + data slotu; pak `int32` počet loadoutů a u každého `string` název + `int32` délka + stejný seznam slotů | platná ID ve všech souborech |
 | `<skill>/Toolbelt` | seznam slotů a loadoutů ve stejném tvaru jako `Combat/Equipment`, jen s jinými daty slotu | platná ID ve všech souborech |
+| `Combat/Player` | stav boje s proměnlivou délkou, pak `int32` počet + `string` použité postoje, `byte` nula, `int32` počet + dvojice `string` typ zbraně a `string` postoj, `int32` počet + dvojice sestava a postoj | 14 souborů, začátek postojů se hledá tak, aby čtení skončilo přesně na konci |
+| `Combat/MagicSpells` | `byte` má kouzlo, a pokud ano, `string` kouzlo; zbytek je kniha a kouzla v sestavách | platná ID ve všech souborech |
 
 Záložka banky: 14 bajtů stejných ve všech vzorcích, `int32` počet předmětů a u každého `int32` množství + 2 bajty nula + `string` předmět, `string` název, `int32` počet pravidel a u každého 2 bajty druh + `string` skill, `byte` má ikonu, a pokud ano, `string` předmět.
 
@@ -99,13 +101,18 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - Skill receptu se bere z `EntityConfig.<skill>.Recipes`, ne z názvu.
 - **ID receptu není jedinečné napříč skilly.** `Sapphire` je v Mining i Crafting, `WillowTree` ve Woodcutting i Farming. Recept proto vždy určuje dvojice skill + ID.
 - Skilly, které appka nečte (Farming, Hunting, Ranching a bojové), v `recipes` chybí. U Astrology jsou recepty souhvězdí, u Agility trasy tratí.
-- `steps` je `null` u většiny Cooking a Herblore, protože zdroj uvádí 0. Skutečný počet kroků zatím neznáme.
+- `steps` je `null` u většiny Cooking a Herblore, protože zdroj uvádí 0. Herblore má místo kroků fáze v `brewing` a `intervalMs` je průměr na jednu lahvičku.
+- `techniques` nese bonusy technik Agility. Platí na překážce, na jejíž obtížnost technika stačí.
 - Šance v tabulce dropů je šance tabulky × podíl váhy položky.
 - Šance nad 1 se omezí na 1 a ohlásí. Ve hře to teď platí jen pro `IronsteelPlatebody`.
 - Vadný objekt se vynechá a zapíše do `diagnostics`, ostatní se načtou.
 - Obsah se ověřuje proti MD5 uloženému v balíku.
 - `sourceFingerprint` tvoří velikost a čas změny balíku. Data se drží jen v paměti, načtení trvá asi 70 ms.
-- Požadavek s `IsOr: true` je do vyřešení sémantiky `unsupported`. Náhradní požadavky souhvězdí (`SecondaryRequirements`) jsou `anyOf`: platí, jen když se všechny možnosti shodnou, jinak jsou `unknown`.
+- Požadavek s `IsOr: true` tvoří s předchozím skupinu `anyOf`, na začátku seznamu se pojí s dalším. Stačí splnit jednu možnost, stejně se čtou i náhradní požadavky souhvězdí (`SecondaryRequirements`).
+- `origins` jsou truhly, Farming, Ranching a Hunting včetně vzácných druhů. Říkají, odkud předmět je, ale ne jak dlouho to trvá.
+- `quests` obsahují i zástupné questy, které hra zatím nenabízí. Skutečné jsou jen ty, které má v seznamu i save (`GameState.quests`).
+- Quest má kroky a v nich úkoly. Obojí jde po sobě, cíle uvnitř úkolu jdou plnit v libovolném pořadí.
+- `questStepActive` platí jen během daného kroku. Podmínka s nesplněným cílem uvnitř úkolu (`GoalIdIncomplete`) je `unsupported`.
 - Bonus s podmínkou má `unsupportedCondition: true`, bojové efekty se počítají v `unsupportedEffects`. Nic se nezahazuje potichu.
 - `perLevelOf` znamená, že se hodnota bonusu násobí úrovní uvedeného skillu.
 - `Product.group` říká, které bonusy na kořist působí.
@@ -117,7 +124,7 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - Bonus s `unsupportedCondition: true` patří do `notApplied` s důvodem.
 - `unknown` požadavek se nikdy nevydává za `met`.
 - `unreadSources` vyjmenuje zdroje bonusů, které appka ze savu nečte: dočasné události, obětování výrobků a oheň z Firemakingu, pokud ze savu neplyne, že nehoří. U Thievingu, Agility a Astrology přidá i nezapočítaná zranění, pády a události. Lektvary jsou v toolbeltu, takže započítané jsou.
-- `DisplayRequirements` z herních dat jsou mezi požadavky. Akce dostupné jen během questu proto vyjdou jako `unknown` a nejsou hlavní radou.
+- `DisplayRequirements` z herních dat jsou mezi požadavky. Akce dostupné jen během questu proto mimo něj vyjdou jako `unmet`.
 - `recommended` je nejlepší akce s `availability` `met`, bez `consumedTool`, bez `risky` a se surovinami aspoň na 10 minut.
 - `supplies.missing` říká, co chybí k jednomu dokončení. Úspory (`PreservationChance`) prodlouží `lastsForMs`.
 - GP výroby je hodnota produktů bez prodejní hodnoty spotřebovaných surovin, takže může být záporné.
@@ -129,6 +136,20 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - Vyřazené skilly si pamatuje prohlížeč a posílá je v parametru `exclude`. Server ani save se nemění.
 - Při shodě rozhoduje `skill`, potom `recipe`, abecedně.
 
+- `FightEstimate` popisuje opakované souboje s jedním nepřítelem v současném vybavení. Je vždy `estimate`.
+- `GearReport` porovnává styly proti jednomu nepříteli. Každý `GearAdvice` nese sestavu, změny po slotech, celý `FightEstimate`, bezpečnost a zásobu střeliva nebo run. Styl bez použitelné sestavy je v `unavailable` s důvodem.
+- `EnemyReport` dělí nepřátele na `recommended`, `risky` s důvody a `unavailable`. U XP jde o součet bojových skillů bez Slayeru, GP je bez ceny jídla, střeliva a run.
+- `GET /api/advice/gear` vrací `GearCheck`: k sestavám přidá rizika hraní bez dozoru, zásobu jídla, styl vhodný bez dozoru (`recommended`) a důvod, proč je nepřítel zamčený (`locked`). Může se zeptat i na zamčeného nepřítele.
+- `UpgradeReport` má u každého návrhu způsob získání. Kusy, které by pomohly, ale teď je získat nejde nebo appka zdroj nezná (truhly, dungeony, questy), jsou v `unreachable`.
+- `UpgradeAdvice.estimatedMs` je `null`, když chybí peníze nebo surovina bez dostupného zdroje.
+- `GoalPlan` má kroky seřazené tak, že `dependsOn` míří jen na kroky před nimi. `id` kroku se po změně stavu nemění, splněný krok má `done: true`. Rozpad věci, která už je v bance, plán neuvádí a z více splněných levelů jednoho skillu nechá jen nejvyšší.
+- `GoalPlan.estimatedMs` sčítá jen známé časy, `unknownSteps` říká, kolik nehotových kroků čas nemá. Nemožný cíl nese důvod: chybějící zdroj, kruh, krok questu, který už minul, nebo level nad maximem.
+- `GoalStep.ready` znamená, že krok není hotový, ale všechno, na čem závisí, už ano. `training` mají jen kroky, které zvyšují level skillu.
+- `slayerTasks` drží úkol od každého mastera, `active` označuje zrovna vybraného.
+- `winnable: false` znamená, že nepřítele nejde zranit nebo je souboj neúměrně dlouhý. Časy a zisky jsou pak nula.
+- `survivalChance` platí pro jeden souboj s plným zdravím a bez jídla. `hardestHitTaken` zahrnuje i zvláštní útoky.
+- Bez zbraně postava bojuje pěstmi. Magic bez vybraného kouzla spočítat nejde a výsledek je `null`.
+
 ## C-05 HTTP API
 Server naslouchá na `127.0.0.1` a savy kontroluje každou sekundu. `/api/events` pošle aktuální situaci hned po připojení. Všechny odpovědi kromě `/api/events` mají obálku `ApiResponse<T>`.
 
@@ -137,15 +158,21 @@ Server naslouchá na `127.0.0.1` a savy kontroluje každou sekundu. `/api/events
 | `GET /api/characters` | – | UC-01 |
 | `GET /api/state` | `character` | UC-01 |
 | `GET /api/items` | – | UC-01 |
+| `GET /api/enemies` | – | UC-09 |
 | `GET /api/events` | `character` | UC-02 |
 | `GET /api/advice/skills` | – | UC-03 |
 | `GET /api/advice/skill` | `character`, `skill`, `metric` | UC-03, UC-06 |
-| `GET /api/advice/next` | `character`, `exclude` (opakovaně) | UC-04 |
+| `GET /api/advice/next` | `character`, `exclude` (opakovaně), `goal` (nepovinný `Goal` jako JSON) | UC-04 |
 | `GET /api/measurements` | `character`, `skill` (nepovinný) | UC-05 |
 | `GET /api/advice/gear` | `character`, `enemy` | UC-07 |
 | `GET /api/advice/upgrades` | `character`, `enemy` | UC-08 |
 | `GET /api/advice/enemies` | `character`, `goal`, `item` (jen pro `goal=drop`) | UC-09 |
+| `GET /api/goals` | `character` | UC-10 |
 | `POST /api/goals/plan` | `character`, tělo `Goal` | UC-10 |
+
+`GET /api/goals` vyjmenuje dungeony a questy, které hra nabízí a hráč je nemá hotové. Zvolený cíl si pamatuje prohlížeč pro každou postavu zvlášť, server ho neukládá. Nesplnitelný cíl není chyba, vrátí se `GoalPlan` se stavem `impossible`.
+
+Rady k boji a plán k cíli trvají i vteřiny, proto se počítají mimo hlavní vlákno a server mezitím odpovídá. Výsledek se pamatuje pro daný save. Když se prohlížeč přestane ptát dřív, než výpočet začne, výpočet se zahodí.
 
 `character` je nepovinný, pokud existuje jediná postava.
 

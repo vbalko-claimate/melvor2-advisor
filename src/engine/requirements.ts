@@ -48,12 +48,39 @@ function checkRequirement(
       return checkStatistic(requirement, state);
     case "anyOf": {
       const results = requirement.options.map((option) => checkRequirement(option, state, data));
-      const [first = "unknown"] = results;
-      return results.every((status) => status === first) ? first : "unknown";
+      if (results.includes("met")) return "met";
+      return results.includes("unknown") ? "unknown" : "unmet";
     }
+    case "questComplete": {
+      const quest = state.quests.find((entry) => entry.quest === requirement.quest);
+      return quest ? toStatus(quest.status === "complete") : "unknown";
+    }
+    case "questStepActive":
+      return checkQuestStep(requirement, state);
+    case "techniqueLevel":
+      return toStatus(techniqueLevel(state, requirement.technique) >= requirement.level);
+    case "itemEquipped":
+      return toStatus(
+        state.equipment.some(
+          ({ item, occupiedByOtherSlot }) => item === requirement.item && !occupiedByOtherSlot,
+        ),
+      );
     case "unsupported":
       return "unknown";
   }
+}
+
+/** Úkoly i kroky jdou po sobě, běží tedy první nehotový. */
+function checkQuestStep(
+  { quest, step, task }: Extract<Requirement, { type: "questStepActive" }>,
+  state: GameState,
+): RequirementStatus {
+  const progress = state.quests.find((entry) => entry.quest === quest);
+  if (!progress) return "unknown";
+  if (progress.status !== "active") return "unmet";
+  const current = progress.steps.findIndex(({ done }) => !done);
+  const running = progress.steps[current]?.tasks.findIndex(({ done }) => !done);
+  return toStatus(current === step && (task === null || running === task));
 }
 
 /** Hodnost určuje podíl bodů za splněné úkoly. Neznámý úkol výsledek rozšíří na rozmezí. */
@@ -71,7 +98,23 @@ export function checkGuildRank(
   return max >= required ? "unknown" : "unmet";
 }
 
-function guildPointShare(guild: Guild, state: GameState): { min: number; max: number } {
+/** Na hodnost se ptají stovky receptů, stav se přitom nemění. */
+const guildShares = new WeakMap<GameState, Map<Guild, PointShare>>();
+
+interface PointShare {
+  min: number;
+  max: number;
+}
+
+function guildPointShare(guild: Guild, state: GameState): PointShare {
+  const shares = guildShares.get(state) ?? new Map<Guild, PointShare>();
+  guildShares.set(state, shares);
+  const share = shares.get(guild) ?? computePointShare(guild, state);
+  shares.set(guild, share);
+  return share;
+}
+
+function computePointShare(guild: Guild, state: GameState): PointShare {
   const completed = new Set(state.completedGuildTasks);
   let total = 0;
   let met = 0;
@@ -98,20 +141,42 @@ function checkCondition(condition: GuildCondition, state: GameState): Requiremen
     case "pet":
       // Bez jediného peta je úkol jistě nesplněný, jinak nevíme, ke kterému skillu pet patří.
       return state.pets.length === 0 ? "unmet" : "unknown";
+    case "techniqueLevel":
+      return toStatus(techniqueLevel(state, condition.technique) >= condition.level);
+    case "techniqueCount": {
+      const trained = state.techniques.filter(({ level }) => (level ?? 1) >= condition.level);
+      return toStatus(trained.length >= condition.count);
+    }
     case "unsupported":
       return "unknown";
   }
 }
 
-function checkStatistic(
+export const techniqueLevel = (state: GameState, technique: GameId): number =>
+  state.techniques.find(({ id }) => id === technique)?.level ?? 1;
+
+/** Statistik jsou tisíce a podmínky se na ně ptají pořád dokola. */
+const statisticIndexes = new WeakMap<GameState["statistics"], Map<string, number>>();
+
+export function statisticValue(state: GameState, statistic: GameId, object: GameId | null): number {
+  let index = statisticIndexes.get(state.statistics);
+  if (!index) {
+    index = new Map();
+    for (const { values } of state.statistics) {
+      for (const entry of values) {
+        const key = `${entry.statistic} ${entry.object}`;
+        if (!index.has(key)) index.set(key, entry.value);
+      }
+    }
+    statisticIndexes.set(state.statistics, index);
+  }
+  return index.get(`${statistic} ${object}`) ?? 0;
+}
+
+const checkStatistic = (
   { statistic, object, value }: StatisticCondition,
   state: GameState,
-): RequirementStatus {
-  const entry = state.statistics
-    .flatMap(({ values }) => values)
-    .find((known) => known.statistic === statistic && known.object === object);
-  return toStatus((entry?.value ?? 0) >= value);
-}
+): RequirementStatus => toStatus(statisticValue(state, statistic, object) >= value);
 
 function checkLevel(state: GameState, skill: GameId, required: number): RequirementStatus {
   const level = state.skills.find(({ id }) => id === skill)?.level;

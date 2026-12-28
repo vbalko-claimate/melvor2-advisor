@@ -2,6 +2,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { GameDataLoader } from "../game-data/index.js";
 import { defaultPaths, findSaves, readSave } from "../save-reader/index.js";
+import { CombatService } from "./combat-service.js";
+import { CombatThread } from "./combat-thread.js";
 import { createAdvisorServer, HOST } from "./http-server.js";
 import { StateService } from "./state-service.js";
 
@@ -22,7 +24,13 @@ const service = new StateService({
 });
 await service.start();
 
-const server = createAdvisorServer(service, fileURLToPath(new URL("../web", import.meta.url)));
+const threads = [new CombatThread(), new CombatThread()] as const;
+const combat = new CombatService(...threads);
+const server = createAdvisorServer(
+  service,
+  combat,
+  fileURLToPath(new URL("../web", import.meta.url)),
+);
 server.on("error", (error: NodeJS.ErrnoException) => {
   const busy = error.code === "EADDRINUSE";
   console.error(busy ? `Port ${values.port} je obsazený, zkus --port.` : "Server se nespustil.");
@@ -34,6 +42,7 @@ server.listen(Number(values.port), HOST, () => {
 
 function shutdown(): void {
   service.stop();
+  for (const thread of threads) thread.stop();
   server.close();
   server.closeAllConnections();
 }

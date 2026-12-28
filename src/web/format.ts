@@ -30,6 +30,7 @@ export function formatDuration(milliseconds: number): string {
   if (minutes < 60) return `${minutes} min`;
   const rest = minutes % 60;
   const hours = Math.floor(minutes / 60);
+  if (hours >= 48) return formatDays(hours);
   return rest && hours < 10 ? `${hours} h ${rest} min` : `${hours} h`;
 }
 
@@ -48,8 +49,12 @@ export function formatAge(milliseconds: number): string {
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
   if (hours < 48) return `${hours} h`;
+  return formatDays(hours);
+}
+
+function formatDays(hours: number): string {
   const days = Math.floor(hours / 24);
-  return days < 5 ? `${days} dny` : `${days} dní`;
+  return days < 5 ? `${days} dny` : `${formatNumber(days)} dní`;
 }
 
 /** Postup k dalšímu levelu. Null na nejvyšším nebo neznámém levelu. */

@@ -47,8 +47,10 @@ Názvy a základní hodnoty akcí odpovídají hře. Postava, její stav, bojov�
 
 ## Co prototyp neukazuje
 - Výběr z více postav, přehled celé banky a loadoutů (UC-01).
-- Zadání vlastního cíle (UC-10); výběr cíle je zatím jen naznačený.
 - Akce s nevyhodnotitelným požadavkem (UC-03).
-- Výběr cíle boje: XP, GP, slayer úkol nebo drop (UC-09).
 
-Tyto části se navrhnou v rámci tasků uvedených u obrazovek.
+Výběr cíle boje (UC-09) prototyp také neukazuje. V appce je pod sestavou: přepínač XP, GP, slayer úkol a předmět, pod ním zvlášť nepřátelé bezpeční bez dozoru a jen s dozorem.
+
+Zadání cíle (UC-10) je v appce pod plánem: přepínač level, předmět, dungeon a quest, výběr a u levelu nebo předmětu číslo. Bez cíle je výběr na obrazovce sám. Nad ním jsou zbývající kroky, hotové jsou sbalené pod nimi. Kroky, které na nic nečekají, mají štítek „na řadě“.
+
+Ostatní části se navrhnou v rámci tasků uvedených u obrazovek.

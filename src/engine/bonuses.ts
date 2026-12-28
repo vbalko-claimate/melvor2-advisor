@@ -1,12 +1,12 @@
 import type { Explanation } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
-import type { Bonuses, GameData, Modifier, Recipe } from "../contracts/game-data.js";
+import type { Bonuses, BonusSource, GameData, Modifier, Recipe } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { checkGuildRank, checkRequirements, combineStatuses } from "./requirements.js";
 import { statLabel } from "./stat-labels.js";
 
 /** Bonus se zdrojem čitelným pro hráče. */
-interface ActiveBonus {
+export interface ActiveBonus {
   source: string;
   modifier: Modifier;
 }
@@ -15,10 +15,14 @@ export interface BonusPool {
   active: ActiveBonus[];
   /** Bonusy, u kterých nejde určit, jestli platí. S `location` jen pro akce v ní. */
   uncertain: { source: string; reason: string; location: GameId | null }[];
+  /** Zdroje s bojovými efekty, které appka neumí započítat. */
+  effects: string[];
 }
 
 /** Globální skupiny statů a stat, kterému u skillu odpovídají. */
-const GLOBAL_STATS: Record<string, string> = {
+export const GLOBAL_STATS: Record<string, string> = {
+  GlobalFlatActionInterval: "FlatInterval",
+  GlobalFlatXpGained: "FlatXPGained",
   GlobalPercentXpGained: "PercentXPGained",
   GlobalPercentActionInterval: "PercentInterval",
 };
@@ -32,17 +36,50 @@ const RECIPE_SCOPES: Record<string, (recipe: Recipe) => GameId | null> = {
 
 /** Posbírá všechny známé aktivní bonusy pro jeden skill. */
 export function collectBonuses(state: GameState, data: GameData, skill: GameId): BonusPool {
-  const pool: BonusPool = { active: [], uncertain: [] };
-  const add = (source: string, { modifiers }: Bonuses, count = 1) => {
+  const worn = collectEquipmentBonuses(state, data);
+  const other = collectOtherBonuses(state, data, skill);
+  return {
+    active: [...worn.active, ...other.active],
+    uncertain: [...worn.uncertain, ...other.uncertain],
+    effects: [...worn.effects, ...other.effects],
+  };
+}
+
+/** Hodnota bonusu po vynásobení úrovní skillu, na kterém závisí. */
+export function scaleModifier(modifier: Modifier, state: GameState, count = 1): Modifier {
+  const { perLevelOf } = modifier;
+  const level = perLevelOf ? state.skills.find(({ id }) => id === perLevelOf)?.level : 1;
+  return {
+    ...modifier,
+    value: modifier.value * count * (level ?? 0),
+    unsupportedCondition: modifier.unsupportedCondition || level == null,
+  };
+}
+
+function startPool(state: GameState) {
+  const pool: BonusPool = { active: [], uncertain: [], effects: [] };
+  const add = (source: string, { modifiers, unsupportedEffects }: Bonuses, count = 1) => {
+    if (unsupportedEffects > 0) pool.effects.push(source);
     for (const modifier of modifiers) {
-      const { perLevelOf } = modifier;
-      const level = perLevelOf ? state.skills.find(({ id }) => id === perLevelOf)?.level : 1;
-      const value = modifier.value * count * (level ?? 0);
-      const unsupportedCondition = modifier.unsupportedCondition || level == null;
-      pool.active.push({ source, modifier: { ...modifier, value, unsupportedCondition } });
+      pool.active.push({ source, modifier: scaleModifier(modifier, state, count) });
     }
   };
+  return { pool, add };
+}
 
+/** Bonusy setů podle počtu nasazených kusů. Vybavení a nářadí se počítají každé zvlášť. */
+function addSets(own: ReadonlySet<GameId>, data: GameData, add: (n: string, b: Bonuses) => void) {
+  for (const { name, items, tiers } of data.setBonuses) {
+    const count = items.filter((id) => own.has(id)).length;
+    for (const { itemCount, bonuses } of tiers) {
+      if (count >= itemCount) add(`${name} (${itemCount} ks)`, bonuses);
+    }
+  }
+}
+
+/** Jen nasazené vybavení a jeho sety. Hledání sestavy mění právě tuhle část. */
+export function collectEquipmentBonuses(state: GameState, data: GameData): BonusPool {
+  const { pool, add } = startPool(state);
   const worn = new Set<GameId>();
   for (const { item: id, occupiedByOtherSlot } of state.equipment) {
     const item = id && !occupiedByOtherSlot ? data.items.get(id) : undefined;
@@ -50,20 +87,25 @@ export function collectBonuses(state: GameState, data: GameData, skill: GameId):
     worn.add(item.id);
     add(item.name, item.equipment.bonuses);
   }
+  addSets(worn, data, add);
+  return pool;
+}
+
+/** Všechno kromě nasazeného vybavení. */
+export function collectOtherBonuses(state: GameState, data: GameData, skill: GameId): BonusPool {
+  const { pool, add } = startPool(state);
+  const tools = new Set<GameId>();
+  const inBank = (id: GameId) => state.bank.some((item) => item.id === id && item.quantity > 0);
   const toolbelt = state.toolbelts.find((entry) => entry.skill === skill);
   for (const { item: id } of toolbelt?.slots ?? []) {
     const item = id ? data.items.get(id) : undefined;
     if (!item?.tool) continue;
-    worn.add(item.id);
+    tools.add(item.id);
     add(item.name, item.tool.bonuses);
   }
-  for (const { name, items, tiers } of data.setBonuses) {
-    const count = items.filter((id) => worn.has(id)).length;
-    for (const { itemCount, bonuses } of tiers) {
-      if (count >= itemCount) add(`${name} (${itemCount} ks)`, bonuses);
-    }
-  }
-  const bait = state.bait ? data.items.get(state.bait) : undefined;
+  addSets(tools, data, add);
+  // Vybraná návnada i jídlo platí, jen dokud jsou v bance.
+  const bait = state.bait && inBank(state.bait) ? data.items.get(state.bait) : undefined;
   if (bait?.bait) add(bait.name, bait.bait);
 
   for (const { id, quantity } of state.shopPurchases) {
@@ -83,7 +125,7 @@ export function collectBonuses(state: GameState, data: GameData, skill: GameId):
     if (prayer) add(`${prayer.name} (modlitba)`, prayer.bonuses);
   }
   const meal = state.food.find(({ entity }) => entity === skill);
-  const food = meal && data.items.get(meal.item);
+  const food = meal && inBank(meal.item) ? data.items.get(meal.item) : undefined;
   if (food?.food) add(`${food.name} (jídlo)`, food.food);
   for (const { name, location, requirements, bonuses } of data.distractions) {
     if (!bonuses.modifiers.some(({ target }) => target?.entity === skill)) continue;
@@ -163,6 +205,18 @@ export class RecipeBonuses {
       if (this.#handled.has(bonus)) continue;
       this.#handled.add(bonus);
       this.applied.push({ source, stat, value: modifier.value });
+    }
+    return total;
+  }
+
+  /** Bonus mimo společný seznam, např. od techniky. Zapíše se jen jednou. */
+  extra({ name, bonuses }: BonusSource, stat: string): number {
+    let total = 0;
+    for (const modifier of bonuses.modifiers) {
+      if (modifier.stat.name !== stat) continue;
+      total += modifier.value;
+      const known = this.applied.some((entry) => entry.source === name && entry.stat === stat);
+      if (!known) this.applied.push({ source: name, stat, value: modifier.value });
     }
     return total;
   }

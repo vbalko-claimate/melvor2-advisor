@@ -1,9 +1,18 @@
 import type { Diagnostic, GameId, Quantity } from "../contracts/common.js";
 import type {
+  Attack,
+  AttackChance,
+  AttackDamage,
+  AttackStance,
   Bonuses,
   BonusSource,
+  CombatArea,
+  CombatRules,
+  CombatStyleRules,
   CurrencyReward,
+  DamageRatings,
   Distraction,
+  Dungeon,
   Enemy,
   EquipmentInfo,
   GameData,
@@ -11,14 +20,21 @@ import type {
   GuildCondition,
   GuildTask,
   Item,
+  ItemOffer,
+  ItemOrigin,
+  LevelRatio,
+  Matchup,
   Modifier,
   Obstacle,
   Product,
   ProductGroup,
+  Quest,
+  QuestGoal,
   Recipe,
   RecipeKind,
   Requirement,
   SetBonus,
+  Spell,
   StatisticCondition,
 } from "../contracts/game-data.js";
 import { Source, SourceShapeError } from "./source.js";
@@ -40,12 +56,8 @@ const SKILLS: readonly { skill: string; type: string; kind: RecipeKind }[] = [
   { skill: "Astrology", type: "AstrologyConstellation", kind: "astrology" },
 ];
 
-const HERBLORE_PHASES = [
-  "BasePreparingInterval",
-  "BaseHeatingInterval",
-  "BaseStirringInterval",
-  "BaseBottlingInterval",
-];
+/** Kolik lahviček dá jeden uvařený kotlík. */
+const BOTTLES_PER_BREW = 10;
 
 /** Převede zdrojový JSON na `GameData`. Vadný objekt vynechá a ohlásí. */
 export function normalizeGameData(json: unknown, sourceFingerprint: string): GameData {
@@ -127,6 +139,35 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
     recipes.set(agility, own);
   }
 
+  /** Vzácný druh se občas chytí místo běžného zvířete a dá něco navíc. */
+  function readRareSpecies(): ItemOrigin[] {
+    const species = collect("HuntingAnimalSpecies", (source) => source);
+    const byAnimal = collect("HuntingAnimal", (source): ItemOrigin[] => {
+      const chance = source.number("BaseRareSpeciesChance");
+      const options = source.objects("RareSpecies");
+      const total = options.reduce((sum, entry) => sum + entry.number("Weight"), 0);
+      return options.flatMap((entry) => {
+        const id = ref(entry, "Species");
+        const own = species.get(id);
+        if (!own) return [];
+        const share = (chance * entry.number("Weight")) / total;
+        return {
+          type: "gather",
+          id,
+          name: `${source.string("DisplayName")}, vzácný druh ${own.string("DisplayName")}`,
+          skill: gameId(`${namespace}:Hunting`),
+          products: own.objects("ExtraProducts").map((product) => ({
+            id: ref(product, "Item"),
+            quantity: product.number("Quantity") * product.number("Chance") * share,
+          })),
+          costs: [],
+          requirements: [...readRequirements(source), ...readRequirements(own)],
+        };
+      });
+    });
+    return [...byAnimal.values()].flat();
+  }
+
   function readDistractions(): Distraction[] {
     const known = collect("ThievingDistraction", (source) => source);
     const byLocation = collect("ThievingLocation", (source, location) =>
@@ -186,15 +227,69 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
     return guilds;
   }
 
+  function readCombat(): CombatRules {
+    const matchups = (type: string, dimension: Matchup["dimension"], key: string) =>
+      collect(type, (source, id) => readMatchup(source, id, dimension, key)).values();
+    const slotTypes = collect("EquipmentSlot", (source) => ref(source, "FitsType"));
+    const used = config.optional(`${namespace}:Combat`)?.objects("EquipmentSlots") ?? [];
+    const books = collect("SpellBook", (source) => readRequirements(source));
+    return {
+      slots: used.flatMap((entry) => {
+        const id = ref(entry, "Id");
+        const type = slotTypes.get(id);
+        return type ? [{ id, type }] : [];
+      }),
+      styles: collect("CombatStyle", readCombatStyle),
+      stances: collect("AttackStance", readStance),
+      weaponStances: collect("WeaponType", (source) => source.strings("Stances").map(gameId)),
+      stats: collect("CombatStat", (source) => ({
+        isPercent: source.isTrue("IsPercent"),
+        allowNegative: source.isTrue("AllowNegative"),
+      })),
+      spells: collect("MagicSpell", (source, id) => {
+        const book = books.get(ref(source, "Book"));
+        if (!book) throw new SourceShapeError("Book: neznámá kniha kouzel");
+        return readSpell(source, id, book);
+      }),
+      attacks: collect("Attack", readAttack),
+      passives: collect("CombatPassive", (source, id) => ({
+        id,
+        name: source.string("DisplayName"),
+        bonuses: readBonuses(source.optional("Modifiers")),
+      })),
+      areas: collect("CombatArea", readArea),
+      matchups: [
+        ...matchups("CombatTriangleBonus", "style", "Style"),
+        ...matchups("ElementalBonus", "element", "Element"),
+      ],
+    };
+  }
+
   return {
     sourceFingerprint,
     items: collect("Item", readItem),
     recipes,
     enemies: collect("Enemy", readEnemy),
+    combat: readCombat(),
     setBonuses: [...collect("EquipmentSetBonus", readSetBonus).values()],
     shopPurchases: collect("ShopPurchase", (source, id) =>
       readBonusSource(source, id, source.optional("Provides")?.optional("Bonuses") ?? null),
     ),
+    offers: [
+      ...collect("ShopPurchase", readShopOffer).values(),
+      ...collect("ItemUpgrade", readUpgrade).values(),
+    ],
+    origins: [
+      ...ORIGINS.flatMap(({ type, skill }) => [
+        ...collect(type, (source, id) =>
+          readOrigin(source, id, gameId(`${namespace}:${skill}`)),
+        ).values(),
+      ]),
+      ...readRareSpecies(),
+      ...[...collect("Item", readChest).values()].flatMap((chest) => chest ?? []),
+    ],
+    dungeons: collect("Dungeon", readDungeon),
+    quests: collect("Quest", readQuest),
     pets: collect("Pet", (source, id) => readBonusSource(source, id, source.optional("Bonuses"))),
     astrologyNodes: collect("AstrologyNode", (source, id) => ({
       ...readBonusSource(source, id, source.optional("Bonuses")),
@@ -203,6 +298,21 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
     prayers: collect("Prayer", (source, id) =>
       readBonusSource(source, id, source.optional("Bonuses")),
     ),
+    techniques: collect("AgilityTechnique", (source, id) => ({
+      id,
+      name: source.string("DisplayName"),
+      bonuses: {
+        modifiers: source.objects("DifficultyMetBonuses").map(readComponentModifier),
+        unsupportedEffects: 0,
+      },
+      requirements: readRequirements(source, "UnlockRequirements"),
+      levelCap: source.number("LevelCap"),
+    })),
+    slayerMasters: collect("SlayerMaster", (source, id) => ({
+      id,
+      name: source.string("DisplayName"),
+      requirements: readRequirements(source, "UnlockRequirements"),
+    })),
     distractions: readDistractions(),
     guilds: readGuilds(),
     diagnostics,
@@ -215,7 +325,8 @@ function readItem(source: Source, id: GameId): Item {
   const weapon = capabilities?.optional("MelvorBase:Weapon") ?? null;
   const tool = capabilities?.optional("MelvorBase:Toolbelt");
   const bait = capabilities?.optional("MelvorBase:FishingBait");
-  const food = capabilities?.optional("MelvorBase:Food")?.optional("Bonuses");
+  const edible = capabilities?.optional("MelvorBase:Food");
+  const food = edible?.optional("Bonuses");
   const price = source.optional("SellsFor");
   return {
     id,
@@ -232,6 +343,7 @@ function readItem(source: Source, id: GameId): Item {
       : null,
     bait: bait ? readBonuses(bait.optional("Bonuses")) : null,
     food: food ? readBonuses(food.optional("Modifiers")) : null,
+    healing: edible?.number("BaseHealing") ?? null,
   };
 }
 
@@ -259,6 +371,8 @@ function readGuildTask(
 const STATISTIC_OBJECTS: Record<string, string> = {
   "MelvorBase:AgilityCourseStatistic": "Course",
   "MelvorBase:AstrologyEventStatistic": "Event",
+  "MelvorBase:DungeonStatistic": "Dungeon",
+  "MelvorBase:EnemyStatistic": "Enemy",
   "MelvorBase:HuntingAnimalSpecies": "Species",
   "MelvorBase:HuntingAnimalStatistic": "Animal",
   "MelvorBase:ItemStatistic": "Item",
@@ -296,7 +410,18 @@ function readGuildCondition(
       return nodes("major");
     case "MelvorBase:AstrologyMinorNodeUnlockCount":
       return nodes("minor");
-    // Úkoly podle technik zůstávají neznámé: levely technik nejsou ověřené.
+    case "MelvorBase:AgilityTechniqueLevel":
+      return {
+        type: "techniqueLevel",
+        technique: ref(data, "Technique"),
+        level: data.number("Level"),
+      };
+    case "MelvorBase:AgilityNumTechniquesLevel":
+      return {
+        type: "techniqueCount",
+        count: data.number("NumTechniques"),
+        level: data.number("Level"),
+      };
     case "MelvorBase:Level":
       return {
         type: "level",
@@ -328,8 +453,12 @@ function readEquipment(source: Source, weapon: Source | null): EquipmentInfo {
     occupiesSlots: source.strings("OccupiesSlots").map(gameId),
     requirements: readRequirements(source),
     stats: readStats(source),
+    ratings: readRatings(source),
     bonuses: readBonuses(source.optional("Bonuses")),
     weaponType: weapon && optionalRef(weapon, "Type"),
+    damageType: weapon && optionalRef(weapon, "DamageType"),
+    element: weapon ? readElement(weapon) : null,
+    attacks: readAttackChances(source),
     ammoType: optionalRef(source, "AmmoType"),
     requiredAmmoType: weapon && optionalRef(weapon, "RequiredAmmoType"),
   };
@@ -348,6 +477,7 @@ function readRecipe(source: Source, id: GameId, skill: GameId, kind: RecipeKind)
     location: optionalRef(source, "Location"),
     baseExperience: source.number("BaseExperience"),
     intervalMs: readInterval(source, kind),
+    brewing: readBrewing(source, kind),
     steps: steps > 0 ? steps : null,
     ingredients: readIngredients(source),
     products: readProducts(source, kind),
@@ -355,7 +485,7 @@ function readRecipe(source: Source, id: GameId, skill: GameId, kind: RecipeKind)
     requirements: [
       ...readRequirements(source),
       ...readRequirements(source, "AccessRequirements"),
-      ...readAlternatives(source, "SecondaryRequirements"),
+      ...readRequirements(source, "SecondaryRequirements"),
       // Kdy hra akci vůbec ukáže, např. jen během questu.
       ...readRequirements(source, "DisplayRequirements"),
     ],
@@ -377,7 +507,7 @@ function readCourse(
   id: GameId,
   skill: GameId,
   named: boolean,
-  known: ReadonlyMap<GameId, Obstacle & { intervalMs: number }>,
+  known: ReadonlyMap<GameId, Obstacle>,
 ): Recipe {
   const own = path.strings("Obstacles").map((obstacle) => {
     const found = known.get(gameId(obstacle));
@@ -397,6 +527,7 @@ function readCourse(
     location: optionalRef(course, "Location"),
     baseExperience: path.number("BaseExperience"),
     intervalMs: { min: interval, max: interval },
+    brewing: null,
     steps: own.length,
     ingredients: cost ? readQuantities(cost) : [],
     // Odměna může padnout za každou překážku.
@@ -412,7 +543,7 @@ function readCourse(
     requirements: [...readRequirements(course), ...readRequirements(course, "DisplayRequirements")],
     nodeHealth: null,
     difficulty: null,
-    obstacles: own.map(({ technique, difficulty, isTrap }) => ({ technique, difficulty, isTrap })),
+    obstacles: own,
   };
 }
 
@@ -420,11 +551,22 @@ function readInterval(source: Source, kind: RecipeKind): Recipe["intervalMs"] {
   if (kind === "fishing") {
     return { min: source.number("BaseMinInterval"), max: source.number("BaseMaxInterval") };
   }
-  const interval =
-    kind === "herblore"
-      ? HERBLORE_PHASES.reduce((sum, phase) => sum + source.number(phase), 0)
-      : source.number("BaseInterval");
+  const phases = readBrewing(source, kind);
+  const interval = phases
+    ? (phases.preparing + phases.heating + phases.stirring) / phases.bottles + phases.bottling
+    : source.number("BaseInterval");
   return { min: interval, max: interval };
+}
+
+function readBrewing(source: Source, kind: RecipeKind): Recipe["brewing"] {
+  if (kind !== "herblore") return null;
+  return {
+    preparing: source.number("BasePreparingInterval"),
+    heating: source.number("BaseHeatingInterval"),
+    stirring: source.number("BaseStirringInterval"),
+    bottling: source.number("BaseBottlingInterval"),
+    bottles: BOTTLES_PER_BREW,
+  };
 }
 
 function readIngredients(source: Source): Quantity[] {
@@ -491,6 +633,164 @@ function readRecipeCurrency(source: Source, kind: RecipeKind): CurrencyReward[] 
   return [{ currency: id, minQuantity: amount, maxQuantity: amount, chance: 1 }];
 }
 
+/** Skilly bez modelu, ze kterých jde aspoň přečíst, co dávají. */
+const ORIGINS = [
+  { type: "FarmingRecipe", skill: "Farming" },
+  { type: "GrainMillRecipe", skill: "Farming" },
+  { type: "RanchingAnimal", skill: "Ranching" },
+  { type: "HuntingAnimal", skill: "Hunting" },
+] as const;
+
+function readOrigin(source: Source, id: GameId, skill: GameId): ItemOrigin {
+  const single = source.optional("Product");
+  const ingredients = source.optional("Ingredients")?.objects("Items") ?? [];
+  return {
+    type: "gather",
+    id,
+    // Jen zvířata v Ranchingu mají jednotné a množné číslo.
+    name: source.has("ProductInterval")
+      ? source.object("DisplayName").string("Singular")
+      : source.string("DisplayName"),
+    skill,
+    products: [...(single ? [single] : []), ...source.objects("Products")].map((entry) => ({
+      id: ref(entry, "Item"),
+      quantity: entry.number("Quantity") * (entry.has("Chance") ? entry.number("Chance") : 1),
+    })),
+    costs: ingredients.map((entry) => quantity(entry, "Item")),
+    requirements: [...readRequirements(source), ...readRequirements(source, "DisplayRequirements")],
+  };
+}
+
+function readChest(source: Source, id: GameId): ItemOrigin | null {
+  const chest = source.optional("Capabilities")?.optional("MelvorBase:Openable");
+  if (!chest) return null;
+  const table = chest.objects("DropTable");
+  const total = table.reduce((sum, entry) => sum + entry.number("Weight"), 0);
+  return {
+    type: "chest",
+    id,
+    name: source.object("DisplayName").string("Singular"),
+    skill: null,
+    products: [
+      ...chest.objects("AlwaysDrops").map((entry) => quantity(entry, "Item")),
+      ...table.map((entry) => averageOf(entry, entry.number("Weight") / total)),
+    ],
+    costs: [{ id, quantity: 1 }],
+    requirements: readRequirements(chest),
+  };
+}
+
+const averageOf = (entry: Source, chance: number): Quantity => ({
+  id: ref(entry, "Item"),
+  quantity: ((entry.number("MinQuantity") + entry.number("MaxQuantity")) / 2) * chance,
+});
+
+function readDungeon(source: Source, id: GameId): Dungeon {
+  const rewards = source.object("Rewards");
+  return {
+    id,
+    name: source.string("DisplayName"),
+    darkness: source.number("Darkness"),
+    requirements: readRequirements(source, "UnlockRequirements"),
+    waves: source.objects("Enemies").map((wave) => ({
+      enemies: wave
+        .objects("Enemies")
+        .map((entry) => ({ enemy: ref(entry, "Enemy"), weight: entry.number("Weight") })),
+      count: wave.number("Count"),
+    })),
+    rewards: [
+      ...rewards.objects("FixedItems").map((entry) => averageOf(entry, 1)),
+      ...rewards.objects("ItemTables").flatMap((table) => {
+        const entries = table.objects("Table");
+        const total = entries.reduce((sum, entry) => sum + entry.number("Weight"), 0);
+        const chance = table.number("Chance") / total;
+        return entries.map((entry) => averageOf(entry, entry.number("Weight") * chance));
+      }),
+    ],
+  };
+}
+
+function readQuest(source: Source, id: GameId): Quest {
+  return {
+    id,
+    name: source.string("DisplayName"),
+    requirements: readRequirements(source),
+    steps: source.objects("Steps").map((step) => ({
+      id: step.string("Id"),
+      tasks: step.objects("TasksInOrder").map((task) => ({
+        id: task.string("Id"),
+        goals: task.objects("Goals").map(readQuestGoal),
+        conditions: readRequirements(task, "ConditionGoals"),
+        costs: readCosts(task),
+      })),
+    })),
+  };
+}
+
+function readQuestGoal(source: Source): QuestGoal {
+  const data = source.object("Data");
+  const goal = { id: data.string("Id"), count: data.number("MaxProgress") };
+  const skill = ref(data.object("Component"), "Entity");
+  const recipe = (key = "Recipe") =>
+    ({ ...goal, type: "recipe", skill, recipe: ref(data, key), perOutput: false }) as const;
+  switch (source.string("Type")) {
+    case "MelvorBase:ActionGainItem":
+      return { ...goal, type: "item", skill, item: ref(data, "Item") };
+    case "MelvorBase:CombatKillEnemy":
+      return {
+        ...goal,
+        type: "kill",
+        enemy: ref(data, "Enemy"),
+        style: optionalRef(data, "PlayerCombatStyle"),
+      };
+    case "MelvorBase:ArtisanCreateRecipe":
+      if (!data.has("Recipe")) return { ...goal, type: "other", skill, object: null };
+      return { ...recipe(), perOutput: data.isTrue("UseOutputQuantity") };
+    case "MelvorBase:FiremakingBurnRecipe":
+    case "MelvorBase:WoodcuttingCutTree":
+      return recipe();
+    case "MelvorBase:MiningMineRock":
+      return data.has("Recipe") ? recipe() : { ...goal, type: "other", skill, object: null };
+    case "MelvorBase:ThievingPickpocketTarget":
+      return recipe("Target");
+    case "MelvorBase:CompleteDungeon":
+      return { ...goal, type: "dungeon", dungeon: ref(data, "Dungeon") };
+    default: {
+      const key = ["Recipe", "Animal", "Course", "Event"].find((name) => data.has(name));
+      return { ...goal, type: "other", skill, object: key ? ref(data, key) : null };
+    }
+  }
+}
+
+function readShopOffer(source: Source, id: GameId): ItemOffer {
+  const items = source.optional("Provides")?.objects("Items") ?? [];
+  return {
+    id,
+    type: "shop",
+    items: items.map((entry) => quantity(entry, "Item")),
+    costs: readCosts(source),
+    requirements: readRequirements(source),
+  };
+}
+
+function readUpgrade(source: Source, id: GameId): ItemOffer {
+  return {
+    id,
+    type: "upgrade",
+    items: [{ id: ref(source, "UpgradedItem"), quantity: source.number("QuantityPerUpgrade") }],
+    costs: readCosts(source),
+    requirements: readRequirements(source),
+  };
+}
+
+function readCosts(source: Source): Quantity[] {
+  const costs = source.optional("Costs");
+  return [
+    ...(costs?.objects("Items") ?? []).map((entry) => quantity(entry, "Item")),
+    ...(costs?.objects("Currencies") ?? []).map((entry) => quantity(entry, "Currency")),
+  ];
+}
+
 function readEnemy(source: Source, id: GameId): Enemy {
   const drops = source.object("Drops");
   return {
@@ -500,8 +800,14 @@ function readEnemy(source: Source, id: GameId): Enemy {
       .objects("Levels")
       .map((e) => ({ id: ref(e, "Key"), quantity: e.number("Value") })),
     stats: readStats(source),
+    ratings: readRatings(source),
     damageType: ref(source, "DamageType"),
     element: ref(source, "Element"),
+    stances: source
+      .objects("Stances")
+      .map((entry) => ({ stance: ref(entry, "Stance"), weight: entry.number("Weight") })),
+    attacks: readAttackChances(source),
+    passives: source.strings("Passives").map(gameId),
     requirements: readRequirements(source),
     drops: [
       ...drops.objects("FixedItems").map((entry) => rangeProduct(entry, 1)),
@@ -531,21 +837,169 @@ function readStats(source: Source): Quantity[] {
   return stats.objects("Stats").map((e) => ({ id: ref(e, "Stat"), quantity: e.number("Value") }));
 }
 
-/** Celý seznam platí, jen když se možnosti shodnou, význam `IsOr` ověřený není. */
-function readAlternatives(source: Source, key: string): Requirement[] {
-  const options = source.objects(key).map((entry) => readRequirement(entry, true));
-  return options.length > 0 ? [{ type: "anyOf", options }] : [];
+function readRatings(source: Source): DamageRatings {
+  const stats = source.optional("Stats");
+  const read = (key: string) =>
+    (stats?.objects(key) ?? []).map((entry) => ({
+      id: ref(entry, "DamageType"),
+      quantity: entry.number("Value"),
+    }));
+  return { power: read("PowerRatings"), protection: read("ProtectionRatings") };
 }
 
+function readAttackChances(source: Source): AttackChance[] {
+  return source
+    .objects("Attacks")
+    .map((entry) => ({ attack: ref(entry, "Attack"), chance: entry.number("Chance") }));
+}
+
+/** Víc živlů najednou appka neumí, v datech zatím nejsou. */
+function readElement(weapon: Source): GameId | null {
+  const [element, ...others] = weapon.strings("Elements");
+  if (others.length > 0) throw new SourceShapeError("Elements: zbraň má víc živlů");
+  return element ? gameId(element) : null;
+}
+
+function readCombatStyle(source: Source): CombatStyleRules {
+  const formula = source.object("MaxHitFormula");
+  const data = formula.object("Data");
+  const levels = readLevelRatios(data, "Levels");
+  const type = formula.string("Type");
+  if (type !== "MelvorBase:StrengthBonus" && type !== "MelvorBase:DamageBonus") {
+    throw new SourceShapeError(`MaxHitFormula: neznámý typ ${type}`);
+  }
+  return {
+    accuracyLevels: readLevelRatios(source, "AccuracyRatingLevels"),
+    evasionLevels: readLevelRatios(source, "EvasionLevels"),
+    maxHit:
+      type === "MelvorBase:StrengthBonus"
+        ? { type: "strength", stat: ref(data, "StrengthBonusStat"), levels }
+        : {
+            type: "spell",
+            stat: ref(data, "MaxHitStat"),
+            bonusStat: ref(data, "DamageBonusStat"),
+            levels,
+          },
+    intervalStat: ref(source, "AttackIntervalStat"),
+    armourStat: ref(source, "ArmourStat"),
+    wardStat: ref(source, "MaxWardStat"),
+    hitpointsLevel: ref(source, "MaxHitpointsLevel"),
+    usesSpells: source.isTrue("UsesSpells"),
+  };
+}
+
+function readLevelRatios(source: Source, key: string): LevelRatio[] {
+  return source
+    .objects(key)
+    .map((entry) => ({ level: ref(entry, "Level"), ratio: entry.number("Ratio") }));
+}
+
+function readStance(source: Source, id: GameId): AttackStance {
+  return {
+    id,
+    name: source.string("DisplayName"),
+    style: ref(source, "CombatStyle"),
+    accuracyStat: ref(source, "AccuracyStat"),
+    evasionStat: ref(source, "EvasionStat"),
+    experience: source.objects("ExperienceGain").map((entry) => ({
+      skill: ref(entry.object("Component"), "Entity"),
+      perDamage: entry.number("ExperiencePerDamage"),
+    })),
+    bonuses: readBonuses(source.optional("Bonuses")),
+  };
+}
+
+function readSpell(source: Source, id: GameId, book: Requirement[]): Spell {
+  return {
+    id,
+    name: source.string("DisplayName"),
+    element: ref(source, "Element"),
+    stats: readStats(source),
+    ratings: readRatings(source),
+    runes: source
+      .objects("RuneCosts")
+      .map((entry) => ({ id: ref(entry, "Item"), quantity: entry.number("Quantity") })),
+    requirements: [...book, ...readRequirements(source, "UnlockRequirements")],
+    attack: optionalRef(source, "AttackOverride"),
+  };
+}
+
+function readAttack(source: Source, id: GameId): Attack {
+  return {
+    id,
+    name: source.string("DisplayName"),
+    unavoidable: !source.isTrue("IsAvoidable"),
+    hits: source.objects("Hits").flatMap((hit) => {
+      const damage = hit.objects("Damage").map((entry): AttackDamage => {
+        const formula = entry.object("Formula");
+        const type = formula.string("Type");
+        const own = entry.string("Character") === "Attacker";
+        if (own && type === "MelvorBase:NormalDamage") {
+          return { type: "normal", percent: formula.object("Data").number("Percent") };
+        }
+        if (own && type === "MelvorBase:MaxHit") {
+          return { type: "maxHit", percent: formula.object("Data").number("Percent") };
+        }
+        return { type: "unsupported", percent: 0 };
+      });
+      return Array.from({ length: hit.number("Count") }, () => ({
+        damage,
+        delayMs: hit.number("Interval"),
+      }));
+    }),
+    unsupportedEffects: source.length("PreHitEffects") + source.length("OnHitEffects"),
+  };
+}
+
+function readArea(source: Source, id: GameId): CombatArea {
+  return {
+    id,
+    name: source.string("DisplayName"),
+    enemies: source.strings("Enemies").map(gameId),
+    darkness: source.number("Darkness"),
+    passives: source.strings("Passives").map(gameId),
+    hasEffect: source.has("Effect"),
+    requirements: readRequirements(source, "UnlockRequirements"),
+  };
+}
+
+function readMatchup(
+  source: Source,
+  id: GameId,
+  dimension: Matchup["dimension"],
+  key: string,
+): Matchup {
+  return {
+    id,
+    name: source.string("DisplayName"),
+    dimension,
+    player: ref(source, `Player${key}`),
+    enemy: ref(source, `Enemy${key}`),
+    bonuses: readBonuses(source.optional("Bonuses")),
+  };
+}
+
+/** Podmínka s `IsOr` tvoří s předchozí skupinu „nebo“. Na začátku seznamu se pojí s další. */
 function readRequirements(source: Source, key = "Requirements"): Requirement[] {
-  return source.objects(key).map((entry) => readRequirement(entry));
+  const groups: Requirement[][] = [];
+  let joinNext = false;
+  for (const [index, entry] of source.objects(key).entries()) {
+    const isOr = entry.object("Data").isTrue("IsOr");
+    const requirement = readRequirement(entry);
+    const last = groups.at(-1);
+    if (last && (isOr || joinNext)) last.push(requirement);
+    else groups.push([requirement]);
+    joinNext = index === 0 && isOr;
+  }
+  return groups.flatMap((options) =>
+    options.length > 1 ? [{ type: "anyOf", options } as const] : options,
+  );
 }
 
-function readRequirement(entry: Source, ignoreOr = false): Requirement {
+function readRequirement(entry: Source): Requirement {
   const sourceType = entry.string("Type");
   const data = entry.object("Data");
   const entity = () => ref(data.object("Component"), "Entity");
-  if (data.isTrue("IsOr") && !ignoreOr) return { type: "unsupported", sourceType };
   const statistic = readStatistic(sourceType, data);
   if (statistic) return statistic;
   switch (sourceType) {
@@ -561,6 +1015,25 @@ function readRequirement(entry: Source, ignoreOr = false): Requirement {
       return { type: "masteryGuildRank", skill: entity(), rank: ref(data, "Rank") };
     case "MelvorBase:ToolbeltItemEquipped":
       return { type: "toolEquipped", skill: entity(), item: ref(data, "Item") };
+    case "MelvorBase:QuestComplete":
+      return { type: "questComplete", quest: ref(data, "Quest") };
+    case "MelvorBase:QuestStepActive":
+      // Nesplněný cíl uvnitř úkolu appka nevyhodnocuje.
+      if (data.has("GoalIdIncomplete")) return { type: "unsupported", sourceType };
+      return {
+        type: "questStepActive",
+        quest: ref(data, "Quest"),
+        step: data.number("Step"),
+        task: data.has("Task") ? data.number("Task") : null,
+      };
+    case "MelvorBase:AgilityTechniqueLevel":
+      return {
+        type: "techniqueLevel",
+        technique: ref(data, "Technique"),
+        level: data.number("Level"),
+      };
+    case "MelvorBase:EquipmentItemEquipped":
+      return { type: "itemEquipped", item: ref(data, "Item") };
     default:
       return { type: "unsupported", sourceType };
   }

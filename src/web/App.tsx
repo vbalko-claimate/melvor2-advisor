@@ -3,12 +3,21 @@ import type { GameState } from "../contracts/game-state.js";
 import type { ApiFailure } from "./api.js";
 import { Bank } from "./Bank.js";
 import { Character } from "./Character.js";
+import { Equipment } from "./Equipment.js";
 import { formatAge, formatNumber, nameFromId } from "./format.js";
+import { Goals } from "./Goals.js";
 import { Now } from "./Now.js";
 import { Skills } from "./Skills.js";
 import { type CharacterView, useCharacter } from "./use-character.js";
 
-const VIEWS = { ted: "Teď", postava: "Postava", skilly: "Skilly", banka: "Banka" } as const;
+const VIEWS = {
+  ted: "Teď",
+  postava: "Postava",
+  skilly: "Skilly",
+  vybaveni: "Vybavení",
+  cile: "Cíle",
+  banka: "Banka",
+} as const;
 type View = keyof typeof VIEWS;
 
 export function App() {
@@ -53,6 +62,12 @@ export function App() {
           {state && view === "postava" && <Character state={state} items={items} />}
           {state && view === "skilly" && (
             <Skills key={state.characterId} state={state} items={items} />
+          )}
+          {state && view === "vybaveni" && (
+            <Equipment key={state.characterId} state={state} items={items} />
+          )}
+          {state && view === "cile" && (
+            <Goals key={state.characterId} state={state} items={items} />
           )}
           {state && view === "banka" && (
             <Bank bank={state.bank} tabs={state.bankTabs} items={items} />

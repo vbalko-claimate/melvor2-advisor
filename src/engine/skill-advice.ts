@@ -9,7 +9,7 @@ import { paceModel } from "./pace.js";
 const EVENTS = "dočasné události";
 const BONFIRE = "oheň z Firemakingu";
 const UNREAD_BY_SKILL: Record<GameId, string[]> = {
-  "MelvorBase:Agility": ["pády z překážek", "bonusy technik"],
+  "MelvorBase:Agility": ["zranění při pádu", "zkratky na trati"],
   "MelvorBase:Astrology": ["odměny a bonusy z událostí na obloze"],
   "MelvorBase:Beastcrafting": ["obětování výrobků (Astral Offerings)"],
   "MelvorBase:Smithing": ["obětování výrobků (Sacrificial Anvil), které dá v průměru o 5 % víc XP"],
@@ -18,15 +18,13 @@ const UNREAD_BY_SKILL: Record<GameId, string[]> = {
 /** Kratší výroba za hlavní radu nestojí. */
 const MIN_SUPPLIES_MS = 10 * 60_000;
 
-const COMBAT = "Boj rádce zatím neumí.";
+const COMBAT = "S bojem poradí obrazovka Vybavení.";
 const PASSIVE = "Roste na pozadí při jiné činnosti, takže nejde srovnat přes XP za hodinu.";
 /** Proč skill nemá model. */
 const WITHOUT_MODEL: Record<GameId, string> = {
   "MelvorBase:Attack": COMBAT,
   "MelvorBase:Defence": COMBAT,
   "MelvorBase:Farming": PASSIVE,
-  "MelvorBase:Herblore":
-    "Skutečný čas vaření lektvarů je mnohem kratší než součet fází z herních dat a pravidlo zatím neznám.",
   "MelvorBase:Hitpoints": COMBAT,
   "MelvorBase:Hunting":
     "Stopování a pasti mají náhodné kroky a opakované pokusy. Výpočet zatím není na čem ověřit.",
@@ -34,7 +32,7 @@ const WITHOUT_MODEL: Record<GameId, string> = {
   "MelvorBase:Prayer": COMBAT,
   "MelvorBase:Ranching": PASSIVE,
   "MelvorBase:Ranged": COMBAT,
-  "MelvorBase:Slayer": COMBAT,
+  "MelvorBase:Slayer": "Roste za slayer úkoly. Ty se losují, takže čas odhadnout nejde.",
   "MelvorBase:Strength": COMBAT,
 };
 

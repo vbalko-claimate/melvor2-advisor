@@ -21,7 +21,7 @@ export interface GameState {
   shopPurchases: Quantity[];
   /** Odemčení peti. */
   pets: GameId[];
-  /** Techniky z Agility. Level počítá se stejnou křivkou jako skilly, což ověřené není. */
+  /** Techniky z Agility. Mají vlastní křivku levelů. */
   techniques: SkillState[];
   /** Odemčené uzly astrologie. */
   astrologyNodes: GameId[];
@@ -33,6 +33,14 @@ export interface GameState {
   food: { entity: GameId; item: GameId }[];
   /** Zapnuté modlitby. */
   prayers: GameId[];
+  /** Zvolený postoj podle typu zbraně. */
+  stances: { weaponType: GameId; stance: GameId }[];
+  /** Kouzlo připravené k boji. Null bez kouzelné zbraně. */
+  spell: GameId | null;
+  /** Úkoly od slayer masterů. Každý master drží nejvýš jeden. */
+  slayerTasks: SlayerTask[];
+  /** Questy, které hra opravdu nabízí. Rozpracované questy z dat tu chybí. */
+  quests: QuestProgress[];
   /** Oheň z Firemakingu. Null, pokud to ze savu nejde určit. */
   bonfireLit: boolean | null;
   statistics: SkillStatistics[];
@@ -40,6 +48,27 @@ export interface GameState {
   activeAction: ActiveAction | null;
   /** Části, které se nepodařilo přečíst. Prázdné pole znamená úplné čtení. */
   diagnostics: Diagnostic[];
+}
+
+export interface QuestProgress {
+  quest: GameId;
+  status: "waiting" | "active" | "complete";
+  steps: { id: string; done: boolean; tasks: QuestTaskProgress[] }[];
+}
+
+export interface QuestTaskProgress {
+  id: string;
+  done: boolean;
+  goals: { id: string; progress: number; done: boolean }[];
+}
+
+export interface SlayerTask {
+  master: GameId;
+  enemy: GameId;
+  killed: number;
+  total: number;
+  /** Master, kterého má hráč zrovna vybraného. */
+  active: boolean;
 }
 
 /** Součty, které si hra vede od začátku postavy. */

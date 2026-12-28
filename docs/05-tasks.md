@@ -10,7 +10,7 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
 - [x] **T-01 Nástroje projektu** · S · závisí na: –
   - `typescript` už je; doplnit testovací nástroj, lint a CI.
   - Hotovo: `typecheck` a testy běží jedním příkazem lokálně i v CI.
-- [ ] **T-02 Licenční podmínky hry** · S · závisí na: –
+- [x] **T-02 Licenční podmínky hry** · S · závisí na: –
   - Přečíst EULA hry a zapsat, co platí pro čtení dat a dekompilaci.
   - Hotovo: rozhodnutí je v plánu; určuje postup v T-23.
 
@@ -73,26 +73,36 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
 - [x] **T-21 Zbývající zdroje bonusů** · L · T-14 · UC-07
   - Peti, obchod, astrologie, agility, modlitby, lektvary.
   - Hotovo: `notApplied` obsahuje jen podmíněné a zdokumentované výjimky.
-- [ ] **T-22 Kontrolní sada soubojů** · S · T-07 · UC-07
-  - Zapsat z hry max hit a šanci na zásah pro různé styly a nepřátele.
+- [x] **T-22 Kontrolní sada soubojů** · S · T-07 · UC-07
+  - Šanci na zásah vzít z historie savů: hra vede zásahy a minutí pro každého nepřítele zvlášť. Ze hry opsat max hit a doplnit styly, které v historii chybí.
+  - Osm měření šance na zásah sedí na vzorec v mezích náhody, viz [kontrolní sada](07-combat-control.md). Snímky ze hry pro Ranged, Melee i Magic sedí včetně poškození a odolnosti.
   - Hotovo: aspoň 12 měření, čtyři na každý styl.
-- [ ] **T-23 Bojové vzorce** · L · T-02, T-21, T-22 · UC-07
-  - Odvodit z kontrolní sady, případně postupem povoleným v T-02.
+- [x] **T-23 Bojové vzorce** · L · T-02, T-21, T-22 · UC-07
+  - Ověřit na kontrolní sadě. Zdroj pravidel určuje T-02 v plánu.
+  - Vzorce jsou v `src/engine/combat.ts`, staty postavy a nepřítele ve `fighters.ts` a simulace souboje ve `fight.ts`. Bojové efekty a bonusy s podmínkou se jen ohlásí.
   - Hotovo: vzorce souhlasí s celou sadou; jinak se M3 zastaví a přehodnotí.
-- [ ] **T-24 Nejlepší sestava** · L · T-13, T-23 · UC-07
+- [x] **T-24 Nejlepší sestava** · L · T-13, T-23 · UC-07
+  - Hledání je v `src/engine/gear.ts`. Na skutečném savu trvá u všech 192 nepřátel nejvýš 1,2 s; u 43 z nich je aspoň jeden styl neúplný (`exhaustive: false`).
   - Hotovo: na malých datech dává stejný výsledek jako úplné prohledání; dodrží limit 2 s.
-- [ ] **T-25 Další vylepšení a výběr nepřítele** · M · T-24 · UC-08, UC-09
+- [x] **T-25 Další vylepšení a výběr nepřítele** · M · T-24 · UC-08, UC-09
+  - Výběr nepřítele je v `src/engine/enemies.ts`, návrhy kusů v `upgrades.ts` a cesta k předmětu v `acquisition.ts`. Na skutečném savu trvá výběr 3 až 6 s a návrhy 1,5 až 6 s, na zatíženém počítači i víc. T-26 proto musí výsledek počítat na pozadí a pamatovat si ho.
   - Hotovo: každý návrh má způsob získání; nebezpečný nepřítel není doporučen.
-- [ ] **T-26 API a obrazovka vybavení** · M · T-12, T-25 · UC-07, UC-08, UC-09
+- [x] **T-26 API a obrazovka vybavení** · M · T-12, T-25 · UC-07, UC-08, UC-09
+  - Výpočty běží ve dvou vláknech (`src/server/combat-*.ts`): sestavy s výběrem nepřítele a zvlášť nákupy. Obrazovka je v `src/web/Equipment.tsx`.
   - Hotovo: porovnání po slotech a jasný stav bez bezpečné sestavy.
 
 ## M4 Cíle
 
-- [ ] **T-27 Plánovač cílů** · L · T-19, T-25 · UC-10
+- [x] **T-27 Plánovač cílů** · L · T-19, T-25 · UC-10
   - Graf závislostí z požadavků, receptů, obchodu a dropů.
   - Hotovo: kroky jsou v platném pořadí; cyklus skončí vysvětlením.
-- [ ] **T-28 API a obrazovka cílů** · M · T-12, T-27 · UC-10
+  - Plánovač je v `src/engine/goals.ts`, graf závislostí v `goal-graph.ts` a odhad tréninku v `training.ts`.
+  - Data nově obsahují questy, dungeony, truhly a zdroje z Farmingu, Ranchingu a Huntingu. Ze savu se čte postup questů.
+  - Plán může trvat i několik sekund, T-28 ho proto musí počítat mimo hlavní vlákno jako rady k boji.
+- [x] **T-28 API a obrazovka cílů** · M · T-12, T-27 · UC-10
   - Hotovo: splněný krok se po změně savu sám odškrtne.
+  - Ověřeno za běhu hry: cíl na Coal se označil jako splněný hned po uložení.
+  - Cíl je jeden na postavu a zvýhodňuje i návrhy na obrazovce Teď.
 
 ## Kudy začít
-Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Bez modelu zůstávají Herblore, Hunting, Farming a Ranching a appka u nich říká proč. Zdroje bonusů jsou přečtené, výjimky vyjmenovává plán. Další je boj: T-02 (licence) a T-22 (kontrolní sada soubojů z hry), teprve potom T-23.
+Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Bez modelu zůstávají Hunting, Farming a Ranching a appka u nich říká proč. Zdroje bonusů jsou přečtené, výjimky vyjmenovává plán. Pravidla z dekompilace se podle T-02 používají a ověřují na historii. Appka umí spočítat celý souboj s nepřítelem v současném vybavení (T-23) a najít nejlepší vlastněnou sestavu (T-24), vybrat nepřítele podle cíle a navrhnout další kus (T-25) a ukázat to na obrazovce Vybavení (T-26). K levelu, předmětu, dungeonu i questu umí sestavit kroky (T-27) a ukázat je na obrazovce Cíle (T-28). Z původních tasků zbývá jen dokončit ruční ověření u T-06 a T-08.

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { Measurement, NextStep } from "../contracts/advice.js";
+import type { Goal, Measurement, NextStep } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameState } from "../contracts/game-state.js";
 import { type ApiFailure, get } from "./api.js";
@@ -9,8 +9,12 @@ interface Loaded {
   measurements: Measurement[];
 }
 
-/** Návrhy napříč skilly. Přepočítají se s každým novým savem. */
-export function useNextSteps({ characterId, savedAt }: GameState, excluded: readonly GameId[]) {
+/** Návrhy napříč skilly, které počítají i s cílem. Přepočítají se s každým novým savem. */
+export function useNextSteps(
+  { characterId, savedAt }: GameState,
+  excluded: readonly GameId[],
+  goal: Goal | null,
+) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
 
@@ -22,6 +26,7 @@ export function useNextSteps({ characterId, savedAt }: GameState, excluded: read
         get<"GET /api/advice/next">("/api/advice/next", {
           character: characterId,
           exclude: excluded,
+          ...(goal && { goal: JSON.stringify(goal) }),
         }),
         get<"GET /api/measurements">("/api/measurements", { character: characterId }),
       ]);
@@ -35,7 +40,7 @@ export function useNextSteps({ characterId, savedAt }: GameState, excluded: read
     return () => {
       active = false;
     };
-  }, [characterId, savedAt, excluded]);
+  }, [characterId, savedAt, excluded, goal]);
 
   return { loaded, failure };
 }

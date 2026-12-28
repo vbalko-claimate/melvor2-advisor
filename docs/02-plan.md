@@ -15,7 +15,12 @@ Ověřeno 28. 12. 2026 na jedné postavě, macOS a Steam verzi hry.
 - Výpočet času akcí a pořadí skládání bonusů.
 - Bojové vzorce (šance na zásah, max hit).
 - Jiné verze savu, Windows a Linux.
-- Licenční podmínky hry vůči dekompilaci. Do jejich přečtení se DLL nedekompiluje.
+
+## Licence hry
+- **Pravidla z dekompilace se používají (T-02, změna 28. 12. 2026).** Původní rozhodnutí bylo DLL nedekompilovat. Majitel projektu si potom nechal sepsat pravidla z dekompilovaného kódu a rozhodl, že se podle nich appka upraví. **Rozpor s licencí tím nezmizel** a riziko nese majitel projektu.
+- **Co říká licence:** [EULA vydavatele Jagex](https://legal.jagex.com/docs/terms/eula) verze 9.0 v bodech 1.1, 2.1.a a 2.1.f zakazuje dekompilaci i reverse engineering, s výjimkou toho, co zákon zakázat nedovoluje. Příloha 1 povoluje mody jen pro „Melvor Idle“ a body 2.1.a a 2.1.f nevypíná ani tam. Odkaz na EULA přímo pro Melvor Idle 2 jsme nenašli: stránka na Steamu hlásí chybu a soubory hry ho neobsahují. Text ale mluví o všech hrách, které Jagex vydává.
+- **Čtení savu a dat z balíku je šedá zóna.** Zákaz reverse engineeringu je široký a EULA čtení souborů výslovně nepovoluje. Proto appka jen čte, nic ve hře nemění, neobchází ochrany a repozitář neobsahuje herní data ani savy. Jistotu by dal jen souhlas vývojářů. Není to právní posudek.
+- **Co platí pro převzatá pravidla:** v repozitáři není dekompilovaný kód ani podklad s pravidly. Každé pravidlo se porovná s historií savů nebo s obrazovkou hry. Co porovnat nejde, zůstane `estimate` a dokumentace to řekne.
 
 ## Milníky
 

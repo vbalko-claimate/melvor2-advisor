@@ -5,13 +5,15 @@ import type {
   EquippedItem,
   GameState,
   Loadout,
+  QuestProgress,
   SkillState,
   SkillStatistics,
+  SlayerTask,
   Toolbelt,
   ToolbeltSlot,
 } from "../contracts/game-state.js";
 import type { RawSave } from "../contracts/save.js";
-import { levelForExperience } from "./experience.js";
+import { levelForExperience, techniqueLevelForExperience } from "./experience.js";
 
 const BANK = "MelvorBase:Bank";
 const COMBAT = "MelvorBase:Combat";
@@ -20,6 +22,8 @@ const FISHING = "MelvorBase:Fishing";
 const ASTROLOGY = "MelvorBase:Astrology";
 const FIREMAKING = "MelvorBase:Firemaking";
 const AGILITY = "MelvorBase:Agility";
+const SLAYER = "MelvorBase:Slayer";
+const QUESTS = "MelvorBase:Quests";
 
 /** Převede surový save na stav postavy. Chyba jedné komponenty nezastaví ostatní. */
 export function decodeState(save: RawSave, readDiagnostics: readonly Diagnostic[] = []): GameState {
@@ -109,6 +113,10 @@ export function decodeState(save: RawSave, readDiagnostics: readonly Diagnostic[
     bait: decodeOptional(FISHING, "BaitComponent", readBait, null),
     food,
     prayers: decodeOptional(COMBAT, "Prayer", readPrayers, []),
+    stances: decodeOptional(COMBAT, "Player", readStances, []),
+    spell: decodeOptional(COMBAT, "MagicSpells", readSpell, null),
+    slayerTasks: decodeOptional(SLAYER, "Tasks", readSlayerTasks, []),
+    quests: decodeOptional(QUESTS, "Quests", readQuests, []),
     bonfireLit: decodeOptional(FIREMAKING, "Bonfire", readBonfire, null),
     statistics,
     activeAction: save.active
@@ -213,7 +221,8 @@ function readPets(reader: BinaryReader): GameId[] {
 function readTechniques(reader: BinaryReader): SkillState[] {
   return repeat(reader.count(), () => {
     const id = gameId(reader.string());
-    return readSkill(id, new BinaryReader(reader.bytes(reader.count())));
+    const { experience } = readSkill(id, new BinaryReader(reader.bytes(reader.count())));
+    return { id, experience, level: techniqueLevelForExperience(experience) };
   });
 }
 
@@ -252,12 +261,105 @@ function readPrayers(reader: BinaryReader): GameId[] {
   const prayers = repeat(reader.count(), () => {
     reader.string(); // Slot.
     const data = new BinaryReader(reader.bytes(reader.count()));
-    if (data.remaining === 0 || data.uint8() === 0) return [];
+    if (data.remaining === 0) return [];
+    if (data.uint8() !== 0) data.string(); // Vybraná modlitba, nemusí běžet.
+    if (data.uint8() === 0) return [];
+    const running = data.int32() !== 0;
     const prayer = gameId(data.string());
-    return data.uint8() !== 0 ? [prayer] : [];
+    return running ? [prayer] : [];
   });
   reader.rest(); // Modlitby v uložených sestavách.
   return prayers.flat();
+}
+
+/**
+ * Před postoji je stav boje s proměnlivou délkou, kterou neznáme. Začátek se proto hledá:
+ * platí první místo, od kterého jdou postoje přečíst přesně do konce dat.
+ */
+function readStances(reader: BinaryReader): GameState["stances"] {
+  const bytes = reader.rest();
+  for (let start = 0; start < bytes.length; start++) {
+    try {
+      const candidate = new BinaryReader(bytes.subarray(start));
+      const used = repeat(candidate.count(), () => gameId(candidate.string()));
+      candidate.uint8(); // Ve všech vzorcích nula.
+      const stances = repeat(candidate.count(), () => {
+        const weaponType = gameId(candidate.string());
+        return { weaponType, stance: gameId(candidate.string()) };
+      });
+      repeat(candidate.count(), () => {
+        candidate.string(); // Uložená sestava.
+        candidate.string(); // Její postoj.
+      });
+      if (used.length > 0 && candidate.remaining === 0) return stances;
+    } catch (error) {
+      if (!(error instanceof BinaryReadError)) throw error;
+    }
+  }
+  throw new BinaryReadError("Postoje se nepodařilo najít.");
+}
+
+function readSpell(reader: BinaryReader): GameId | null {
+  const spell = reader.uint8() !== 0 ? gameId(reader.string()) : null;
+  reader.rest(); // Kniha kouzel, poslední kouzlo každého živlu a uložené sestavy.
+  return spell;
+}
+
+function readSlayerTasks(reader: BinaryReader): SlayerTask[] {
+  const tasks = repeat(reader.count(), () => {
+    const master = gameId(reader.string());
+    reader.int32(); // Délka, ze které master losuje další úkol.
+    const enemy = reader.uint8() !== 0 ? gameId(reader.string()) : null;
+    const total = reader.int32();
+    const killed = reader.int32();
+    reader.bytes(2); // Neznámé příznaky.
+    repeat(reader.count(), () => {
+      reader.string(); // Místo pro blokovaného nepřítele.
+      reader.int32();
+      reader.uint8();
+      if (reader.uint8() !== 0) reader.string();
+    });
+    return enemy ? [{ master, enemy, killed, total }] : [];
+  }).flat();
+  const selected = reader.uint8() !== 0 ? reader.string() : null;
+  return tasks.map((task) => ({ ...task, active: task.master === selected }));
+}
+
+const QUEST_STATUS: Record<number, QuestProgress["status"]> = {
+  0: "waiting",
+  1: "active",
+  3: "complete",
+};
+/** Stav hotového kroku i úkolu. 1 znamená právě běžící, 0 zamčený. */
+const QUEST_PART_DONE = 2;
+
+/** Každá úroveň má vlastní délku, takže neznámý konec bloku nevadí. */
+function readQuests(reader: BinaryReader): QuestProgress[] {
+  const nested = <T>(from: BinaryReader, read: (own: BinaryReader, id: string) => T): T[] =>
+    repeat(from.count(), () => {
+      const id = from.string();
+      return read(new BinaryReader(from.bytes(from.count())), id);
+    });
+  const quests = nested(reader, (quest, id) => {
+    const status = QUEST_STATUS[quest.int32()];
+    if (!status) throw new BinaryReadError("Quest má neznámý stav.");
+    const steps = nested(quest, (step, stepId) => {
+      const tasks = nested(step, (task, taskId) => {
+        const goals = nested(task, (goal, goalId) => ({
+          id: goalId,
+          progress: goal.float64(),
+          done: goal.uint8() !== 0,
+        }));
+        task.bytes(3); // Neznámé příznaky.
+        return { id: taskId, done: task.int32() === QUEST_PART_DONE, goals };
+      });
+      step.uint8();
+      return { id: stepId, done: step.int32() === QUEST_PART_DONE, tasks };
+    });
+    return { quest: gameId(id), status, steps };
+  });
+  reader.rest(); // Vybraný quest a jména postav v rozhovorech.
+  return quests;
 }
 
 /** Známe jen zápis vyhaslého ohně. Cokoli jiného zůstane neurčené. */

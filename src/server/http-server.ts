@@ -1,17 +1,31 @@
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
-import type { SkillMetric } from "../contracts/advice.js";
-import type { ApiErrorCode, ApiResponse, ApiRoutes, ItemSummary } from "../contracts/api.js";
+import type { EnemyGoal, Goal, SkillMetric } from "../contracts/advice.js";
+import type {
+  ApiErrorCode,
+  ApiResponse,
+  ApiRoutes,
+  EnemySummary,
+  GoalOptions,
+  ItemSummary,
+} from "../contracts/api.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
+import type { GameState } from "../contracts/game-state.js";
+import { findArea } from "../engine/fight.js";
+import { parseGoal } from "../engine/goal-input.js";
 import { nextSteps } from "../engine/next-steps.js";
 import { skillAdvice, skillCoverage, unsupportedReason } from "../engine/skill-advice.js";
 import { applyMeasurements, checkAction } from "../measurement/apply-measurements.js";
+import { AbandonedError, type CombatService } from "./combat-service.js";
+import type { CombatTask } from "./combat-tasks.js";
 import type { StateLookup, StateService } from "./state-service.js";
 
 export const HOST = "127.0.0.1";
 const HEARTBEAT_MS = 15_000;
+/** Cíl má pár desítek znaků, delší tělo nemá důvod. */
+const BODY_LIMIT = 4_096;
 
 const STATUS: Record<ApiErrorCode, number> = {
   INVALID_REQUEST: 400,
@@ -51,9 +65,15 @@ class ApiError extends Error {
 }
 
 /** Vytvoří server. Naslouchat musí jen na `HOST`. */
-export function createAdvisorServer(service: StateService, webRoot: string): Server {
+export function createAdvisorServer(
+  service: StateService,
+  combat: CombatService,
+  webRoot: string,
+): Server {
   return createServer((request, response) => {
-    handle(service, webRoot, request, response).catch((error: unknown) => {
+    handle(service, combat, webRoot, request, response).catch((error: unknown) => {
+      // Prohlížeč už odešel, není komu odpovídat.
+      if (error instanceof AbandonedError) return response.end();
       if (error instanceof ApiError) return sendError(response, error.code, error.message);
       console.error("Neočekávaná chyba serveru:", error instanceof Error ? error.name : "neznámá");
       sendError(response, "INTERNAL", "Neočekávaná chyba.");
@@ -63,16 +83,31 @@ export function createAdvisorServer(service: StateService, webRoot: string): Ser
 
 async function handle(
   service: StateService,
+  combat: CombatService,
   webRoot: string,
   request: IncomingMessage,
   response: ServerResponse,
 ): Promise<void> {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.setHeader(name, value);
   assertLocal(request);
-  if (request.method !== "GET") throw new ApiError("NOT_FOUND", "Tuto adresu neznám.");
 
   const url = new URL(request.url ?? "/", `http://${HOST}`);
   const character = url.searchParams.get("character");
+  const compute = <T extends CombatTask>(state: GameState, data: GameData, task: T) => {
+    const closed = new AbortController();
+    response.on("close", () => closed.abort());
+    return combat.compute(state, data, task, closed.signal);
+  };
+  if (request.method === "POST" && url.pathname === "/api/goals/plan") {
+    const goal = goalFrom(parseJson(await readBody(request)));
+    const state = readyState(service.lookup(character));
+    const plan: ApiRoutes["POST /api/goals/plan"] = await compute(state, readyGameData(service), {
+      type: "plan",
+      goal,
+    });
+    return sendData(response, plan, state.savedAt);
+  }
+  if (request.method !== "GET") throw new ApiError("NOT_FOUND", "Tuto adresu neznám.");
   switch (url.pathname) {
     case "/api/characters": {
       const characters: ApiRoutes["GET /api/characters"] = service.characters();
@@ -85,17 +120,41 @@ async function handle(
     }
     case "/api/items":
       return sendData(response, itemSummaries(service), null);
+    case "/api/enemies": {
+      const enemies: ApiRoutes["GET /api/enemies"] = enemySummaries(readyGameData(service));
+      return sendData(response, enemies, null);
+    }
+    case "/api/advice/gear":
+    case "/api/advice/upgrades":
+    case "/api/advice/enemies": {
+      const state = readyState(service.lookup(character));
+      const data = readyGameData(service);
+      const task = combatTask(url, data);
+      const result = await compute(state, data, task);
+      if (!result) throw new ApiError("UNSUPPORTED", "Souboj s tímhle nepřítelem neumím spočítat.");
+      return sendData(response, result, state.savedAt);
+    }
     case "/api/advice/next": {
       const state = readyState(service.lookup(character));
       const excludedSkills = url.searchParams.getAll("exclude");
       if (!excludedSkills.every(isGameId)) {
         throw new ApiError("INVALID_REQUEST", "Vyřazený skill nemá platné ID.");
       }
+      const data = readyGameData(service);
+      const stored = url.searchParams.get("goal");
+      const goal = stored === null ? null : goalFrom(parseJson(stored));
+      const goalPlan = goal && (await compute(state, data, { type: "plan", goal }));
       const measurements = service.measurements(state.characterId);
-      const steps: ApiRoutes["GET /api/advice/next"] = nextSteps(state, readyGameData(service), {
+      const steps: ApiRoutes["GET /api/advice/next"] = nextSteps(state, data, {
         excludedSkills,
+        goalPlan,
       }).map((step) => ({ ...step, action: checkAction(step.action, measurements) }));
       return sendData(response, steps, state.savedAt);
+    }
+    case "/api/goals": {
+      const state = readyState(service.lookup(character));
+      const options: ApiRoutes["GET /api/goals"] = goalOptions(state, readyGameData(service));
+      return sendData(response, options, state.savedAt);
     }
     case "/api/advice/skills": {
       const coverage: ApiRoutes["GET /api/advice/skills"] = skillCoverage(readyGameData(service));
@@ -169,6 +228,76 @@ function readyGameData(service: StateService): GameData {
 const isGameId = (value: string | null): value is GameId => value?.includes(":") ?? false;
 const isMetric = (value: string): value is SkillMetric =>
   value === "xpPerHour" || value === "gpPerHour";
+
+/** Přeloží dotaz na úlohu a odmítne neznámého nepřítele nebo předmět. */
+function combatTask({ pathname, searchParams }: URL, data: GameData): CombatTask {
+  if (pathname === "/api/advice/enemies") {
+    return { type: "enemies", goal: enemyGoal(searchParams, data) };
+  }
+  const enemy = searchParams.get("enemy");
+  if (!isGameId(enemy)) throw new ApiError("INVALID_REQUEST", "Chybí nepřítel.");
+  if (!data.enemies.has(enemy)) throw new ApiError("UNKNOWN_ID", "Tohoto nepřítele neznám.");
+  return { type: pathname === "/api/advice/gear" ? "gear" : "upgrades", enemy };
+}
+
+function enemyGoal(parameters: URLSearchParams, data: GameData): EnemyGoal {
+  const type = parameters.get("goal");
+  if (type === "xp" || type === "gp" || type === "slayerTask") return { type };
+  const item = parameters.get("item");
+  if (type !== "drop" || !isGameId(item)) {
+    throw new ApiError("INVALID_REQUEST", "Chybí cíl boje nebo předmět.");
+  }
+  if (!data.items.has(item)) throw new ApiError("UNKNOWN_ID", "Tento předmět neznám.");
+  return { type, item };
+}
+
+/** Text je celý zahozený, když přeteče limit. Dočíst se musí, jinak by se neodeslala odpověď. */
+async function readBody(request: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size <= BODY_LIMIT) chunks.push(chunk);
+  }
+  if (size > BODY_LIMIT) throw new ApiError("INVALID_REQUEST", "Dotaz je moc dlouhý.");
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** Neplatný JSON dopadne stejně jako chybějící hodnota. */
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function goalFrom(value: unknown): Goal {
+  const goal = parseGoal(value);
+  if (!goal) throw new ApiError("INVALID_REQUEST", "Cíl chybí nebo není platný.");
+  return goal;
+}
+
+/** Questy bere jen ty, které hra nabízí a hráč je ještě nemá hotové. */
+function goalOptions({ quests }: GameState, data: GameData): GoalOptions {
+  return {
+    dungeons: [...data.dungeons.values()].map(({ id, name }) => ({ id, name })),
+    quests: [...data.quests.values()]
+      .filter(({ id }) => quests.some((entry) => entry.quest === id && entry.status !== "complete"))
+      .map(({ id, name }) => ({ id, name })),
+  };
+}
+
+function enemySummaries(data: GameData): EnemySummary[] {
+  return [...data.enemies.values()]
+    .map(({ id, name, drops }) => ({
+      id,
+      name,
+      area: findArea(data, id)?.name ?? null,
+      drops: [...new Set(drops.map(({ item }) => item))],
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
 
 function itemSummaries(service: StateService): ApiRoutes["GET /api/items"] {
   const items: Record<GameId, ItemSummary> = {};

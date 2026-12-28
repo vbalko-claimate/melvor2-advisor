@@ -2,7 +2,7 @@
 
 Lokální rádce pro **Melvor Idle 2**. Přečte aktuální stav postavy ze savu a navrhne, co trénovat, jaké vybavení si vzít a jak se dostat k cíli.
 
-> **Stav:** raný vývoj. V prohlížeči funguje živý přehled postavy a banky a doporučení, co dělat ve sběrných a výrobních skillech, v Cookingu, Firemakingu, Thievingu, Astrology a Agility, včetně výběru, který z nich trénovat teď. Herblore, Hunting, Farming, Ranching, vybavení a cíle zatím existují jen jako návrh.
+> **Stav:** raný vývoj. V prohlížeči funguje živý přehled postavy a banky, doporučení pro nebojové skilly včetně výběru, který trénovat teď, výběr vybavení a nepřátel a plán k cíli (level, předmět, dungeon nebo quest). Hunting, Farming a Ranching zatím nemají výpočet a appka u nich říká proč.
 
 ## Vyzkoušení
 
@@ -32,6 +32,7 @@ Stav v terminálu vypíše `pnpm state`. Umí i jeden konkrétní save (`--save 
 4. [Kontrakty](docs/04-contracts.md): formát savu, datové typy a HTTP API
 5. [Tasky](docs/05-tasks.md): práce rozdělená na ověřitelné kroky
 6. [UI návrh](docs/06-ui-design.md): obrazovky, vzhled a [klikací prototyp](design/prototype.html)
+7. [Kontrolní sada soubojů](docs/07-combat-control.md): měření, na kterých se ověřují bojové vzorce
 
 Typy jsou v [`src/contracts`](src/contracts/index.ts).
 

@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import type { ActionAdvice, Measurement, SkillMetric } from "../contracts/advice.js";
+import { type ReactNode, useEffect, useRef } from "react";
+import type { ActionAdvice, Explanation, Measurement, SkillMetric } from "../contracts/advice.js";
 import { statLabel } from "../engine/stat-labels.js";
 import { formatBonus, formatDecimal, formatDuration, formatNumber } from "./format.js";
 
@@ -12,23 +12,13 @@ interface BreakdownProps {
 
 /** Boční panel s postupem, jak číslo vzniklo. */
 export function Breakdown({ action, metric, measurement, close }: BreakdownProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
   const explanation = action[metric];
   if (!explanation) return null;
   const { confidence, base, applied, notApplied, result } = explanation;
   const unit = metric === "xpPerHour" ? "XP" : "GP";
   const perHour = 3_600_000 / action.msPerCompletion;
   return (
-    <dialog ref={dialog} className="panel" aria-labelledby="breakdown" onClose={close}>
-      <form method="dialog">
-        <button type="submit" className="outline">
-          Zavřít
-        </button>
-      </form>
-      <h2 id="breakdown">{action.name}</h2>
+    <Panel title={action.name} close={close}>
       <p className="total">
         <b>{formatNumber(result)}</b> {unit} za hodinu
       </p>
@@ -73,6 +63,55 @@ export function Breakdown({ action, metric, measurement, close }: BreakdownProps
           </dd>
         </div>
       </dl>
+      <Bonuses applied={applied} notApplied={notApplied} />
+      {metric === "xpPerHour" && (
+        <>
+          <h3>Skutečná rychlost</h3>
+          {measurement ? (
+            <p>
+              Naměřeno {formatNumber(measurement.xpPerHour)} XP za hodinu z{" "}
+              {formatDuration(measurement.durationMs)} hraní ({measurement.samples} uložení). Krátké
+              měření hodně kolísá.
+            </p>
+          ) : (
+            <p>Zatím nezměřená. Změří se, když akci pustíš a rádce u toho poběží.</p>
+          )}
+        </>
+      )}
+    </Panel>
+  );
+}
+
+/** Panel u pravého okraje, který jde zavřít i klávesou Esc. */
+export function Panel({
+  title,
+  close,
+  children,
+}: {
+  title: string;
+  close(): void;
+  children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return (
+    <dialog ref={dialog} className="panel" aria-labelledby="breakdown" onClose={close}>
+      <form method="dialog">
+        <button type="submit" className="outline">
+          Zavřít
+        </button>
+      </form>
+      <h2 id="breakdown">{title}</h2>
+      {children}
+    </dialog>
+  );
+}
+
+export function Bonuses({ applied, notApplied }: Pick<Explanation, "applied" | "notApplied">) {
+  return (
+    <>
       <h3>Započítané bonusy</h3>
       {applied.length === 0 ? (
         <p>Žádné.</p>
@@ -101,20 +140,6 @@ export function Breakdown({ action, metric, measurement, close }: BreakdownProps
           </ul>
         </>
       )}
-      {metric === "xpPerHour" && (
-        <>
-          <h3>Skutečná rychlost</h3>
-          {measurement ? (
-            <p>
-              Naměřeno {formatNumber(measurement.xpPerHour)} XP za hodinu z{" "}
-              {formatDuration(measurement.durationMs)} hraní ({measurement.samples} uložení). Krátké
-              měření hodně kolísá.
-            </p>
-          ) : (
-            <p>Zatím nezměřená. Změří se, když akci pustíš a rádce u toho poběží.</p>
-          )}
-        </>
-      )}
-    </dialog>
+    </>
   );
 }

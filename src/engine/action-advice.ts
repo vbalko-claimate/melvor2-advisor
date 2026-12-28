@@ -3,9 +3,9 @@ import type { Confidence, GameId, Quantity } from "../contracts/common.js";
 import type { GameData, Recipe } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { type BonusPool, RecipeBonuses } from "./bonuses.js";
-import { lootValue } from "./loot.js";
+import { averageProducts, lootValue } from "./loot.js";
 import { clamp, type Pace, paceModel } from "./pace.js";
-import { checkRequirements, combineStatuses } from "./requirements.js";
+import { checkRequirements, combineStatuses, techniqueLevel } from "./requirements.js";
 import { averageCost, suppliesFor } from "./supplies.js";
 
 const HOUR_MS = 3_600_000;
@@ -69,14 +69,15 @@ export function actionAdvice(
   data: GameData,
   pool: BonusPool,
 ): ActionAdvice | null {
-  const model = paceModel(recipe);
-  if (!model) return null;
-  const level = state.skills.find(({ id }) => id === recipe.skill)?.level ?? 1;
   const bonuses = new RecipeBonuses(pool, recipe);
-  const pace = model(recipe, bonuses, level);
+  const pace = recipePace(recipe, state, data, bonuses);
+  if (!pace) return null;
   const paceBonuses = [...bonuses.applied];
   const xpPerCompletion =
-    recipe.baseExperience * (1 + bonuses.sum("PercentXPGained")) * pace.successChance;
+    (recipe.baseExperience + bonuses.sum("FlatXPGained")) *
+    (1 + bonuses.sum("PercentXPGained")) *
+    (pace.experienceFactor ?? 1) *
+    pace.successChance;
   bonuses.reportUnused(LOOT_STATS);
   const risks = obstacleRisks(recipe, state);
   bonuses.notApplied.push(...risks);
@@ -108,10 +109,41 @@ export function actionAdvice(
   };
 }
 
-const techniqueLevel = (state: GameState, technique: GameId): number =>
-  state.techniques.find(({ id }) => id === technique)?.level ?? 1;
+function recipePace(recipe: Recipe, state: GameState, data: GameData, bonuses: RecipeBonuses) {
+  return (
+    paceModel(recipe)?.(recipe, bonuses, {
+      level: state.skills.find(({ id }) => id === recipe.skill)?.level ?? 1,
+      techniqueLevel: (technique) => techniqueLevel(state, technique),
+      techniques: data.techniques,
+    }) ?? null
+  );
+}
 
-/** Kolik času stojí pád, appka neví. Bez pádu sedí součet překážek přesně. */
+/** Čas, spotřeba a výtěžek jednoho dokončení. Null, pokud akce teď nejde dělat. */
+export function production(
+  recipe: Recipe,
+  state: GameState,
+  data: GameData,
+  pool: BonusPool,
+  /** Plánovač cílů počítá i s recepty, které hráč teprve odemkne. */
+  { locked = false } = {},
+) {
+  const results = checkRequirements(recipe.requirements, state, data);
+  if (!locked && combineStatuses(results.map(({ status }) => status)) !== "met") return null;
+  const bonuses = new RecipeBonuses(pool, recipe);
+  const pace = recipePace(recipe, state, data, bonuses);
+  if (!pace || obstacleRisks(recipe, state).length > 0 || consumedTool(recipe, data)) return null;
+  return {
+    ms: pace.msPerCompletion,
+    cost: averageCost(recipe, bonuses),
+    products: averageProducts(recipe, bonuses, pace).map(({ product, quantity }) => ({
+      id: product.item,
+      quantity: quantity * pace.successChance,
+    })),
+  };
+}
+
+/** Čas ztracený pády výpočet zná, zranění ne. */
 function obstacleRisks({ obstacles }: Recipe, state: GameState): Explanation["notApplied"] {
   const risks: Explanation["notApplied"] = [];
   const hard = obstacles.some(
@@ -120,11 +152,14 @@ function obstacleRisks({ obstacles }: Recipe, state: GameState): Explanation["no
   if (hard) {
     risks.push({
       source: "Techniky",
-      reason: "Na některou překážku máš nejspíš nízkou techniku. Pády tě zdrží a výpočet je nezná.",
+      reason: "Na některou překážku máš nízkou techniku. Pády v čase jsou, zranění ne.",
     });
   }
-  if (obstacles.some(({ isTrap }) => isTrap)) {
-    risks.push({ source: "Pasti", reason: "Šanci na překonání pasti výpočet nezná." });
+  if (obstacles.some(({ isTrap, technique }) => isTrap || !technique)) {
+    risks.push({
+      source: "Pasti",
+      reason: "Šance na překážkách bez techniky není ověřená a zranění výpočet nezná.",
+    });
   }
   return risks;
 }
@@ -150,7 +185,8 @@ const RELATIVE_LOOT_STATS = [
 
 /** Kratší interval je ověřený jen u krádeží. */
 function confidenceOf({ kind }: Recipe, bonuses: RecipeBonuses): Confidence {
-  if (bonuses.scaledByLevel) return "estimate";
+  // Čas lektvarů sedí jen v jednom ze tří úseků historie.
+  if (bonuses.scaledByLevel || kind === "herblore") return "estimate";
   const proven = bonuses.applied.every(
     ({ stat }) => PROVEN_STATS.has(stat) || (stat === "PercentInterval" && kind === "thieving"),
   );
@@ -180,7 +216,9 @@ function goldPerHour(
 
   const doubling = clamp(bonuses.sum("DoublingChance"));
   const inPace = paceBonuses.map(({ stat }) => stat);
-  bonuses.reportUnused(new Set(["PercentXPGained", ...RELATIVE_LOOT_STATS, ...inPace]));
+  bonuses.reportUnused(
+    new Set(["FlatXPGained", "PercentXPGained", ...RELATIVE_LOOT_STATS, ...inPace]),
+  );
   const ingredients = { source: "Suroviny", stat: "IngredientValue", value: -spent };
   return {
     formulaId: `${recipe.kind}-gp`,

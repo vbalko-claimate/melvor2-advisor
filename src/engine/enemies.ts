@@ -1,0 +1,251 @@
+import type {
+  EnemyAdvice,
+  EnemyGoal,
+  EnemyReport,
+  FightEstimate,
+  GearAdvice,
+  GearCheck,
+  GearReport,
+} from "../contracts/advice.js";
+import type { GameId } from "../contracts/common.js";
+import type { Enemy, GameData } from "../contracts/game-data.js";
+import type { GameState, SlayerTask } from "../contracts/game-state.js";
+import { type BonusPool, collectEquipmentBonuses, collectOtherBonuses } from "./bonuses.js";
+import { estimateFight, findArea } from "./fight.js";
+import { COMBAT, CombatBonuses } from "./fighters.js";
+import { bestGear } from "./gear.js";
+import { checkRequirements, combineStatuses } from "./requirements.js";
+
+const HOUR = 3_600_000;
+const GOLD = "MelvorBase:GoldPieces" as GameId;
+/** Pod touhle částí zdraví postava sama jí. Vyšší práh z obchodu je rezerva navíc. */
+const AUTO_EAT_THRESHOLD = 0.25;
+/** Kratší hraní bez dozoru za radu nestojí. */
+const MIN_IDLE_MS = HOUR;
+/** Jiný postoj mění hlavně XP, na přesné přežití stačí míň soubojů. */
+const STANCE_FIGHTS = 300;
+
+/** Pamatuje si nejlepší rychlou sestavu na nepřítele, ať se nepočítá vícekrát. */
+export class Scout {
+  readonly #state: GameState;
+  readonly #data: GameData;
+  readonly #other: BonusPool;
+  readonly #known = new Map<GameId, GearAdvice[]>();
+
+  constructor(state: GameState, data: GameData) {
+    this.#state = state;
+    this.#data = data;
+    this.#other = collectOtherBonuses(state, data, COMBAT);
+  }
+
+  gear(enemy: GameId): GearAdvice | null {
+    return this.styles(enemy)[0] ?? null;
+  }
+
+  /** Nejlepší sestava pro každý použitelný styl, od nejlepší. */
+  styles(enemy: GameId): GearAdvice[] {
+    let styles = this.#known.get(enemy);
+    if (!styles) {
+      const options = { effort: "quick", other: this.#other } as const;
+      styles = bestGear(this.#state, this.#data, enemy, options)?.styles ?? [];
+      this.#known.set(enemy, styles);
+    }
+    return styles;
+  }
+
+  /** Souboj ve stejné sestavě, ale v jiném postoji. */
+  inStance({ equipment, fight }: GearAdvice, stance: GameId): FightEstimate | null {
+    const weaponType = equipment
+      .map(({ item }) => item && this.#data.items.get(item)?.equipment?.weaponType)
+      .find(Boolean);
+    if (!weaponType || !this.#data.combat.weaponStances.get(weaponType)?.includes(stance)) {
+      return null;
+    }
+    const stances = [
+      ...this.#state.stances.filter((entry) => entry.weaponType !== weaponType),
+      { weaponType, stance },
+    ];
+    const state = { ...this.#state, equipment, spell: fight.spell, stances };
+    return estimateFight(state, this.#data, fight.enemy, {
+      other: this.#other,
+      fights: STANCE_FIGHTS,
+    });
+  }
+
+  /** Důvod, proč se k nepříteli teď nejde dostat. Null, když to jde. */
+  locked({ id, requirements }: Enemy): string | null {
+    const area = findArea(this.#data, id);
+    if (!area) return "Je jen v dungeonu a ty appka zatím nepočítá.";
+    const results = checkRequirements(
+      [...area.requirements, ...requirements],
+      this.#state,
+      this.#data,
+    );
+    const status = combineStatuses(results.map((result) => result.status));
+    if (status === "unmet") return `Oblast ${area.name} ještě nemáš odemčenou.`;
+    return status === "unknown" ? `Nejde určit, jestli máš přístup do oblasti ${area.name}.` : null;
+  }
+
+  /** Kořist za jedno zabití včetně šance na dvojnásobek. */
+  loot(enemy: Enemy, gear: GearAdvice) {
+    const state = { ...this.#state, equipment: gear.equipment };
+    const worn = collectEquipmentBonuses(state, this.#data);
+    const bonuses = new CombatBonuses([...worn.active, ...this.#other.active]);
+    const doubled = (stat: string) => 1 + Math.min(1, Math.max(0, bonuses.sum("Loot", stat)));
+    const average = (range: { minQuantity: number; maxQuantity: number; chance: number }) =>
+      ((range.minQuantity + range.maxQuantity) / 2) * range.chance;
+    const items = doubled("ItemDoublingChance");
+    const currencies = doubled("CurrencyDoublingChance");
+    return [
+      ...enemy.drops.map((drop) => ({ id: drop.item, quantity: average(drop) * items })),
+      ...enemy.currencyRewards.map((reward) => ({
+        id: reward.currency,
+        quantity: average(reward) * currencies,
+      })),
+    ];
+  }
+
+  /** Jídlo z banky, které při tomhle poškození vystačí nejdéle. */
+  food({ fight }: GearAdvice): EnemyAdvice["food"] {
+    if (fight.damageTakenPerHour <= 0) return null;
+    const [best] = this.#state.bank
+      .flatMap(({ id, quantity }) => {
+        const healing = this.#data.items.get(id)?.healing ?? 0;
+        return healing > 0 && quantity > 0 ? [{ id, healing, total: healing * quantity }] : [];
+      })
+      .sort((a, b) => b.total - a.total || a.id.localeCompare(b.id));
+    if (!best) return null;
+    return {
+      item: best.id,
+      perHour: fight.damageTakenPerHour / best.healing,
+      lastsForMs: (best.total / fight.damageTakenPerHour) * HOUR,
+    };
+  }
+
+  /** Proč nejde bojovat bez dozoru. */
+  risks(gear: GearAdvice): string[] {
+    const { fight, safety, supplies } = gear;
+    const risks: string[] = [];
+    if (safety === "unsafe") {
+      risks.push("Souboj s plným zdravím a bez jídla nemusíš přežít.");
+    }
+    if (fight.enemyEffects) risks.push("Nepřítel nebo oblast má efekty, které výpočet neumí.");
+    if (fight.hardestHitTaken >= AUTO_EAT_THRESHOLD * fight.player.maxHitpoints) {
+      risks.push("Nejtvrdší zásah tě může zabít dřív, než se postava sama nají.");
+    }
+    const food = this.food(gear);
+    if (!food && fight.damageTakenPerHour > 0) risks.push("V bance nemáš žádné jídlo.");
+    if (food && food.lastsForMs < MIN_IDLE_MS) risks.push("Jídlo nevystačí ani na hodinu.");
+    if (supplies && supplies.lastsForMs < MIN_IDLE_MS) {
+      risks.push("Střelivo nebo runy nevystačí ani na hodinu.");
+    }
+    return risks;
+  }
+}
+
+/** Doplní k sestavám, jestli s nimi jde bojovat bez dozoru. */
+export function checkGear(report: GearReport, enemy: Enemy, scout: Scout): GearCheck {
+  const idle = report.styles.map((gear) => ({
+    style: gear.style,
+    food: scout.food(gear),
+    risks: scout.risks(gear),
+  }));
+  const recommended = idle.find(({ risks }) => risks.length === 0)?.style ?? null;
+  return { ...report, idle, recommended, locked: scout.locked(enemy) };
+}
+
+/** Vybere nepřátele podle cíle. Nebezpečné oddělí i s důvodem. */
+export function chooseEnemies(
+  state: GameState,
+  data: GameData,
+  goal: EnemyGoal,
+  scout = new Scout(state, data),
+): EnemyReport {
+  const report: EnemyReport = { goal, recommended: [], risky: [], unavailable: [] };
+  for (const { enemy, task } of targets(state, data, goal)) {
+    const locked = scout.locked(enemy);
+    if (locked) {
+      report.unavailable.push({ enemy: enemy.id, reason: locked });
+      continue;
+    }
+    const gear = scout.gear(enemy.id);
+    if (!gear) {
+      const reason = "S tvým vybavením ho nejde porazit do hodiny.";
+      report.unavailable.push({ enemy: enemy.id, reason });
+      continue;
+    }
+    const valuePerHour = goalValue(goal, enemy, gear, scout, data);
+    if (valuePerHour <= 0) {
+      report.unavailable.push({ enemy: enemy.id, reason: "K tomuhle cíli nic nepřináší." });
+      continue;
+    }
+    const wanted = task ? Math.max(0, task.total - task.killed) : 1;
+    const timed = goal.type === "drop" || goal.type === "slayerTask";
+    const risks = scout.risks(gear);
+    const list = risks.length === 0 ? report.recommended : report.risky;
+    list.push({
+      enemy: enemy.id,
+      gear,
+      valuePerHour,
+      estimatedMs: timed ? (wanted / valuePerHour) * HOUR : null,
+      task,
+      food: scout.food(gear),
+      risks,
+    });
+  }
+  const order = (a: EnemyAdvice, b: EnemyAdvice) =>
+    (a.estimatedMs ?? 0) - (b.estimatedMs ?? 0) ||
+    b.valuePerHour - a.valuePerHour ||
+    a.enemy.localeCompare(b.enemy);
+  report.recommended.sort(order);
+  report.risky.sort(order);
+  return report;
+}
+
+function targets(
+  state: GameState,
+  data: GameData,
+  goal: EnemyGoal,
+): { enemy: Enemy; task: SlayerTask | null }[] {
+  if (goal.type === "slayerTask") {
+    return state.slayerTasks.flatMap((task) => {
+      const enemy = data.enemies.get(task.enemy);
+      return enemy && task.killed < task.total ? [{ enemy, task }] : [];
+    });
+  }
+  return [...data.enemies.values()]
+    .filter(({ drops }) => goal.type !== "drop" || drops.some(({ item }) => item === goal.item))
+    .map((enemy) => ({ enemy, task: null }));
+}
+
+function goalValue(
+  goal: EnemyGoal,
+  enemy: Enemy,
+  gear: GearAdvice,
+  scout: Scout,
+  data: GameData,
+): number {
+  const { killsPerHour, experiencePerHour } = gear.fight;
+  switch (goal.type) {
+    case "xp":
+      return experiencePerHour.reduce((sum, { value }) => sum + value, 0);
+    case "slayerTask":
+      return killsPerHour;
+    case "drop":
+      return (
+        killsPerHour *
+        scout
+          .loot(enemy, gear)
+          .reduce((sum, { id, quantity }) => sum + (id === goal.item ? quantity : 0), 0)
+      );
+    case "gp":
+      return (
+        killsPerHour *
+        scout.loot(enemy, gear).reduce((sum, { id, quantity }) => {
+          if (id === GOLD) return sum + quantity;
+          const price = data.items.get(id)?.sellsFor;
+          return sum + (price?.id === GOLD ? price.quantity * quantity : 0);
+        }, 0)
+      );
+  }
+}

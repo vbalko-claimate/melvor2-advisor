@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GameDataLoader } from "../src/game-data/load.js";
 import { normalizeGameData } from "../src/game-data/normalize.js";
-import { id, type PckOptions, sourceData, writePck } from "./support/game-data-source.js";
+import { id, level, type PckOptions, sourceData, writePck } from "./support/game-data-source.js";
 
 const DATA_FILE = "Data/Packages/MelvorBase.json";
 
@@ -37,12 +37,13 @@ describe("normalizeGameData", () => {
     ]);
   });
 
-  it("přečte měnu u Thieving a součet fází u Herblore", () => {
+  it("přečte měnu u Thieving a čas na lahvičku u Herblore", () => {
     expect(recipe("Thieving", "Guard")?.currencyRewards).toEqual([
       { currency: id("GoldPieces"), minQuantity: 8, maxQuantity: 44, chance: 0.7 },
     ]);
     expect(recipe("Herblore", "Potion")).toMatchObject({
-      intervalMs: { min: 6500, max: 6500 },
+      intervalMs: { min: 1100, max: 1100 },
+      brewing: { preparing: 1000, heating: 2000, stirring: 3000, bottling: 500, bottles: 10 },
       steps: null,
     });
   });
@@ -56,8 +57,8 @@ describe("normalizeGameData", () => {
       products: [{ item: id("RawGem"), minQuantity: 2, maxQuantity: 2, chance: 0.1 }],
     });
     expect(recipe("Agility", "Hard")?.obstacles).toEqual([
-      { technique: id("Climbing"), difficulty: 5, isTrap: false },
-      { technique: null, difficulty: 0, isTrap: true },
+      { technique: id("Climbing"), difficulty: 5, isTrap: false, intervalMs: 2000 },
+      { technique: null, difficulty: 0, isTrap: true, intervalMs: 1000 },
     ]);
   });
 
@@ -87,13 +88,146 @@ describe("normalizeGameData", () => {
     ]);
   });
 
-  it("neznámý požadavek a IsOr zachová jako nepodporované", () => {
+  it("neznámý požadavek zachová jako nepodporovaný", () => {
     expect(recipe("Thieving", "Guard")?.requirements).toEqual([
       { type: "unsupported", sourceType: id("Neznamy") },
     ]);
-    expect(recipe("Crafting", "Gem")?.requirements).toEqual([
-      { type: "unsupported", sourceType: id("Level") },
+  });
+
+  it("IsOr spojí s předchozí podmínkou, na začátku seznamu s další", () => {
+    const levels = (...flags: boolean[]) => {
+      const source = sourceData();
+      const [gem] = source.Objects.MiningRecipe;
+      if (!gem) throw new Error("chybí recept");
+      gem.Requirements = flags.map((isOr, index) => level("Mining", index + 1, isOr));
+      const read = normalizeGameData(source, "test").recipes.get(id("Mining"))?.get(id("Gem"));
+      return read?.requirements.map((entry) =>
+        entry.type === "anyOf" ? entry.options.length : entry.type,
+      );
+    };
+    expect(levels(true)).toEqual(["level"]);
+    expect(levels(false, false, true, true)).toEqual(["level", 3]);
+    expect(levels(true, false, false)).toEqual([2, "level"]);
+  });
+
+  it("přečte truhly, vzácné druhy, dungeony a questy", () => {
+    const source = sourceData();
+    const component = (name: string) => ({ Entity: id(name), Component: "Action" });
+    source.Objects.Item.push({
+      Id: "Chest",
+      DisplayName: { Singular: "Chest", Plural: "Chests" },
+      Capabilities: {
+        [id("Openable")]: {
+          AlwaysDrops: [{ Item: id("Junk"), Quantity: 10 }],
+          DropTable: [
+            { Item: id("Fish"), MinQuantity: 1, MaxQuantity: 3, Weight: 1 },
+            { Item: id("RawGem"), MinQuantity: 4, MaxQuantity: 4, Weight: 3 },
+          ],
+        },
+      },
+    });
+    const objects = {
+      ...source.Objects,
+      HuntingAnimal: [
+        {
+          Id: "Bird",
+          DisplayName: "Bird",
+          Products: [{ Item: id("Junk"), Quantity: 2, Chance: 0.5 }],
+          RareSpecies: [{ Species: id("Dream"), Weight: 1 }],
+          BaseRareSpeciesChance: 0.1,
+          Requirements: [level("Hunting", 5)],
+        },
+      ],
+      HuntingAnimalSpecies: [
+        {
+          Id: "Dream",
+          DisplayName: "Dream",
+          ExtraProducts: [{ Item: id("Fish"), Quantity: 2, Chance: 1 }],
+        },
+      ],
+      Dungeon: [
+        {
+          Id: "Camp",
+          DisplayName: "Camp",
+          Darkness: 0,
+          UnlockRequirements: [],
+          Enemies: [{ Enemies: [{ Enemy: id("Rat"), Weight: 1 }], Count: 5 }],
+          Rewards: {
+            FixedItems: [],
+            ItemTables: [
+              {
+                Chance: 0.5,
+                Table: [{ Item: id("Chest"), MinQuantity: 1, MaxQuantity: 1, Weight: 1 }],
+              },
+            ],
+          },
+        },
+      ],
+      Quest: [
+        {
+          Id: "MQ1",
+          DisplayName: "First",
+          Requirements: [],
+          Steps: [
+            {
+              Id: "0",
+              TasksInOrder: [
+                {
+                  Id: "0",
+                  Goals: [
+                    {
+                      Type: id("CombatKillEnemy"),
+                      Data: {
+                        Id: "0",
+                        MaxProgress: 3,
+                        Component: component("Combat"),
+                        Enemy: id("Rat"),
+                      },
+                    },
+                    {
+                      Type: id("FarmingPlantRecipe"),
+                      Data: {
+                        Id: "1",
+                        MaxProgress: 1,
+                        Component: component("Farming"),
+                        Recipe: id("Corn"),
+                      },
+                    },
+                  ],
+                  Costs: { Items: [{ Item: id("Fish"), Quantity: 2 }], Currencies: [] },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const read = normalizeGameData({ ...source, Objects: objects }, "test");
+    expect(read.origins.map(({ id: own, products }) => [own, products])).toEqual([
+      [id("Bird"), [{ id: id("Junk"), quantity: 1 }]],
+      [id("Dream"), [{ id: id("Fish"), quantity: 0.2 }]],
+      [
+        id("Chest"),
+        [
+          { id: id("Junk"), quantity: 10 },
+          { id: id("Fish"), quantity: 0.5 },
+          { id: id("RawGem"), quantity: 3 },
+        ],
+      ],
     ]);
+    expect(read.dungeons.get(id("Camp"))).toMatchObject({
+      waves: [{ count: 5 }],
+      rewards: [{ id: id("Chest"), quantity: 0.5 }],
+    });
+    expect(read.quests.get(id("MQ1"))?.steps[0]?.tasks[0]).toEqual({
+      id: "0",
+      goals: [
+        { id: "0", count: 3, type: "kill", enemy: id("Rat"), style: null },
+        { id: "1", count: 1, type: "other", skill: id("Farming"), object: id("Corn") },
+      ],
+      conditions: [],
+      costs: [{ id: id("Fish"), quantity: 2 }],
+    });
   });
 
   it("přečte vybavení včetně bonusů, které neumí", () => {
@@ -113,6 +247,56 @@ describe("normalizeGameData", () => {
         ],
       },
     });
+  });
+
+  it("přečte upgrade i s cenou", () => {
+    expect(data.offers).toEqual([
+      {
+        id: id("BigBow"),
+        type: "upgrade",
+        items: [{ id: id("Bow"), quantity: 1 }],
+        costs: [
+          { id: id("RawGem"), quantity: 3 },
+          { id: id("GoldPieces"), quantity: 50 },
+        ],
+        requirements: [{ type: "level", skill: id("Ranged"), level: 30 }],
+      },
+    ]);
+  });
+
+  it("přečte nepřítele, jeho útoky a pravidla stylu", () => {
+    const { enemies, combat, diagnostics } = data;
+    expect(enemies.get(id("Rat"))).toMatchObject({
+      ratings: { power: [{ id: id("Normal"), quantity: 63 }], protection: [] },
+      stances: [{ stance: id("Stab"), weight: 1 }],
+      attacks: [{ attack: id("Combo"), chance: 0.2 }],
+      passives: [id("Slime")],
+    });
+    const damage = [
+      { type: "maxHit", percent: 0.75 },
+      { type: "unsupported", percent: 0 },
+    ];
+    expect(combat.attacks.get(id("Combo"))).toMatchObject({
+      unavoidable: true,
+      unsupportedEffects: 1,
+      hits: [
+        { damage, delayMs: 500 },
+        { damage, delayMs: 500 },
+      ],
+    });
+    // Druhý slot na prsten v datech je, ale boj ho nepoužívá.
+    expect(combat.slots).toEqual([{ id: id("RingSlot1"), type: id("Ring") }]);
+    expect(combat.styles.get(id("Magic"))).toMatchObject({
+      evasionLevels: [
+        { level: id("Defence"), ratio: 0.3 },
+        { level: id("Magic"), ratio: 0.7 },
+      ],
+      maxHit: { type: "spell", stat: id("SpellMaxHit"), bonusStat: id("MagicDamageBonus") },
+      usesSpells: true,
+    });
+    // Styl s neznámým vzorcem se vynechá a ohlásí.
+    expect(combat.styles.has(id("Odd"))).toBe(false);
+    expect(diagnostics.map(({ path }) => path)).toContain("CombatStyle/Odd");
   });
 
   it("rozptýlení dostane lokaci místo zástupného textu", () => {
@@ -145,7 +329,9 @@ describe("normalizeGameData", () => {
 
   it("šanci nad 1 omezí a ohlásí", () => {
     expect(recipe("Crafting", "Gem")?.products[0]?.chance).toBe(1);
-    expect(data.diagnostics).toMatchObject([{ severity: "info", path: "ArtisanRecipe/Gem" }]);
+    expect(data.diagnostics.slice(0, 1)).toMatchObject([
+      { severity: "info", path: "ArtisanRecipe/Gem" },
+    ]);
   });
 
   it("vadný objekt vynechá a zbytek načte", () => {

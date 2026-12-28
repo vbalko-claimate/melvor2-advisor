@@ -212,7 +212,7 @@ function reasonFor(best: ActionAdvice, running: ActionAdvice | undefined, metric
   return `${general} O ${formatNumber((top / current - 1) * 100)} % víc než ${running.name}, co děláš teď.`;
 }
 
-function Choice<T extends string>({
+export function Choice<T extends string>({
   legend,
   options,
   value,
@@ -371,6 +371,14 @@ function requirementText(requirement: Requirement, items: Items | null): string 
         : nameFromId(requirement.statistic);
     case "anyOf":
       return requirement.options.map((option) => requirementText(option, items)).join(" nebo ");
+    case "questComplete":
+      return `dokončený quest ${nameFromId(requirement.quest)}`;
+    case "questStepActive":
+      return `jde jen během questu ${nameFromId(requirement.quest)}, krok ${requirement.step + 1}`;
+    case "techniqueLevel":
+      return `technika ${nameFromId(requirement.technique)} na ${requirement.level}`;
+    case "itemEquipped":
+      return `nasazený předmět ${items?.[requirement.item]?.name ?? nameFromId(requirement.item)}`;
     case "unsupported":
       return "podmínka, kterou rádce neumí ověřit";
   }

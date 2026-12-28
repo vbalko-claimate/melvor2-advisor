@@ -1,6 +1,6 @@
 import type { Confidence, DurationMs, GameId, IsoDateTime, Quantity } from "./common.js";
 import type { GameData, Requirement } from "./game-data.js";
-import type { EquippedItem, GameState } from "./game-state.js";
+import type { EquippedItem, GameState, SlayerTask } from "./game-state.js";
 
 export type RequirementStatus = "met" | "unmet" | "unknown";
 
@@ -73,7 +73,7 @@ export interface SkillCoverage {
 
 export interface NextStep {
   action: ActionAdvice;
-  reason: "unlock" | "supplies" | "lagging";
+  reason: "goal" | "unlock" | "supplies" | "lagging";
   reasonText: string;
   /** Čas do `targetLevel`, nebo do spotřebování surovin. */
   estimatedMs: DurationMs;
@@ -96,29 +96,143 @@ export interface Measurement {
   deviation: number | null;
 }
 
-export type CombatStyle = "melee" | "ranged" | "magic";
+/** Hodnoty jednoho bojovníka proti konkrétnímu soupeři, stejné jako na bojové obrazovce hry. */
+export interface FighterStats {
+  style: GameId;
+  stance: GameId;
+  element: GameId | null;
+  maxHitpoints: number;
+  attackIntervalMs: DurationMs;
+  accuracy: number;
+  /** Obrana proti stylu a postoji soupeře. */
+  evasion: number;
+  /** Šance zasáhnout soupeře běžným útokem. */
+  hitChance: number;
+  /** Rozsah běžného útoku před odolností soupeře. */
+  minHit: number;
+  maxHit: number;
+  /** Max hit po odolnosti soupeře. */
+  maxHitDealt: number;
+  /** Podíl poškození, který bojovník neutrpí. */
+  resistance: number;
+  criticalChance: number;
+  armour: number;
+  ward: number;
+}
 
-export interface GearAdvice {
+/** Odhad opakovaných soubojů s jedním nepřítelem. */
+export interface FightEstimate {
   enemy: GameId;
-  style: CombatStyle;
-  equipment: EquippedItem[];
-  hitChance: Explanation;
-  maxHit: Explanation;
+  /** Null u nepřátel mimo běžné oblasti, např. v dungeonech. */
+  area: GameId | null;
+  spell: GameId | null;
+  player: FighterStats;
+  opponent: FighterStats;
+  /** False, pokud nepřítele nejde zranit nebo je souboj neúměrně dlouhý. Časy pak neplatí. */
+  winnable: boolean;
+  /** Průměrná doba souboje bez prodlevy před dalším nepřítelem. */
   killTimeMs: DurationMs;
+  spawnMs: DurationMs;
+  killsPerHour: number;
+  experiencePerHour: { skill: GameId; value: number }[];
+  /** Průměr na jeden souboj a na hodinu i s prodlevami. */
+  damageTakenPerKill: number;
   damageTakenPerHour: number;
-  safety: "safe" | "unsafe" | "unknown";
-  /** False, pokud výpočet skončil na časovém limitu. */
+  /** Nejvyšší možné poškození jedním zásahem včetně zvláštních útoků. */
+  hardestHitTaken: number;
+  /** Šance vyhrát jeden souboj s plným zdravím a bez jídla. */
+  survivalChance: number;
+  /** Nepřítel nebo oblast má efekty, které výpočet neumí. Přežití pak může být nižší. */
+  enemyEffects: boolean;
+  confidence: Confidence;
+  applied: Explanation["applied"];
+  notApplied: Explanation["notApplied"];
+}
+
+/** `unknown`: souboj vypadá bezpečně, ale nepřítel má efekty, které výpočet neumí. */
+export type FightSafety = "safe" | "unsafe" | "unknown";
+
+/** Nejlepší vlastněná sestava pro jeden styl boje. */
+export interface GearAdvice {
+  style: GameId;
+  equipment: EquippedItem[];
+  /** Změny proti současnému vybavení. Null znamená prázdný slot. */
+  changes: { slot: GameId; from: GameId | null; to: GameId | null }[];
+  /** Postoj a kouzlo jsou součástí odhadu. */
+  fight: FightEstimate;
+  safety: FightSafety;
+  /** Střelivo nebo runa, která dojde první. Null, pokud styl nic nespotřebovává. */
+  supplies: { item: GameId; lastsForMs: DurationMs } | null;
+  /** False, pokud výpočet kvůli množství kombinací některé vynechal. */
   exhaustive: boolean;
+}
+
+/** Porovnání stylů proti jednomu nepříteli (UC-07). */
+export interface GearReport {
+  enemy: GameId;
+  /** Od nejlepšího. První místo má sestava, která přežije a zabíjí nejrychleji. */
+  styles: GearAdvice[];
+  /** Styly, pro které hráč nemá použitelnou sestavu. */
+  unavailable: { style: GameId; reason: string }[];
+  /** Souboj v současném vybavení. Null, pokud ho nejde spočítat. */
+  current: { fight: FightEstimate; safety: FightSafety } | null;
+}
+
+/** Jak dlouho jde s jednou sestavou bojovat bez dozoru. */
+export interface IdleCheck {
+  style: GameId;
+  /** Jídlo z banky, které vystačí nejdéle. Null, když žádné není nebo není potřeba. */
+  food: { item: GameId; perHour: number; lastsForMs: DurationMs } | null;
+  /** Proč se nehodí k hraní bez dozoru. Prázdné, když se hodí. */
+  risks: string[];
+}
+
+/** Porovnání stylů doplněné o hraní bez dozoru. */
+export interface GearCheck extends GearReport {
+  /** Ve stejném pořadí jako `styles`. */
+  idle: IdleCheck[];
+  /** Nejlepší styl, který se hodí k hraní bez dozoru. Null, když žádný takový není. */
+  recommended: GameId | null;
+  /** Proč se k nepříteli teď nejde dostat. Null, když to jde. */
+  locked: string | null;
+}
+
+/** Odkud se dá předmět získat. */
+export interface ItemSource {
+  type: "craft" | "shop" | "upgrade" | "drop";
+  /** Recept, nákup, upgrade nebo nepřítel. */
+  id: GameId;
+  /** Skill receptu. U `drop` se skillem jde o náhodnou kořist, např. z krádeže. */
+  skill: GameId | null;
 }
 
 export interface UpgradeAdvice {
   item: GameId;
-  slot: GameId;
-  source: "craft" | "shop" | "upgrade" | "drop";
+  /** Kolik kusů odhad počítá, u střeliva celou zásobu. */
+  quantity: number;
+  /** Typ vybavení, podle kterého se pozná slot. */
+  type: GameId;
+  source: ItemSource;
+  /** Co chybí k poslednímu kroku. */
   missing: Quantity[];
+  /** Null, když se čas nedá odhadnout. */
   estimatedMs: DurationMs | null;
-  /** Relativní zlepšení doby zabití, 0.1 znamená o 10 % rychleji. */
+  /** O kolik víc zabití za hodinu, 0.1 znamená o 10 % víc. */
   gain: number;
+  /** O kolik stoupne šance na přežití. */
+  survivalGain: number;
+  /** Nejlepší souboj s novým kusem. */
+  style: GameId;
+  safety: FightSafety;
+}
+
+/** Co si pořídit proti jednomu nepříteli (UC-08). */
+export interface UpgradeReport {
+  enemy: GameId;
+  /** Od největšího přínosu na čas. Bez odhadu času až na konci. */
+  upgrades: UpgradeAdvice[];
+  /** Pomohly by, ale appka neví, jak je teď získat. */
+  unreachable: { item: GameId; gain: number; survivalGain: number }[];
 }
 
 export type EnemyGoal =
@@ -127,9 +241,25 @@ export type EnemyGoal =
 export interface EnemyAdvice {
   enemy: GameId;
   gear: GearAdvice;
+  /** XP, GP, zabití z úkolu nebo kusy předmětu za hodinu. */
   valuePerHour: number;
-  /** Jen u cíle `drop`. */
-  expectedDropMs: DurationMs | null;
+  /** Průměrný čas do dropu nebo do konce úkolu. Null u XP a GP. */
+  estimatedMs: DurationMs | null;
+  /** Jen u cíle `slayerTask`. */
+  task: SlayerTask | null;
+  /** Viz `IdleCheck`. */
+  food: IdleCheck["food"];
+  risks: IdleCheck["risks"];
+}
+
+/** S kým bojovat kvůli zvolenému cíli (UC-09). */
+export interface EnemyReport {
+  goal: EnemyGoal;
+  /** Vhodní i k hraní bez dozoru, od nejlepšího. */
+  recommended: EnemyAdvice[];
+  /** Porazit je jde, ale ne bez dozoru. */
+  risky: EnemyAdvice[];
+  unavailable: { enemy: GameId; reason: string }[];
 }
 
 export type Goal =
@@ -139,7 +269,16 @@ export type Goal =
   | { type: "quest"; quest: GameId };
 
 export type GoalPlan =
-  | { status: "planned"; goal: Goal; steps: GoalStep[] }
+  | {
+      status: "planned";
+      goal: Goal;
+      /** Každý krok závisí jen na krocích před sebou. */
+      steps: GoalStep[];
+      /** Součet známých časů nehotových kroků. */
+      estimatedMs: DurationMs;
+      /** Kolik nehotových kroků čas nemá. */
+      unknownSteps: number;
+    }
   | { status: "impossible"; goal: Goal; reason: string };
 
 export interface GoalStep {
@@ -147,12 +286,26 @@ export interface GoalStep {
   /** ID kroků, které musí být hotové dřív. */
   dependsOn: string[];
   description: string;
+  /** Jak na to nebo na co si dát pozor. */
+  note: string | null;
+  /** Null, když se čas nedá odhadnout. */
   estimatedMs: DurationMs | null;
   done: boolean;
+  /** Zbývá a nic dalšího na něj nečeká dřív, jde tedy začít hned. */
+  ready: boolean;
+  /** Vyplněné u kroků, které zvyšují level skillu. */
+  training: GoalTraining | null;
+}
+
+export interface GoalTraining {
+  skill: GameId;
+  level: number;
 }
 
 export interface NextStepOptions {
   excludedSkills: readonly GameId[];
+  /** Plán zvoleného cíle. Zvýhodní skilly, které jde kvůli němu trénovat hned. */
+  goalPlan?: GoalPlan | null;
 }
 
 /** Čisté funkce: stejné vstupy dají vždy stejný výsledek. */
@@ -166,8 +319,8 @@ export interface AdviceEngine {
   ): SkillAdvice | null;
   /** Vrací nejvýše tři návrhy. */
   nextSteps(state: GameState, data: GameData, options: NextStepOptions): NextStep[];
-  bestGear(state: GameState, data: GameData, enemy: GameId): GearAdvice[];
-  upgrades(state: GameState, data: GameData, enemy: GameId): UpgradeAdvice[];
-  enemies(state: GameState, data: GameData, goal: EnemyGoal): EnemyAdvice[];
+  bestGear(state: GameState, data: GameData, enemy: GameId): GearReport | null;
+  upgrades(state: GameState, data: GameData, enemy: GameId): UpgradeReport | null;
+  enemies(state: GameState, data: GameData, goal: EnemyGoal): EnemyReport;
   planGoal(state: GameState, data: GameData, goal: Goal): GoalPlan;
 }

@@ -8,6 +8,8 @@ import type { GameDataResult, SaveReadResult, ServerEvent } from "../src/contrac
 import { normalizeGameData } from "../src/game-data/normalize.js";
 import type { SaveLocation } from "../src/save-reader/index.js";
 import { parseSaveFile } from "../src/save-reader/parse-save.js";
+import { CombatService } from "../src/server/combat-service.js";
+import { type CombatRequest, CombatTasks } from "../src/server/combat-tasks.js";
 import { createAdvisorServer, HOST } from "../src/server/http-server.js";
 import { StateService } from "../src/server/state-service.js";
 import { sourceData } from "./support/game-data-source.js";
@@ -18,6 +20,15 @@ const BROKEN: SaveReadResult = {
   ok: false,
   error: { code: "INVALID_STRUCTURE", message: "Rozepsaný save.", retryable: true },
 };
+
+/** Počítá přímo v testu místo ve vlákně. */
+function inline() {
+  const runner = () => {
+    const tasks = new CombatTasks();
+    return { run: async (request: CombatRequest) => tasks.run(request) };
+  };
+  return new CombatService(runner(), runner());
+}
 
 /** Zdroje, které test mění za běhu. */
 function setup() {
@@ -123,7 +134,7 @@ describe("HTTP server", () => {
     await writeFile(join(root, "tajne.html"), "tajné");
     ({ world, service } = setup());
     await service.refresh();
-    const server = createAdvisorServer(service, join(root, "web"));
+    const server = createAdvisorServer(service, inline(), join(root, "web"));
     await new Promise<void>((resolve) => server.listen(0, HOST, resolve));
     port = (server.address() as AddressInfo).port;
     close = () => {
@@ -137,7 +148,12 @@ describe("HTTP server", () => {
   });
 
   /** `fetch` nedovolí změnit Host ani poslat neupravenou cestu. */
-  function get(path: string, headers: Record<string, string> = {}, method = "GET") {
+  function get(
+    path: string,
+    headers: Record<string, string> = {},
+    method = "GET",
+    content?: string,
+  ) {
     return new Promise<{ status: number; body: string }>((resolve, reject) => {
       const outgoing = request({ host: HOST, port, path, method, headers }, (response) => {
         let body = "";
@@ -146,7 +162,7 @@ describe("HTTP server", () => {
         });
         response.on("end", () => resolve({ status: response.statusCode ?? 0, body }));
       });
-      outgoing.on("error", reject).end();
+      outgoing.on("error", reject).end(content);
     });
   }
   const json = async (path: string) => {
@@ -184,11 +200,12 @@ describe("HTTP server", () => {
         "MelvorBase:Mining",
         "MelvorBase:Fishing",
         "MelvorBase:Crafting",
+        "MelvorBase:Herblore",
         "MelvorBase:Thieving",
         "MelvorBase:Astrology",
         "MelvorBase:Agility",
       ],
-      unsupported: [{ skill: "MelvorBase:Herblore", reason: expect.stringContaining("fází") }],
+      unsupported: [],
     });
     const advice = await json("/api/advice/skill?skill=MelvorBase:Mining");
     expect(advice.data).toMatchObject({ metric: "xpPerHour", upcoming: [{ name: "Gem Vein" }] });
@@ -201,6 +218,54 @@ describe("HTTP server", () => {
     expect(await code("")).toBe("INVALID_REQUEST");
     expect(await code("skill=MelvorBase:Mining&metric=x")).toBe("INVALID_REQUEST");
     expect(await code("skill=MelvorBase:Nic")).toBe("UNKNOWN_ID");
+  });
+
+  it("poradí s bojem a odmítne neznámého nepřítele", async () => {
+    expect((await json("/api/enemies")).data).toMatchObject([
+      { id: "MelvorBase:Rat", name: "Rat" },
+    ]);
+    expect((await json("/api/advice/upgrades?enemy=MelvorBase:Rat")).data).toMatchObject({
+      enemy: "MelvorBase:Rat",
+    });
+    expect((await json("/api/advice/enemies?goal=drop&item=MelvorBase:Fish")).data).toMatchObject({
+      goal: { type: "drop", item: "MelvorBase:Fish" },
+    });
+    const code = async (path: string) => (await json(`/api/advice/${path}`)).error.code;
+    // Testovací Rat nemá postoj, takže souboj spočítat nejde.
+    expect(await code("gear?enemy=MelvorBase:Rat")).toBe("UNSUPPORTED");
+    expect(await code("gear")).toBe("INVALID_REQUEST");
+    expect(await code("upgrades?enemy=MelvorBase:Nic")).toBe("UNKNOWN_ID");
+    expect(await code("enemies?goal=nic")).toBe("INVALID_REQUEST");
+    expect(await code("enemies?goal=drop")).toBe("INVALID_REQUEST");
+    expect(await code("enemies?goal=drop&item=MelvorBase:Nic")).toBe("UNKNOWN_ID");
+  });
+
+  it("naplánuje cíl a odmítne neplatný", async () => {
+    const plan = async (content: string, headers = {}) => {
+      const { status, body } = await get("/api/goals/plan", headers, "POST", content);
+      return { status, ...JSON.parse(body) };
+    };
+    const goal = { type: "level", skill: "MelvorBase:Mining", level: 1 };
+    expect(await plan(JSON.stringify(goal))).toMatchObject({
+      status: 200,
+      data: {
+        status: "planned",
+        goal,
+        steps: [{ done: true, ready: false, training: { skill: goal.skill, level: 1 } }],
+      },
+    });
+    expect((await plan(JSON.stringify({ ...goal, level: 500 }))).data.status).toBe("impossible");
+    for (const content of ["", "{", "null", '{"type":"level"}', "x".repeat(10_000)]) {
+      expect(await plan(content)).toMatchObject({
+        status: 400,
+        error: { code: "INVALID_REQUEST" },
+      });
+    }
+    expect((await plan(JSON.stringify(goal), { Origin: "http://utok.test" })).status).toBe(403);
+    expect((await json("/api/goals")).data).toEqual({ dungeons: [], quests: [] });
+    const next = (value: string) => json(`/api/advice/next?goal=${encodeURIComponent(value)}`);
+    expect((await next(JSON.stringify(goal))).status).toBe(200);
+    expect((await next("{")).error.code).toBe("INVALID_REQUEST");
   });
 
   it("odmítne cizí Host, cizí Origin a zápis", async () => {

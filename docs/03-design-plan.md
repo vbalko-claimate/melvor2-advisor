@@ -69,7 +69,7 @@ Zdokumentované výjimky, které se nepočítají:
 | Bonusy a hodnosti podle technik v Agility | křivka levelů technik není ověřená | `unreadSources`, `notApplied` |
 | Loupeže | nemají model | `withoutModel` |
 | Bonus na předmět, který akce nedává | nevíme, jestli ho hra přidá | `notApplied` |
-| Bojové podmínky, styly a efekty | patří do T-23 | `notApplied`, `unsupportedEffects` |
+| Bojové podmínky a efekty | appka je neumí vyhodnotit | `notApplied`, `unsupportedEffects` |
 
 ### Rychlosti
 
@@ -82,20 +82,25 @@ Zdokumentované výjimky, které se nepočítají:
 | Fishing | XP ÷ průměrný interval | ověřeno |
 | Thieving | šance na úspěch × XP ÷ (interval + průměrné omráčení) | ověřeno |
 | Firemaking, Astrology | XP ÷ interval | ověřeno |
-| Agility | XP ÷ součet překážek | odhad |
-| Herblore, Hunting | – | bez modelu |
+| Agility | XP ÷ (součet překážek + pády) | podle trati |
+| Herblore | XP ÷ čas na lahvičku | odhad |
+| Hunting | – | bez modelu |
 | Farming, Ranching | – | rostou na pozadí, nejsou srovnatelné přes XP za hodinu |
 
 - **Mining:** úder kámen rozbije se šancí `p` a zároveň ho o `p` naruší. Plně narušený se rozbije vždy, průměr je tedy `(1 − (1 − p)^⌈1/p⌉) ÷ p` úderů.
-- **Woodcutting:** zásah ubere 1 zdraví, s dvojitým poškozením 2.
+- **Woodcutting:** zásah ubere 1 zdraví, slabé místo 3 + desetinu zdraví stromu. Dvojité poškození platí na obojí.
 - **Artisan:** Smithing, Fletching, Crafting, Runecrafting a Beastcrafting. `SkipStepChance` je šance, že krok zvládne dva.
 - **Cooking:** šance je `(69 + level + FlatProficiency) ÷ (69 + obtížnost)`, nejvýš 1. Vzorec pochází z [neoficiálního průvodce](https://grindnstrat.com/?p=10319) a sedí na historii savů. Spálené jídlo nedá XP, suroviny ale spotřebuje.
 - **Sacrificial Anvil:** podle herních dat dá zhruba polovina obětovaných výrobků 1,1× XP, v průměru tedy 1,05×. Jediný použitelný úsek historie vychází na 1,07×. Do výpočtu nevstupuje, uvádí se v `unreadSources`.
 - **Thieving:** šance je `(100 + stealth) ÷ (100 + Perception)`, nejvýš 1, kde `stealth` je level + `FlatStealth`. Shodně ji uvádějí [neoficiální](https://allthings.how/melvor-idle-2-thieving-guide/) [průvodci](https://tposegaming.com/?p=27182). Nezdar nedá XP a omráčí na 2 s, což v historii sedí přesně. Loupeže mají víc fází a v historii nejsou, proto zůstávají bez modelu a vypíšou se v `withoutModel`.
 - **Firemaking a Astrology:** počet akcí × základní interval i XP sedí na historii přesně, u Astrology včetně +10 % XP za hodnost v guildě. Odměny z událostí se nepočítají.
-- **Agility:** každá trasa tratě je samostatná akce. Když technika stačí na obtížnost, sedí součet překážek přesně (797 tratí). Pod obtížností se část času ztratí pády a kolik, zatím nevíme. Taková trať a trať s pastí má `risky: true` a hlavní radou není.
-- **Levely technik** se počítají stejnou křivkou jako skilly, ale ověřené to není: podle ní by postava už měla mít hodnost s +10 % XP, historie ji ale neukazuje. Úkoly guildy podle technik jsou proto `unsupported`, hodnost v Agility vychází neznámá a výsledky jsou `estimate`.
-- **Herblore:** bez modelu. Skutečný čas je v historii mnohem kratší než součet fází.
+- **Agility:** každá trasa tratě je samostatná akce. Šance na překážku je `0,95^(max(0, obtížnost − level techniky + 1) ÷ 2)`, u pasti 0,8 a bez techniky 0,6. Pád vrací na začátek, pokud nevyjde šance zkusit překážku znovu. Výpočet sedí ve třech úsecích: 2 158 s proti 2 175 s, 3 246–3 317 s (podle pořadí tratí) proti 3 232 s a 4 782 s proti 4 782 s. Tratě s pastí nebo překážkou bez techniky v historii nejsou.
+- **Riziko v Agility:** trať s nízkou technikou, pastí nebo překážkou bez techniky má `risky: true` a hlavní radou není, protože výpočet nezná zranění.
+- **Levely technik** mají vlastní křivku `⌊(L² − L + 600 × (2^(L ÷ 3,25) − 2^(4 ÷ 13)) ÷ (2^(4 ÷ 13) − 1)) ÷ 6⌋` a strop 40. Křivka skillů dávala postavě hodnost s +10 % XP, kterou historie vyvrací. S touto křivkou hodnost nevychází, což s historií souhlasí.
+- **Herblore:** kotlík se připraví, zahřeje a zamíchá jednou a pak naplní 10 lahviček. XP, suroviny i produkt jsou za lahvičku. XP sedí přesně ve všech třech úsecích, po započtení zdvojených lektvarů. Čas sedí do 3 % v úseku dlouhém 1,5 hodiny; v krátkých úsecích je skutečnost o 15 a 51 % delší, nejspíš kvůli nedokončeným kotlíkům. Proto `estimate`.
+- **Zaokrouhlení:** intervaly, nenápadnost i ostražitost se zaokrouhlují dolů. Pevná změna intervalu se přičítá před procenty, u výroby a vaření až po nich.
+- **Neověřené doplňky:** slabé místo stromu, roztříštění kamene a jeho počáteční narušení se v historii nevyskytly. Výpočet s nimi je `estimate`.
+- **Návnada a jídlo** dávají bonus, jen dokud jsou v bance. **Modlitba** jen když běží, samotný výběr nestačí. **Sety** se počítají zvlášť z vybavení a zvlášť z nářadí.
 - **Hunting:** bez modelu. Stopování i pasti mají náhodné kroky a opakované pokusy a historie je na ověření krátká.
 - **Fishing:** čas je náhodný mezi dolní a horní mezí. XP přijde i za odpad.
 
@@ -104,25 +109,61 @@ Vzorce jsou porovnané s přírůstky XP a herního času mezi zálohami savu. V
 Model přejde na `verified`, až když se od měření liší nejvýše o 10 % ve třech nezávislých úsecích.
 
 ### Výběr skillu (UC-04)
-Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP. Skóre skládá tři složky v rozsahu 0–1:
+Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP. Skóre skládá čtyři složky v rozsahu 0–1:
 
 | Složka | Váha | Hodnota |
 |---|---|---|
-| Blízké odemknutí | 0,5 | Klesá k nule, když je level 4 hodiny daleko |
-| Zásoby surovin | 0,3 | Plná při zásobách na hodinu a víc |
-| Zaostávání | 0,2 | O kolik je level pod průměrem všech skillů |
+| Zvolený cíl | 0,52 | Plná, když plán chce v tomhle skillu vyšší level a krok je na řadě |
+| Blízké odemknutí | 0,24 | Klesá k nule, když je level 4 hodiny daleko |
+| Zásoby surovin | 0,144 | Plná při zásobách na hodinu a víc |
+| Zaostávání | 0,096 | O kolik je level pod průměrem všech skillů |
 
 - Odemknutí se počítá, jen když akci chybí pouze level, dá aspoň o 10 % víc XP, jsou na ni suroviny a zásoby na současnou akci do toho levelu vystačí.
 - Důvodem je složka, která ke skóre přispěla nejvíc. Skill bez důvodu se nenavrhne.
 - Shodu rozhodne ID skillu. Skill na nejvyšším levelu se vynechá.
 - Váhy jsou výchozí odhad a leží na začátku `src/engine/next-steps.ts`.
-- Potřebu pro cíl přidá T-27.
+- Cíl převáží všechny ostatní složky dohromady. Bez cíle platí mezi ostatními poměr 5 : 3 : 2.
+- Jiné kroky plánu než trénink, třeba sběr nebo souboj, se do návrhů nepromítají. Jsou jen na obrazovce Cíle.
 
 ### Vybavení (UC-07)
-1. Vyřadit kusy s nesplněnými požadavky.
-2. V každém slotu vyřadit kusy, které jiný překonává ve všech relevantních statech. Kusy ze setů a s podmíněným bonusem zůstávají.
-3. Prohledat kombinace po stylech boje s limitem 2 sekundy.
-4. Pokud limit vyprší, vrátit nejlepší nalezenou sestavu a označit ji `exhaustive: false`.
+1. Vzít vlastněné kusy z banky, vybavení i uložených sestav a vyřadit ty s nesplněnými požadavky.
+2. Pro každou zbraň, její postoj, kouzlo a střelivo skládat zbytek vybavení slot po slotu. Kouzlo musí mít živel zbraně. Střelivo a runy musí vystačit aspoň na 10 minut.
+3. Po každém slotu vyřadit sestavy, které jiná překonává nebo vyrovnává ve všem, co má na souboj s tímhle nepřítelem vliv. Počet kusů každého setu je jedna z porovnávaných vlastností a sestavy s různými zvláštními útoky se neporovnávají.
+4. Zbylé sestavy seřadit rychlým odhadem bez náhody. Do 48 z nich projde krátkou simulací a nejlepší čtyři plnou.
+5. Přežití (aspoň 99,9 % soubojů) má přednost, pak rozhoduje počet zabití za hodinu a nakonec přijaté poškození.
+
+- Skládání má 0,9 s, rozdělených mezi zbraně. Když zbrani čas dojde nebo je sestav přes tisíc, pokračuje jen s nejslibnějšími a výsledek má `exhaustive: false`.
+- `exhaustive: true` znamená, že se žádná sestava nevynechala při skládání. Pořadí finalistů pořád závisí na rychlém odhadu a na náhodě v simulaci. Proti úplnému prohledání náhodných výběrů skutečného vybavení vyšlo v posledním měření 52 z 54 případů stejně nebo lépe a dva o 1 procentní bod přežití hůř, oba u soubojů s přežitím pod 30 %.
+- `safety` je `unknown`, když souboj vypadá bezpečně, ale nepřítel nebo oblast má efekty, které výpočet neumí.
+- Obrana a útok losují každý zvlášť, aby lepší brnění náhodně nezměnilo dobu zabití.
+
+### Výběr nepřítele (UC-09)
+- Pro každého dostupného nepřítele se rychle najde sestava (méně kombinací a kratší simulace než v UC-07). Její zisk vyšel až o 12 % nižší než po plném hledání, pořadí blízkých nepřátel proto není jisté.
+- K hraní bez dozoru se nepřítel hodí, jen když platí vše: souboj je bezpečný, nemá efekty mimo výpočet, nejtvrdší zásah je pod 25 % zdraví a jídlo, střelivo i runy vystačí aspoň na hodinu.
+- 25 % je práh, při kterém postava sama jí. Pochází z [neoficiální wiki](https://wikily.gg/melvor-idle-2/combat), v herních datech jsou jen bonusy k němu.
+- Jídlo v historii vyléčilo prakticky přesně přijaté poškození (100 778 z 101 112) a kus léčí svou základní hodnotu. Zdraví se tedy samo nedoplňuje a zásoba jídla určuje, jak dlouho jde bojovat.
+- Kořist je průměr tabulky dropů s bonusem na dvojnásobek. GP z nepřátel sedí na historii do 8 %, v nejdelším úseku do 1 %.
+
+### Další vylepšení (UC-08)
+1. Každý nevlastněný kus, na který má hráč úroveň, se zkusí k nejlepším sestavám z UC-07. Sety, které chtějí víc nových kusů najednou, se tak nenajdou.
+2. Zůstane, když přidá aspoň 1 % zabití za hodinu. Proti nebezpečnému nepříteli rozhoduje přežití, aspoň o 3 procentní body.
+3. Zdrojem je výroba, obchod, upgrade nebo drop, vždy jen s prokazatelně splněnými požadavky. Čas zahrnuje i chybějící suroviny. Dropy se berou jen od nepřátel, u kterých smrt nehrozí.
+4. Řadí se podle přínosu na čas, kratší získání než 10 minut se počítá jako 10 minut. U střeliva se počítá 1 500 kusů.
+
+### Plán k cíli (UC-10)
+1. Z cíle se rozvine graf všeho, co může být potřeba: levely, techniky, nákupy, zabití, slayer úkoly, questy, dungeony a předměty. Počítají se i recepty, obchod a oblasti, které hráč teprve odemkne.
+2. Uzly se řeší od nejlevnějšího a jen tehdy, když už je vyřešené všechno, na čem závisí. Žádný krok proto nemůže čekat sám na sebe a kruh zůstane nevyřešený.
+3. Od cíle dolů se sečte potřebné množství, odečtou se zásoby a pro každou věc se vybere nejrychlejší cesta.
+4. Když cíl vyřešit nejde, plán ukáže řetěz až k místu, kde to vázne.
+
+- Kořist z boje se zkouší jen u věcí bez jiného zdroje, nebo když bez ní plán nevyjde. Souboj se počítá u čtyř nejslibnějších dostupných nepřátel, a když mezi nimi není bezpečný, i u čtyř zamčených.
+- Cesta s neznámým časem nebo s nebezpečným soubojem má při výběru přirážku 20 hodin. V čase kroku přirážka není.
+- Trénink vybírá po každém odemknutí nejrychlejší akci i se sháněním surovin. U bojových skillů nejrychlejší bezpečný souboj ve vhodném postoji.
+- Všechny časy vycházejí z dnešních levelů, bonusů a vybavení, u vzdálených cílů jsou proto spíš horní odhad. XP získané cestou plán od tréninku neodečítá.
+- Čas nemají Farming, Hunting, Ranching, slayer úkoly, techniky ani hodnosti v guildách. Podmínky astrologických událostí a tratí z questů appka nezná a říká to.
+- Limit nákupů v obchodě plán nehlídá.
+- Věci vyrobené v questu se použijí i v jeho dalších úkolech, takže se nevyrábějí podruhé.
+- Na skutečném savu mají plány všech předmětů, 14 dungeonů a hlavních questů platné pořadí, nebo důvod, proč nejdou. Plán trvá většinou do 5 s, výjimečně kolem 10 s.
 
 ## Obrazovky
 Podrobný návrh a klikací prototyp jsou v [UI návrhu](06-ui-design.md).
@@ -143,6 +184,7 @@ Podrobný návrh a klikací prototyp jsou v [UI návrhu](06-ui-design.md).
 - **Teď** (UC-02, 04, 05): úvodní stránka, nejvýše tři návrhy a běžící akce.
 - **Skilly** (UC-03): seznam skillů, po otevření tabulka akcí s přepínačem XP/h a GP/h.
 - **Vybavení** (UC-07 až 09): výběr nepřítele, porovnání sestav po slotech, další vylepšení.
+  Výpočet se opakuje po pěti minutách, po převléknutí nebo tlačítkem, ne s každým savem.
 - **Cíle** (UC-10): cíl a kroky k němu.
 - **Detail výpočtu** (UC-06): boční panel dostupný z každého čísla.
 
