@@ -8,9 +8,28 @@
     "node": ">=22"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "build": "tsc -p tsconfig.build.json && vite build",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/web",
+    "lint": "biome ci",
+    "format": "biome check --write",
+    "test": "vitest run",
+    "check": "pnpm typecheck && pnpm lint && pnpm test",
+    "state": "tsc -p tsconfig.build.json && node dist/cli.js",
+    "start": "pnpm -s build && node dist/server/main.js"
   },
   "devDependencies": {
-    "typescript": "^7.1.2"
-  }
+    "@biomejs/biome": "^2.6.12",
+    "@fontsource/alegreya-sans": "^6.0.1",
+    "@fontsource/grenze": "^6.0.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "packageManager": "pnpm@10.33.0"
 }

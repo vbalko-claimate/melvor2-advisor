@@ -1,4 +1,3 @@
-import type { IsoDateTime } from "./common.js";
 import type {
   EnemyAdvice,
   GearAdvice,
@@ -8,6 +7,7 @@ import type {
   SkillAdvice,
   UpgradeAdvice,
 } from "./advice.js";
+import type { GameId, IsoDateTime, Quantity } from "./common.js";
 import type { GameState } from "./game-state.js";
 
 export type ApiErrorCode =
@@ -15,6 +15,8 @@ export type ApiErrorCode =
   | "SAVE_NOT_FOUND"
   | "STATE_NOT_READY"
   | "INVALID_REQUEST"
+  | "FORBIDDEN"
+  | "NOT_FOUND"
   | "UNKNOWN_ID"
   | "UNSUPPORTED"
   | "INTERNAL";
@@ -29,10 +31,17 @@ export interface CharacterSummary {
   savedAt: IsoDateTime;
 }
 
+/** Co UI potřebuje vědět o předmětu, aby ho mohlo zobrazit. */
+export interface ItemSummary {
+  name: string;
+  sellPrice: Quantity | null;
+}
+
 /** Typ `data` pro každý endpoint. */
 export interface ApiRoutes {
   "GET /api/characters": CharacterSummary[];
   "GET /api/state": GameState;
+  "GET /api/items": Record<GameId, ItemSummary>;
   "GET /api/advice/next": NextStep[];
   "GET /api/advice/skill": SkillAdvice;
   "GET /api/advice/gear": GearAdvice[];

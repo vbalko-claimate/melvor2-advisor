@@ -1,0 +1,208 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { request } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { GameDataResult, SaveReadResult, ServerEvent } from "../src/contracts/index.js";
+import { normalizeGameData } from "../src/game-data/normalize.js";
+import type { SaveLocation } from "../src/save-reader/index.js";
+import { parseSaveFile } from "../src/save-reader/parse-save.js";
+import { createAdvisorServer, HOST } from "../src/server/http-server.js";
+import { StateService } from "../src/server/state-service.js";
+import { sourceData } from "./support/game-data-source.js";
+import { CHARACTER_ID, writeSave } from "./support/save-writer.js";
+
+const GAME_DATA: GameDataResult = { ok: true, data: normalizeGameData(sourceData(), "test") };
+const BROKEN: SaveReadResult = {
+  ok: false,
+  error: { code: "INVALID_STRUCTURE", message: "Rozepsaný save.", retryable: true },
+};
+
+/** Zdroje, které test mění za běhu. */
+function setup() {
+  const location = (time: number): SaveLocation => ({
+    characterId: CHARACTER_ID,
+    path: "a.sav",
+    modifiedAt: new Date(time),
+  });
+  const world = {
+    saves: [location(1)],
+    result: parseSaveFile(writeSave()),
+    gameData: GAME_DATA,
+    reads: 0,
+    touch: (time: number) => {
+      world.saves = [location(time)];
+    },
+  };
+  const service = new StateService({
+    findSaves: async () => world.saves,
+    readSave: async () => {
+      world.reads++;
+      return world.result;
+    },
+    loadGameData: async () => world.gameData,
+  });
+  const events: ServerEvent["type"][] = [];
+  service.subscribe((_, event) => events.push(event.type));
+  return { world, service, events };
+}
+
+describe("StateService", () => {
+  it("nezměněný save nečte znovu", async () => {
+    const { world, service, events } = setup();
+    await service.refresh();
+    await service.refresh();
+    expect(world.reads).toBe(1);
+    world.touch(2);
+    await service.refresh();
+    expect(world.reads).toBe(2);
+    expect(events).toEqual(["state-changed", "state-changed"]);
+  });
+
+  it("při chybě drží poslední platný stav a pak se zotaví", async () => {
+    const { world, service, events } = setup();
+    await service.refresh();
+    const valid = world.result;
+    world.result = BROKEN;
+    world.touch(2);
+    await service.refresh();
+    await service.refresh();
+    expect(service.lookup(null).status).toBe("ready");
+    expect(service.currentEvent(CHARACTER_ID)).toMatchObject({ reason: "Rozepsaný save." });
+    world.result = valid;
+    await service.refresh();
+    expect(events).toEqual(["state-changed", "state-stale", "state-changed"]);
+  });
+
+  it("krátké zmizení souboru neohlásí, trvalé ano", async () => {
+    const { world, service, events } = setup();
+    await service.refresh();
+    const { saves } = world;
+    world.saves = [];
+    await service.refresh();
+    world.saves = saves;
+    await service.refresh();
+    expect(events).toEqual(["state-changed"]);
+    world.saves = [];
+    for (let i = 0; i < 5; i++) await service.refresh();
+    world.saves = saves;
+    await service.refresh();
+    expect(events).toEqual(["state-changed", "state-stale", "state-changed"]);
+  });
+
+  it("rozliší nepřipravený stav, žádný save a neznámou postavu", async () => {
+    const { world, service } = setup();
+    expect(service.lookup(null).status).toBe("no-saves");
+    world.result = BROKEN;
+    await service.refresh();
+    expect(service.lookup(null).status).toBe("not-ready");
+    expect(service.lookup("cizi").status).toBe("unknown-character");
+  });
+
+  it("u více postav chce výběr", async () => {
+    const { world, service } = setup();
+    world.saves = [...world.saves, { characterId: "b", path: "b.sav", modifiedAt: new Date(1) }];
+    await service.refresh();
+    expect(service.lookup(null).status).toBe("ambiguous");
+    expect(service.lookup("b").status).toBe("ready");
+  });
+});
+
+describe("HTTP server", () => {
+  let root: string;
+  let close: () => void;
+  let port: number;
+  let world: ReturnType<typeof setup>["world"];
+  let service: StateService;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "melvor-"));
+    await mkdir(join(root, "web"));
+    await writeFile(join(root, "web", "index.html"), "<h1>ok</h1>");
+    await writeFile(join(root, "tajne.html"), "tajné");
+    ({ world, service } = setup());
+    await service.refresh();
+    const server = createAdvisorServer(service, join(root, "web"));
+    await new Promise<void>((resolve) => server.listen(0, HOST, resolve));
+    port = (server.address() as AddressInfo).port;
+    close = () => {
+      server.close();
+      server.closeAllConnections();
+    };
+  });
+  afterEach(async () => {
+    close();
+    await rm(root, { recursive: true });
+  });
+
+  /** `fetch` nedovolí změnit Host ani poslat neupravenou cestu. */
+  function get(path: string, headers: Record<string, string> = {}, method = "GET") {
+    return new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const outgoing = request({ host: HOST, port, path, method, headers }, (response) => {
+        let body = "";
+        response.on("data", (chunk) => {
+          body += chunk;
+        });
+        response.on("end", () => resolve({ status: response.statusCode ?? 0, body }));
+      });
+      outgoing.on("error", reject).end();
+    });
+  }
+  const json = async (path: string) => {
+    const { status, body } = await get(path);
+    return { status, ...JSON.parse(body) };
+  };
+
+  it("vrátí postavy, stav a předměty", async () => {
+    expect((await json("/api/characters")).data).toMatchObject([{ characterId: CHARACTER_ID }]);
+    expect((await json(`/api/state?character=${CHARACTER_ID}`)).data).toMatchObject({
+      characterName: "Žofie",
+      totalLevel: 12,
+    });
+    expect((await json("/api/items")).data["MelvorBase:Fish"]).toMatchObject({ name: "Fish" });
+  });
+
+  it("převede chyby na dohodnuté kódy", async () => {
+    expect(await json("/api/state?character=x")).toMatchObject({
+      status: 404,
+      error: { code: "UNKNOWN_ID" },
+    });
+    expect(await json("/api/nic")).toMatchObject({ status: 404, error: { code: "NOT_FOUND" } });
+    world.gameData = { ok: false, error: { code: "NOT_FOUND", message: "" } };
+    await service.refresh();
+    expect(await json("/api/items")).toMatchObject({
+      status: 503,
+      error: { code: "GAME_NOT_FOUND" },
+    });
+    expect((await json("/api/state")).status).toBe(200);
+  });
+
+  it("odmítne cizí Host, cizí Origin a zápis", async () => {
+    expect((await get("/api/state", { Host: `utok.test:${port}` })).status).toBe(403);
+    expect((await get("/api/state", { Origin: "http://utok.test" })).status).toBe(403);
+    expect((await get("/", { Host: "127.0.0.1" })).status).toBe(403);
+    expect((await get("/api/state", { Origin: `http://localhost:${port}` })).status).toBe(200);
+    expect((await get("/api/state", {}, "POST")).status).toBe(404);
+  });
+
+  it("podává jen soubory webu", async () => {
+    expect((await get("/")).body).toBe("<h1>ok</h1>");
+    for (const path of ["/../tajne.html", "/..%2ftajne.html", "/%2e%2e/tajne.html", "/%E0%A4%A"]) {
+      const { status, body } = await get(path);
+      expect(status).toBeGreaterThanOrEqual(400);
+      expect(body).not.toContain("tajné");
+    }
+  });
+
+  it("pošle aktuální situaci hned a pak změny", async () => {
+    const response = await fetch(`http://${HOST}:${port}/api/events`);
+    const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
+    expect((await reader?.read())?.value).toContain("state-changed");
+    world.result = BROKEN;
+    world.touch(2);
+    await service.refresh();
+    expect((await reader?.read())?.value).toContain("Rozepsaný save.");
+    await reader?.cancel();
+  });
+});

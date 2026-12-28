@@ -1,11 +1,13 @@
-import type { Diagnostic } from "./common.js";
+import type { Diagnostic, IsoDateTime } from "./common.js";
 
 /** Surový save po rozbalení. Zná strukturu, ne význam dat. */
 export interface RawSave {
   version: number;
   header: RawSaveHeader;
   entities: ReadonlyMap<string, RawEntity>;
-  /** Nerozluštěná data za poslední entitou. */
+  /** Běžící komponenta z traileru. Null, pokud nic neběží nebo se nepodařila určit. */
+  active: ActiveComponent | null;
+  /** Data za poslední entitou, rozluštěná jen částečně. */
   trailer: Uint8Array;
 }
 
@@ -13,6 +15,17 @@ export interface RawSaveHeader {
   /** GUID v podobě použité v názvu souboru. */
   characterId: string;
   characterName: string;
+  savedAt: IsoDateTime;
+  /** Zobrazovaný název aktivity, např. `Mining`. */
+  activityName: string;
+  /** Zobrazovaný název akce, např. `Gold Ore`. */
+  actionName: string;
+  totalLevel: number;
+}
+
+export interface ActiveComponent {
+  entity: string;
+  component: string;
 }
 
 export interface RawEntity {
@@ -23,8 +36,7 @@ export interface RawEntity {
 }
 
 export type SaveReadResult =
-  | { ok: true; save: RawSave; diagnostics: Diagnostic[] }
-  | { ok: false; error: SaveReadError };
+  { ok: true; save: RawSave; diagnostics: Diagnostic[] } | { ok: false; error: SaveReadError };
 
 export interface SaveReadError {
   code: "NOT_FOUND" | "ACCESS_DENIED" | "DECOMPRESS_FAILED" | "INVALID_STRUCTURE";

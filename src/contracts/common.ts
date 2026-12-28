@@ -18,9 +18,11 @@ export interface Diagnostic {
   severity: "info" | "warning" | "error";
   code:
     | "UNKNOWN_SAVE_VERSION"
-    | "UNKNOWN_COMPONENT"
+    | "COMPONENT_MISSING"
     | "COMPONENT_DECODE_FAILED"
+    | "COMPONENT_NOT_FULLY_READ"
     | "UNKNOWN_GAME_ID"
+    | "INVALID_GAME_OBJECT"
     | "UNSUPPORTED_REQUIREMENT"
     | "UNSUPPORTED_MODIFIER";
   /** Místo problému, např. `MelvorBase:Bank/Inventory`. Nikdy neobsahuje osobní údaje. */

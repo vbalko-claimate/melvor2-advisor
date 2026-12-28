@@ -5,11 +5,16 @@ export interface GameState {
   characterId: string;
   characterName: string;
   saveVersion: number;
-  /** Čas změny souboru se savem. */
+  /** Čas uložení zapsaný v savu. */
   savedAt: IsoDateTime;
+  /** Celkový level podle hry, slouží i ke kontrole převodu XP. */
+  totalLevel: number;
   skills: SkillState[];
   currencies: Quantity[];
-  bank: Quantity[];
+  /** Předměty ze všech záložek banky. */
+  bank: BankItem[];
+  /** Názvy záložek banky v pořadí ze hry. */
+  bankTabs: string[];
   equipment: EquippedItem[];
   loadouts: Loadout[];
   toolbelts: Toolbelt[];
@@ -22,8 +27,13 @@ export interface GameState {
 export interface SkillState {
   id: GameId;
   experience: number;
-  /** Null, dokud není ověřený převod XP na level. */
+  /** Null, pokud level nejde spolehlivě určit. */
   level: number | null;
+}
+
+export interface BankItem extends Quantity {
+  /** Index do `bankTabs`. */
+  tab: number;
 }
 
 export interface EquippedItem {
@@ -42,11 +52,20 @@ export interface Loadout {
 
 export interface Toolbelt {
   skill: GameId;
-  slots: { slot: GameId; item: GameId | null }[];
+  slots: ToolbeltSlot[];
+  /** Obsah toolbeltu v uložených sestavách. Používá ho jen boj. */
+  loadouts: { id: GameId; slots: ToolbeltSlot[] }[];
+}
+
+export interface ToolbeltSlot {
+  slot: GameId;
+  item: GameId | null;
 }
 
 export interface ActiveAction {
   entity: GameId;
-  /** Null, pokud je známý jen skill. */
+  /** Název zobrazený ve hře. */
+  name: string;
+  /** Null, dokud se název nedohledá v herních datech. */
   recipe: GameId | null;
 }

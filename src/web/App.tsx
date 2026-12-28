@@ -1,0 +1,163 @@
+import { useEffect, useState } from "react";
+import type { GameState } from "../contracts/game-state.js";
+import type { ApiFailure } from "./api.js";
+import { Bank } from "./Bank.js";
+import { Character } from "./Character.js";
+import { formatAge, formatNumber, nameFromId } from "./format.js";
+import { type CharacterView, useCharacter } from "./use-character.js";
+
+const VIEWS = { postava: "Postava", banka: "Banka" } as const;
+type View = keyof typeof VIEWS;
+
+export function App() {
+  const character = useCharacter();
+  const [view, navigate] = useView();
+  const { state, items, failure, staleReason } = character;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reaguje na změnu obrazovky
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [view]);
+
+  return (
+    <div className="app">
+      <nav aria-label="Hlavní">
+        <b>Rádce pro Melvor</b>
+        {(Object.keys(VIEWS) as View[]).map((key) => (
+          <a
+            key={key}
+            href={`#${key}`}
+            aria-current={key === view ? "page" : undefined}
+            onClick={() => navigate(key)}
+          >
+            {VIEWS[key]}
+          </a>
+        ))}
+      </nav>
+      <div>
+        {state && <Header state={state} view={character} />}
+        <div role="status">
+          {state && staleReason && (
+            <p className="message">
+              <strong>Nová data se nedaří načíst.</strong> {staleReason} Ukazuji poslední platný
+              stav.
+            </p>
+          )}
+        </div>
+        {state && <Diagnostics state={state} hasItems={items !== null} />}
+        <main>
+          {!state && <Waiting failure={failure} />}
+          {state && view === "postava" && <Character state={state} items={items} />}
+          {state && view === "banka" && (
+            <Bank bank={state.bank} tabs={state.bankTabs} items={items} />
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function viewFromAddress(): View {
+  return window.location.hash === "#banka" ? "banka" : "postava";
+}
+
+/** Obrazovka je v adrese, aby fungovalo obnovení stránky a tlačítko zpět. */
+function useView(): [View, (view: View) => void] {
+  const [view, setView] = useState<View>(viewFromAddress);
+  useEffect(() => {
+    const update = () => setView(viewFromAddress());
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+  return [view, setView];
+}
+
+function Header({ state, view }: { state: GameState; view: CharacterView }) {
+  const { characters, select } = view;
+  return (
+    <header>
+      {characters.length > 1 ? (
+        <select
+          id="character"
+          aria-label="Postava"
+          value={state.characterId}
+          onChange={(event) => select(event.target.value)}
+        >
+          {characters.map(({ characterId, characterName }) => (
+            <option key={characterId} value={characterId}>
+              {characterName}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <strong>{state.characterName}</strong>
+      )}
+      {state.currencies.map(({ id, quantity }) => (
+        <span key={id}>
+          {formatNumber(quantity)} {nameFromId(id)}
+        </span>
+      ))}
+      <Age savedAt={state.savedAt} />
+    </header>
+  );
+}
+
+function Age({ savedAt }: { savedAt: string }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <span className="age">Data stará {formatAge(now - Date.parse(savedAt))}</span>;
+}
+
+function Diagnostics({ state, hasItems }: { state: GameState; hasItems: boolean }) {
+  const { diagnostics } = state;
+  if (diagnostics.length === 0 && hasItems) return null;
+  return (
+    <div className="message">
+      {!hasItems && <p>Herní data nejsou k dispozici, místo názvů ukazuji ID předmětů.</p>}
+      {diagnostics.length > 0 && (
+        <details>
+          <summary>Některé údaje můžou chybět ({diagnostics.length})</summary>
+          <ul>
+            {diagnostics.map(({ code, path, message }) => (
+              <li key={`${code} ${path}`}>
+                {path}: {message}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function Waiting({ failure }: { failure: ApiFailure | null }) {
+  if (failure?.code === "SAVE_NOT_FOUND") {
+    return (
+      <div className="empty">
+        <h1>Nenašel jsem žádnou postavu</h1>
+        <p>Hledal jsem savy hry ze Steamu v této složce:</p>
+        <code>~/Library/Application Support/Games By Malcs/Melvor Idle 2</code>
+        <p>Jestli je máš jinde, spusť rádce s vlastní cestou:</p>
+        <code>pnpm start --user-data "/cesta/ke složce"</code>
+      </div>
+    );
+  }
+  if (failure) {
+    return (
+      <div className="empty">
+        <h1>Postavu se nedaří načíst</h1>
+        <p>{failure.message} Zkouším to dál.</p>
+      </div>
+    );
+  }
+  return (
+    <div aria-busy="true">
+      <h1>Načítám postavu</h1>
+      <div className="skeleton" />
+      <div className="skeleton" />
+    </div>
+  );
+}

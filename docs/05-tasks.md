@@ -10,37 +10,40 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
 - [ ] **T-01 Nástroje projektu** · S · závisí na: –
   - `typescript` už je; doplnit testovací nástroj, lint a CI.
   - Hotovo: `typecheck` a testy běží jedním příkazem lokálně i v CI.
+  - Stav: `pnpm check` funguje lokálně, zbývá první běh CI.
 - [ ] **T-02 Licenční podmínky hry** · S · závisí na: –
   - Přečíst EULA hry a zapsat, co platí pro čtení dat a dekompilaci.
   - Hotovo: rozhodnutí je v plánu; určuje postup v T-23.
 
 ## M1 Stav
 
-- [ ] **T-03 Zapisovač syntetických savů** · M · T-01 · C-01
+- [x] **T-03 Zapisovač syntetických savů** · M · T-01 · C-01
   - Testovací nástroj, který z popisu sestaví save včetně poškozených variant.
   - Hotovo: vytvoří platný, uříznutý a neznámý save bez reálných dat.
-- [ ] **T-04 Nalezení hry a savů** · S · T-01 · UC-01
+- [x] **T-04 Nalezení hry a savů** · S · T-01 · UC-01
   - macOS cesty, více Steam účtů, více postav, ruční cesta.
   - Hotovo: testy na dočasné složce; `jwt.dat` se neotevírá.
-- [ ] **T-05 Čtečka struktury savu** · M · T-03 · C-01
+- [x] **T-05 Čtečka struktury savu** · M · T-03 · C-01
   - Brotli, hlavička, entity, komponenty, kontrola délek.
   - Hotovo: poškozený vstup skončí chybou, ne pádem nebo zacyklením; začátek entit se nehledá podle názvu.
 - [ ] **T-06 Dekodér XP, měn a banky** · M · T-05 · C-02
   - Hotovo: hodnoty ručně porovnané s hrou u tří skillů, všech měn a deseti předmětů.
-- [ ] **T-07 Dekodér vybavení, loadoutů a toolbeltů** · M · T-05 · C-02
+  - Stav: banka souhlasí s hrou včetně všech záložek. Zbývá výslovně potvrdit měny a tři skilly.
+- [x] **T-07 Dekodér vybavení, loadoutů a toolbeltů** · M · T-05 · C-02
   - Hotovo: vysvětlené příznaky slotů; prázdný slot i bumerang se čtou správně.
 - [ ] **T-08 Dekodér běžící akce** · M · T-05 · C-02
   - Hotovo: správná entita i recept u pěti různých skillů.
-- [ ] **T-09 Převod XP na level** · S · T-06
-  - Odečíst z hry páry XP a level, porovnat s kandidátní tabulkou.
-  - Hotovo: tabulka sedí na všech přečtených skillech, jinak `level` zůstává `null`.
-- [ ] **T-10 Čtečka herních dat** · L · T-01 · C-03
+  - Stav: funguje i s receptem u Woodcutting, Mining, Fishing a Thieving. Zbývá ověřit pátý skill a rozpoznání nepřítele nebo dungeonu.
+- [x] **T-09 Převod XP na level** · S · T-06
+  - Porovnat kandidátní tabulku s celkovým levelem v hlavičce savu.
+  - Hotovo: součet levelů sedí ve všech dostupných savech. Levely nad 73 ověřit, až budou.
+- [x] **T-10 Čtečka herních dat** · L · T-01 · C-03
   - Adresář PCK, vytažení JSON, normalizace, cache.
   - Hotovo: všechny ID z banky a vybavení jdou dohledat; změna `.pck` zneplatní cache.
-- [ ] **T-11 Server a sledování savu** · M · T-04, T-06, T-07, T-08 · UC-02, C-05
+- [x] **T-11 Server a sledování savu** · M · T-04, T-06, T-07, T-08 · UC-02, C-05
   - `characters`, `state`, `events`; opakování čtení a poslední platný stav.
   - Hotovo: změna se projeví do 5 s; server odmítne cizí `Host` a `Origin`.
-- [ ] **T-12 Obrazovka stavu** · M · T-10, T-11 · UC-01, UC-02
+- [x] **T-12 Obrazovka stavu** · M · T-10, T-11 · UC-01, UC-02
   - Kostra UI, přehled postavy a stavy z design plánu.
   - Hotovo: použitelné na 480 px, klávesnicí a v obou režimech.
 
@@ -93,4 +96,4 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
   - Hotovo: splněný krok se po změně savu sám odškrtne.
 
 ## Kudy začít
-T-01, potom T-03 a T-05. Tím se nejdřív ověří nejrizikovější základ: spolehlivé čtení savu. T-02 a T-10 můžou běžet souběžně.
+Živý přehled postavy je hotový. Další je T-13 (požadavky), T-14 (bonusy) a T-15 (měření skutečné rychlosti), na kterých stojí první doporučení. T-02 může běžet souběžně.

@@ -2,7 +2,20 @@
 
 Lokální rádce pro **Melvor Idle 2**. Přečte aktuální stav postavy ze savu a navrhne, co trénovat, jaké vybavení si vzít a jak se dostat k cíli.
 
-> **Stav:** návrh. Repozitář zatím obsahuje dokumentaci, typové kontrakty a prototyp UI, ne funkční aplikaci.
+> **Stav:** raný vývoj. Funguje živý přehled postavy a banky v prohlížeči. Doporučení zatím existují jen jako návrh.
+
+## Vyzkoušení
+
+Potřebuješ macOS, hru ze Steamu, Node.js 22 nebo novější a pnpm.
+
+```bash
+pnpm install
+pnpm start
+```
+
+Pak otevři <http://127.0.0.1:4280>. Přehled se obnovuje sám, jakmile hra uloží postup. Port změníš přes `--port`, složku se savy přes `--user-data` a datový balík hry přes `--game`.
+
+Stav v terminálu vypíše `pnpm state`. Umí i jeden konkrétní save (`--save <soubor>`) a strojově čitelný výstup (`--json`). Kontroly projektu spustí `pnpm check`.
 
 ## Principy
 

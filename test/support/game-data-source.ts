@@ -1,0 +1,208 @@
+import { createHash } from "node:crypto";
+import { BinaryWriter } from "./save-writer.js";
+
+const NS = "MelvorBase";
+export const id = (name: string) => `${NS}:${name}` as const;
+
+export const level = (skill: string, value: number, isOr = false) => ({
+  Type: id("Level"),
+  Data: {
+    Component: { Entity: id(skill), Component: "Experience" },
+    Level: value,
+    IsOr: isOr,
+  },
+});
+
+const item = (name: string, capabilities: object = {}) => ({
+  Id: name,
+  DisplayName: { Singular: name, Plural: `${name}s` },
+  SellsFor: { Currency: id("GoldPieces"), Quantity: 5 },
+  Capabilities: capabilities,
+});
+
+const drop = (name: string, weight: number) => ({
+  Item: id(name),
+  MinQuantity: 1,
+  MaxQuantity: 3,
+  Weight: weight,
+});
+
+/** Malá ručně psaná data ve tvaru zdrojového JSON. */
+export function sourceData() {
+  const recipes = (...names: string[]) => ({ Recipes: names.map((name) => ({ Id: id(name) })) });
+  return {
+    Namespace: NS,
+    EntityConfig: {
+      [id("Mining")]: recipes("Gem"),
+      [id("Crafting")]: recipes("Gem"),
+      [id("Fishing")]: recipes("Shore"),
+      [id("Thieving")]: recipes("Guard"),
+      [id("Herblore")]: recipes("Potion"),
+    },
+    Objects: {
+      Item: [
+        item("RawGem"),
+        item("Fish"),
+        item("Junk"),
+        item("Bow", {
+          [id("Equipment")]: {
+            Type: id("Weapon"),
+            OccupiesSlots: null,
+            Requirements: [level("Ranged", 20)],
+            Stats: { Stats: [{ Stat: id("AttackInterval"), Value: 3000 }] },
+            AmmoType: null,
+            Bonuses: {
+              Global: [{ StatGroup: "GlobalPercentXpGained", Value: 0.02 }],
+              Component: [
+                {
+                  Stat: { StatsType: id("Character"), Name: "PercentMaxHit" },
+                  Value: 0.1,
+                  Condition: { Type: id("FightingSlayerTask"), Data: {} },
+                  LocalContext: {
+                    Component: { Entity: id("Combat"), Component: "Player" },
+                    CombatStyle: id("Ranged"),
+                    Element: null,
+                  },
+                },
+              ],
+              CombatEffect: [{}],
+            },
+          },
+          [id("Weapon")]: { Type: id("Bow"), RequiredAmmoType: id("Arrows") },
+        }),
+      ] as object[],
+      MiningRecipe: [
+        {
+          Id: "Gem",
+          DisplayName: "Gem Vein",
+          BaseExperience: 40,
+          BaseInterval: 1500,
+          BaseProductChance: 0.05,
+          Product: { Item: id("RawGem"), Quantity: 1 },
+          RandomProductsPerHit: [],
+          Requirements: [level("Mining", 30)],
+        },
+      ],
+      ArtisanRecipe: [
+        {
+          Id: "Gem",
+          DisplayName: "Gem",
+          BaseExperience: 10,
+          BaseInterval: 2000,
+          Steps: 3,
+          Ingredients: { Items: [{ Item: id("RawGem"), Quantity: 2 }], Currencies: [] },
+          Products: [{ Item: id("RawGem"), Quantity: 1, Chance: 2 }],
+          Requirements: [level("Crafting", 30, true)],
+        },
+      ],
+      FishingRecipe: [
+        {
+          Id: "Shore",
+          DisplayName: "Shore",
+          BaseExperience: 5,
+          BaseMinInterval: 4000,
+          BaseMaxInterval: 10000,
+          FishChance: 0.8,
+          JunkItem: id("Junk"),
+          RandomProducts: [drop("Fish", 3), drop("RawGem", 1)],
+          SpecialProducts: [],
+          Requirements: [],
+        },
+      ],
+      ThievingRecipe: [
+        {
+          Id: "Guard",
+          DisplayName: "Guard",
+          BaseExperience: 20,
+          BaseInterval: 3000,
+          BaseCurrencyLootChance: 0.7,
+          CurrencyReward: { Currency: id("GoldPieces"), MinQuantity: 8, MaxQuantity: 44 },
+          BaseCommonLootChance: 0.5,
+          CommonDropTable: [drop("Junk", 1)],
+          BaseRareLootChance: 0.01,
+          RareDropTable: [],
+          CompletionDropTable: null,
+          Requirements: [{ Type: id("Neznamy"), Data: { IsOr: false } }],
+        },
+      ],
+      HerbloreRecipe: [
+        {
+          Id: "Potion",
+          DisplayName: "Potion",
+          BaseExperience: 30,
+          BasePreparingInterval: 1000,
+          BaseHeatingInterval: 2000,
+          BaseStirringInterval: 3000,
+          BaseBottlingInterval: 500,
+          Steps: 0,
+          Products: [],
+          Requirements: [],
+        },
+      ],
+      Enemy: [
+        {
+          Id: "Rat",
+          DisplayName: "Rat",
+          Levels: [{ Key: id("Hitpoints"), Value: 5 }],
+          Stats: { Stats: [] },
+          DamageType: id("Normal"),
+          Element: id("Neutral"),
+          Requirements: [],
+          Drops: {
+            FixedItems: [{ Item: id("Junk"), MinQuantity: 1, MaxQuantity: 1 }],
+            ItemTables: [{ Chance: 0.5, Table: [drop("Fish", 1), drop("RawGem", 3)] }],
+            FixedCurrencies: [{ Currency: id("GoldPieces"), MinQuantity: 1, MaxQuantity: 9 }],
+          },
+        },
+      ],
+      EquipmentSetBonus: [
+        {
+          Id: "Set",
+          Items: [id("Bow")],
+          Bonuses: [{ ItemCount: 2, Modifiers: { Global: [], Component: [], CombatEffect: [] } }],
+        },
+      ],
+    },
+  };
+}
+
+export interface PckOptions {
+  format?: number;
+  flags?: number;
+  fileFlags?: number;
+  corrupt?: boolean;
+}
+
+/** Sestaví malý balík Godot s posunutým začátkem dat. */
+export function writePck(files: Record<string, string>, options: PckOptions = {}): Buffer {
+  const base = 112;
+  const contents = Object.entries(files).map(([path, text]) => ({
+    path,
+    bytes: Buffer.from(text),
+  }));
+  const directory = new BinaryWriter().int32(contents.length);
+  let offset = 0;
+  for (const { path, bytes } of contents) {
+    const name = Buffer.alloc(Math.ceil((path.length + 1) / 4) * 4);
+    name.write(path);
+    directory
+      .int32(name.length)
+      .bytes(name)
+      .int64(BigInt(offset))
+      .int64(BigInt(bytes.length))
+      .bytes(createHash("md5").update(bytes).digest())
+      .int32(options.fileFlags ?? 0);
+    offset += bytes.length;
+  }
+  const data = Buffer.concat(contents.map(({ bytes }) => bytes));
+  if (options.corrupt) data[data.length - 1] = 0;
+  const header = new BinaryWriter()
+    .bytes(Buffer.from("GDPC"))
+    .int32(options.format ?? 4)
+    .bytes(new Uint8Array(12))
+    .int32(options.flags ?? 2)
+    .int64(BigInt(base))
+    .int64(BigInt(base + data.length))
+    .build();
+  return Buffer.concat([header, Buffer.alloc(base - header.length), data, directory.build()]);
+}

@@ -42,7 +42,7 @@ Prázdná komponenta (délka 0) je platná: hra její hodnoty dopočítává za 
 
 ## Herní data
 - Adresář `.pck` určí polohu `Data/Packages/MelvorBase.json`. Pevné offsety se nepoužívají.
-- Normalizovaná data se uloží do lokální cache s klíčem podle velikosti a času změny `.pck`.
+- Normalizovaná data se drží v paměti s klíčem podle velikosti a času změny `.pck`. Cache na disku není potřeba, načtení trvá asi 70 ms.
 - Neznámé typy požadavků a bonusů se zachovají jako `unsupported`.
 
 ## Výpočty

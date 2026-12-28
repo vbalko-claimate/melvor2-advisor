@@ -1,6 +1,6 @@
 import type { Confidence, DurationMs, GameId, IsoDateTime, Quantity } from "./common.js";
-import type { EquippedItem, GameState } from "./game-state.js";
 import type { GameData, Requirement } from "./game-data.js";
+import type { EquippedItem, GameState } from "./game-state.js";
 
 export type RequirementStatus = "met" | "unmet" | "unknown";
 
@@ -89,10 +89,7 @@ export interface UpgradeAdvice {
 }
 
 export type EnemyGoal =
-  | { type: "xp" }
-  | { type: "gp" }
-  | { type: "slayerTask" }
-  | { type: "drop"; item: GameId };
+  { type: "xp" } | { type: "gp" } | { type: "slayerTask" } | { type: "drop"; item: GameId };
 
 export interface EnemyAdvice {
   enemy: GameId;

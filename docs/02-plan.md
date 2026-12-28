@@ -7,11 +7,11 @@ Hráč otevře lokální stránku a do minuty ví, co má dělat dál a proč. V
 Ověřeno 28. 12. 2026 na jedné postavě, macOS a Steam verzi hry.
 
 - Save je Brotli stream s čitelnou strukturou entit a komponent.
-- Ze savu jde přečíst XP, měny, banka a vybavení.
+- Ze savu jde přečíst XP, měny, banka, vybavení, loadouty a toolbelty.
+- Převod XP na level odpovídá celkovému levelu ve všech 14 zkoumaných souborech.
 - Herní data jsou v `Melvor2.pck` jako nešifrovaný JSON.
 
 ## Co ověřené není
-- Převod XP na level.
 - Výpočet času akcí a pořadí skládání bonusů.
 - Bojové vzorce (šance na zásah, max hit).
 - Jiné verze savu, Windows a Linux.

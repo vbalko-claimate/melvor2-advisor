@@ -25,10 +25,22 @@ Save
   int32    verze
   byte[16] GUID postavy (první tři části GUID jsou little-endian)
   string   jméno postavy
-  …        další hlavička (nerozluštěno)
+  string   neznámý, ve všech vzorcích stejný text
+  uint64   čas uložení (.NET DateTime.ToBinary, ticky v UTC)
+  string   název aktivity, např. Mining
+  string   ikona aktivity
+  string   název akce, např. Gold Ore
+  string   ikona akce
+  int32    celkový level
+  int64    GP
+  int64    Slayer Coins
+  byte     neznámý
   int32    počet entit
   Entity[]
-  byte[]   trailer
+  int32    počet běžících komponent (ve vzorcích 1)
+  string   běžící entita
+  string   běžící komponenta
+  byte[]   zbytek, zřejmě kontrolní součet
 
 Entity
   string   název, např. MelvorBase:Bank
@@ -47,27 +59,37 @@ Component
 
 | Entita / komponenta | Rozložení | Jistota |
 |---|---|---|
-| `<skill>/Experience` | `float64` XP | přečteno, hodnoty porovnat s hrou |
-| `Bank/Wallet` | `int32` počet, pak `int64` množství + `string` měna | přečteno, hodnoty porovnat s hrou |
-| `Bank/Inventory` | 22 bajtů neznámých, `int32` počet, pak `int32` množství + 2 bajty neznámé + `string` předmět; zbytek neznámý | sedí na všech 14 souborech |
-| `Combat/Equipment` | `int32` počet, pak `string` slot + `int32` délka + data slotu; následují loadouty | přečteno na jednom souboru |
+| `<skill>/Experience` | `float64` XP | XP odpovídá celkovému levelu ve všech souborech |
+| `Bank/Wallet` | `int32` počet, pak `int64` množství + `string` měna | platná ID ve všech souborech, hodnoty porovnat s hrou |
+| `Bank/Inventory` | `int32` nula, `int32` počet záložek; záložka viz níže; zbytek neobsahuje množství | 13 souborů, 1 až 5 záložek, platná ID bez duplicit; hodnoty ve všech záložkách ručně porovnané s hrou |
+| `Combat/Equipment` | `int32` počet, pak `string` slot + `int32` délka + data slotu; pak `int32` počet loadoutů a u každého `string` název + `int32` délka + stejný seznam slotů | platná ID ve všech souborech |
+| `<skill>/Toolbelt` | seznam slotů a loadoutů ve stejném tvaru jako `Combat/Equipment`, jen s jinými daty slotu | platná ID ve všech souborech |
 
-Data slotu ve vybavení: `int32` množství, dva příznakové bajty, a pokud je slot obsazený, `string` předmět. Množství `-1` se objevilo u prázdného slotu a u slotu obsazeného předmětem odjinud. Přesný význam příznaků ověří task T-07.
+Záložka banky: 14 bajtů stejných ve všech vzorcích, `int32` počet předmětů a u každého `int32` množství + 2 bajty nula + `string` předmět, `string` název, `int32` počet pravidel a u každého 2 bajty druh + `string` skill, `byte` má ikonu, a pokud ano, `string` předmět.
+
+Data slotu ve vybavení: `int32` množství, `byte` obsazeno z jiného slotu, `byte` má předmět, a pokud ano, `string` předmět. Prázdný slot a slot obsazený odjinud mají množství `-1`; ve stavu se převádí na 0.
+
+Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `string` předmět.
+
+**Převod XP na level:** klasická tabulka z původní hry. Součet levelů 25 skillů se rovná celkovému levelu z hlavičky ve všech 14 souborech (celkem 256 až 1115). Nejvyšší level ve vzorcích byl 73, vyšší levely a strop 99 ověřené nejsou.
 
 ### Nejasné části
-- Začátek seznamu entit za hlavičkou. Prototyp ho našel podle názvu první entity `MelvorBase:OfflineProgress`.
-- Trailer: obsahuje název běžící entity a 32 bajtů, které vypadají jako kontrolní součet.
+- Podoba hlavičky a traileru, když neběží žádná akce. Takový save zatím nemáme.
+- Posledních 37 bajtů: 32 z nich vypadá jako kontrolní součet.
+- Data za záložkami banky. Podle ID jde nejspíš o zamčené předměty a zapamatované záložky.
 - Bajt za komponentami skillu.
 
 ### Pravidla čtení
 1. Soubor se otevírá jen pro čtení.
 2. Každá délka se před použitím ověří proti konci nadřazeného bloku.
-3. Neznámá komponenta se přeskočí a zapíše do `diagnostics`.
-4. Neznámá verze není chyba, pokud struktura sedí. Přidá se `UNKNOWN_SAVE_VERSION`.
+3. Komponenta, kterou appka nepotřebuje, se přeskočí. Chybějící nebo poškozená potřebná komponenta se zapíše do `diagnostics`.
+4. Nepřečtený zbytek komponenty se ohlásí jako `COMPONENT_NOT_FULLY_READ`. Známý a záměrně vynechaný zbytek se přeskočí výslovně v dekodéru.
+5. Neznámá verze není chyba, pokud struktura sedí. Přidá se `UNKNOWN_SAVE_VERSION`.
 
 ## C-02 Stav postavy
 - `diagnostics` říká, co chybí. Prázdné pole `bank` bez diagnostiky znamená prázdnou banku.
-- `level` je `null`, dokud task T-09 neověří převod z XP.
+- `savedAt` je čas zapsaný v savu, ne čas změny souboru.
+- `activeAction.recipe` doplní `linkState` podle zobrazovaného názvu. U boje a neznámého názvu je `null`.
 - ID, které není v herních datech, ve stavu zůstane a přidá se `UNKNOWN_GAME_ID`.
 
 ## C-03 Herní data
@@ -75,22 +97,32 @@ Data slotu ve vybavení: `int32` množství, dva příznakové bajty, a pokud je
 
 - Objekty jsou v `Objects.<Typ>[]` a mají lokální `Id`. Normalizace doplní jmenný prostor z pole `Namespace`.
 - Skill receptu se bere z `EntityConfig.<skill>.Recipes`, ne z názvu.
+- **ID receptu není jedinečné napříč skilly.** `Sapphire` je v Mining i Crafting, `WillowTree` ve Woodcutting i Farming. Recept proto vždy určuje dvojice skill + ID.
+- Skilly bez modelu (Agility, Astrology, Farming, Hunting, Ranching) v `recipes` chybí.
+- `steps` je `null` u většiny Cooking a Herblore, protože zdroj uvádí 0. Skutečný počet kroků zatím neznáme.
+- Šance v tabulce dropů je šance tabulky × podíl váhy položky.
+- Šance nad 1 se omezí na 1 a ohlásí. Ve hře to teď platí jen pro `IronsteelPlatebody`.
+- Vadný objekt se vynechá a zapíše do `diagnostics`, ostatní se načtou.
+- Obsah se ověřuje proti MD5 uloženému v balíku.
+- `sourceFingerprint` tvoří velikost a čas změny balíku. Data se drží jen v paměti, načtení trvá asi 70 ms.
 - Požadavek s `IsOr: true` je do vyřešení sémantiky `unsupported`.
+- Bonus s podmínkou má `unsupportedCondition: true`, bojové efekty se počítají v `unsupportedEffects`. Nic se nezahazuje potichu.
 - Nic z herních dat se neukládá do repozitáře.
 
 ## C-04 Doporučení
 - `confidence` celého výsledku odpovídá nejslabšímu použitému vzorci.
 - Bonus s `unsupportedCondition: true` patří do `notApplied` s důvodem.
 - `unknown` požadavek se nikdy nevydává za `met`.
-- Při shodě rozhoduje `recipe`, potom `skill`, abecedně.
+- Při shodě rozhoduje `skill`, potom `recipe`, abecedně.
 
 ## C-05 HTTP API
-Server naslouchá na `127.0.0.1`. Všechny odpovědi kromě `/api/events` mají obálku `ApiResponse<T>`.
+Server naslouchá na `127.0.0.1` a savy kontroluje každou sekundu. `/api/events` pošle aktuální situaci hned po připojení. Všechny odpovědi kromě `/api/events` mají obálku `ApiResponse<T>`.
 
 | Endpoint | Parametry | Use case |
 |---|---|---|
 | `GET /api/characters` | – | UC-01 |
 | `GET /api/state` | `character` | UC-01 |
+| `GET /api/items` | – | UC-01 |
 | `GET /api/events` | `character` | UC-02 |
 | `GET /api/advice/skill` | `character`, `skill`, `metric` | UC-03, UC-06 |
 | `GET /api/advice/next` | `character`, `exclude` (opakovaně) | UC-04 |
@@ -105,6 +137,8 @@ Server naslouchá na `127.0.0.1`. Všechny odpovědi kromě `/api/events` mají 
 | Kód chyby | HTTP | Kdy |
 |---|---|---|
 | `INVALID_REQUEST` | 400 | Chybný nebo chybějící parametr |
+| `FORBIDDEN` | 403 | Cizí `Host` nebo `Origin` |
+| `NOT_FOUND` | 404 | Neznámá adresa nebo metoda |
 | `UNKNOWN_ID` | 404 | Postava, skill, předmět nebo nepřítel neexistuje |
 | `SAVE_NOT_FOUND` | 404 | Nenalezen žádný save |
 | `UNSUPPORTED` | 422 | Appka pro tento skill nemá model |
