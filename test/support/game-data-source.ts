@@ -158,6 +158,7 @@ export function sourceData() {
       EquipmentSetBonus: [
         {
           Id: "Set",
+          DisplayName: "Set",
           Items: [id("Bow")],
           Bonuses: [{ ItemCount: 2, Modifiers: { Global: [], Component: [], CombatEffect: [] } }],
         },

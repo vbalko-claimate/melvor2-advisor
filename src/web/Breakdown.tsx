@@ -1,0 +1,114 @@
+import { useEffect, useRef } from "react";
+import type { ActionAdvice, Measurement, SkillMetric } from "../contracts/advice.js";
+import { statLabel } from "../engine/stat-labels.js";
+import { formatBonus, formatDecimal, formatDuration, formatNumber } from "./format.js";
+
+interface BreakdownProps {
+  action: ActionAdvice;
+  metric: SkillMetric;
+  measurement: Measurement | null;
+  close(): void;
+}
+
+/** Boční panel s postupem, jak číslo vzniklo. */
+export function Breakdown({ action, metric, measurement, close }: BreakdownProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  const explanation = action[metric];
+  if (!explanation) return null;
+  const { confidence, base, applied, notApplied, result } = explanation;
+  const unit = metric === "xpPerHour" ? "XP" : "GP";
+  const perHour = 3_600_000 / action.msPerCompletion;
+  return (
+    <dialog ref={dialog} className="panel" aria-labelledby="breakdown" onClose={close}>
+      <form method="dialog">
+        <button type="submit" className="outline">
+          Zavřít
+        </button>
+      </form>
+      <h2 id="breakdown">{action.name}</h2>
+      <p className="total">
+        <b>{formatNumber(result)}</b> {unit} za hodinu
+      </p>
+      <p>
+        {confidence === "verified" ? (
+          <>
+            <strong className="good">Ověřeno.</strong> Vzorec sedí se skutečným postupem z historie
+            savů.
+          </>
+        ) : (
+          <>
+            <strong>Odhad.</strong> Skutečné číslo se může lišit.
+          </>
+        )}
+      </p>
+      <h3>Výpočet</h3>
+      <dl>
+        <div className="pair">
+          <dt>Jedno dokončení trvá průměrně</dt>
+          <dd>{formatDecimal(action.msPerCompletion / 1000)} s</dd>
+        </div>
+        <div className="pair">
+          <dt>Za hodinu jich stihneš</dt>
+          <dd>{formatDecimal(perHour)}</dd>
+        </div>
+        <div className="pair">
+          <dt>Základ za jedno dokončení</dt>
+          <dd>
+            {formatDecimal(base)} {unit}
+          </dd>
+        </div>
+        <div className="pair">
+          <dt>S bonusy za jedno dokončení</dt>
+          <dd>
+            {formatDecimal(result / perHour)} {unit}
+          </dd>
+        </div>
+      </dl>
+      <h3>Započítané bonusy</h3>
+      {applied.length === 0 ? (
+        <p>Žádné.</p>
+      ) : (
+        <dl>
+          {applied.map(({ source, stat, value }) => (
+            <div className="pair" key={`${source} ${stat} ${value}`}>
+              <dt>
+                {source}
+                <small>{statLabel(stat)}</small>
+              </dt>
+              <dd>{formatBonus(stat, value)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {notApplied.length > 0 && (
+        <>
+          <h3>Nezapočítané</h3>
+          <ul>
+            {[...new Set(notApplied.map(({ source, reason }) => `${source}: ${reason}`))].map(
+              (text) => (
+                <li key={text}>{text}</li>
+              ),
+            )}
+          </ul>
+        </>
+      )}
+      {metric === "xpPerHour" && (
+        <>
+          <h3>Skutečná rychlost</h3>
+          {measurement ? (
+            <p>
+              Naměřeno {formatNumber(measurement.xpPerHour)} XP za hodinu z{" "}
+              {formatDuration(measurement.durationMs)} hraní ({measurement.samples} uložení). Krátké
+              měření hodně kolísá.
+            </p>
+          ) : (
+            <p>Zatím nezměřená. Změří se, když akci pustíš a rádce u toho poběží.</p>
+          )}
+        </>
+      )}
+    </dialog>
+  );
+}

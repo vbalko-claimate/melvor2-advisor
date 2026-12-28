@@ -4,9 +4,10 @@ import type { ApiFailure } from "./api.js";
 import { Bank } from "./Bank.js";
 import { Character } from "./Character.js";
 import { formatAge, formatNumber, nameFromId } from "./format.js";
+import { Skills } from "./Skills.js";
 import { type CharacterView, useCharacter } from "./use-character.js";
 
-const VIEWS = { postava: "Postava", banka: "Banka" } as const;
+const VIEWS = { postava: "Postava", skilly: "Skilly", banka: "Banka" } as const;
 type View = keyof typeof VIEWS;
 
 export function App() {
@@ -48,6 +49,9 @@ export function App() {
         <main>
           {!state && <Waiting failure={failure} />}
           {state && view === "postava" && <Character state={state} items={items} />}
+          {state && view === "skilly" && (
+            <Skills key={state.characterId} state={state} items={items} />
+          )}
           {state && view === "banka" && (
             <Bank bank={state.bank} tabs={state.bankTabs} items={items} />
           )}
@@ -58,7 +62,8 @@ export function App() {
 }
 
 function viewFromAddress(): View {
-  return window.location.hash === "#banka" ? "banka" : "postava";
+  const name = window.location.hash.slice(1);
+  return name in VIEWS ? (name as View) : "postava";
 }
 
 /** Obrazovka je v adrese, aby fungovalo obnovení stránky a tlačítko zpět. */

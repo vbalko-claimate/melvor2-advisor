@@ -4,7 +4,30 @@ import { experienceForLevel, MAX_LEVEL } from "../save-reader/experience.js";
 
 const number = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 0 });
 
+const decimal = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
+const signed = new Intl.NumberFormat("cs-CZ", {
+  maximumFractionDigits: 1,
+  signDisplay: "exceptZero",
+});
+
 export const formatNumber = (value: number): string => number.format(value);
+export const formatDecimal = (value: number): string => decimal.format(value);
+
+/** Bonus se znaménkem v jednotce, kterou stat má. */
+export function formatBonus(stat: string, value: number): string {
+  if (stat === "FlatInterval" || stat === "FlatMaxInterval")
+    return `${signed.format(value / 1000)} s`;
+  if (stat === "FlatMaxHealth" || stat.endsWith("Quantity")) return signed.format(value);
+  return `${signed.format(value * 100)} %`;
+}
+
+export function formatDuration(milliseconds: number): string {
+  const minutes = Math.max(1, Math.round(milliseconds / 60_000));
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  const hours = Math.floor(minutes / 60);
+  return rest && hours < 10 ? `${hours} h ${rest} min` : `${hours} h`;
+}
 
 /** `MelvorBase:RingSlot1` → `Ring Slot 1` */
 export function nameFromId(id: GameId): string {

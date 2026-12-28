@@ -43,6 +43,8 @@ export interface ApiRoutes {
   "GET /api/state": GameState;
   "GET /api/items": Record<GameId, ItemSummary>;
   "GET /api/advice/next": NextStep[];
+  /** Skilly, pro které `GET /api/advice/skill` umí poradit. */
+  "GET /api/advice/skills": GameId[];
   "GET /api/advice/skill": SkillAdvice;
   "GET /api/advice/gear": GearAdvice[];
   "GET /api/advice/upgrades": UpgradeAdvice[];

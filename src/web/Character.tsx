@@ -2,17 +2,8 @@ import { useState } from "react";
 import type { GameId } from "../contracts/common.js";
 import type { GameState, SkillState } from "../contracts/game-state.js";
 import { formatNumber, levelProgress, nameFromId } from "./format.js";
-import camp from "./scenes/camp.svg";
-import mining from "./scenes/mining.svg";
-import smithing from "./scenes/smithing.svg";
-import woodcutting from "./scenes/woodcutting.svg";
+import { sceneFor } from "./scenes.js";
 import type { Items } from "./use-character.js";
-
-const SCENES: Record<GameId, string> = {
-  "MelvorBase:Mining": mining,
-  "MelvorBase:Smithing": smithing,
-  "MelvorBase:Woodcutting": woodcutting,
-};
 
 export function Character({ state, items }: { state: GameState; items: Items | null }) {
   return (
@@ -52,7 +43,7 @@ function RunningAction({ state }: { state: GameState }) {
           </div>
         </div>
       </div>
-      <img src={(activeAction && SCENES[activeAction.entity]) ?? camp} alt="" />
+      <img src={sceneFor(activeAction?.entity)} alt="" />
     </div>
   );
 }

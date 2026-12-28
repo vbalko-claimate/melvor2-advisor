@@ -60,9 +60,15 @@ Zdroje: vybavení, sety, toolbelt, peti, mastery guild, obchod, astrologie, agil
 | Typ akce | Výchozí model | Stav |
 |---|---|---|
 | Artisan | XP akce ÷ (kroky × interval) | hypotéza |
-| Mining | šance na produkt × XP ÷ interval | hypotéza |
-| Woodcutting | XP stromu ÷ (počet zásahů × interval) | hypotéza |
-| Fishing | XP ÷ průměrný interval | hypotéza |
+| Mining | XP ÷ (průměrný počet úderů × interval) | ověřeno |
+| Woodcutting | XP stromu ÷ (průměrný počet zásahů × interval) | ověřeno |
+| Fishing | XP ÷ průměrný interval | ověřeno |
+
+- **Mining:** úder kámen rozbije se šancí `p` a zároveň ho o `p` naruší. Plně narušený se rozbije vždy, průměr je tedy `(1 − (1 − p)^⌈1/p⌉) ÷ p` úderů.
+- **Woodcutting:** zásah ubere 1 zdraví, s dvojitým poškozením 2.
+- **Fishing:** čas je náhodný mezi dolní a horní mezí. XP přijde i za odpad.
+
+Vzorce jsou porovnané s přírůstky XP a herního času mezi zálohami savu. V úsecích, kde se během nich neměnily bonusy, vychází rozdíl do 5 %; samotný interval rybaření do 1,1 %. Lokaci a strom save zpětně neuvádí, odvozují se z kořisti; úseky s questovými stromy se proto musí rozpočítat ručně. Ověřené jsou jen staty, které se v historii vyskytly: `PercentXPGained`, `DoubleDamageChance`, `PercentIncreaseRockBreakChance` a `FlatMaxInterval`. Jakmile výpočet použije jiný, výsledek je `estimate`. GP je vždy `estimate`.
 
 Model přejde na `verified`, až když se od měření liší nejvýše o 10 % ve třech nezávislých úsecích.
 

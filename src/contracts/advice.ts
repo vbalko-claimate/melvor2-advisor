@@ -24,11 +24,17 @@ export type SkillMetric = "xpPerHour" | "gpPerHour";
 export interface ActionAdvice {
   skill: GameId;
   recipe: GameId;
+  name: string;
+  /** Průměrný čas a XP jednoho dokončení, např. pokáceného stromu. */
+  msPerCompletion: DurationMs;
+  xpPerCompletion: number;
   availability: RequirementStatus;
   requirements: RequirementResult[];
   xpPerHour: Explanation;
   /** Null, pokud akce nic prodejného neprodukuje. */
   gpPerHour: Explanation | null;
+  /** Nástroj, který akce vyžaduje a spotřebovává. Taková akce nejde dělat nepřetržitě. */
+  consumedTool: GameId | null;
   /** Null u akcí bez surovin. */
   supplies: { missing: Quantity[]; lastsForMs: DurationMs } | null;
 }
@@ -40,6 +46,8 @@ export interface SkillAdvice {
   actions: ActionAdvice[];
   /** Akce s `availability` `unmet`, od nejbližšího odemknutí. */
   upcoming: ActionAdvice[];
+  /** Zdroje bonusů, které appka ze savu nečte, takže ve výpočtu můžou chybět. */
+  unreadSources: string[];
 }
 
 export interface NextStep {
@@ -54,11 +62,13 @@ export interface NextStep {
 
 export interface Measurement {
   skill: GameId;
-  recipe: GameId | null;
+  recipe: GameId;
   from: IsoDateTime;
   to: IsoDateTime;
   samples: number;
   xpPerHour: number;
+  /** Kolik času ve hře měření pokrývá. */
+  durationMs: DurationMs;
   /** (naměřeno − spočteno) ÷ spočteno. Null bez výpočtu. */
   deviation: number | null;
 }
@@ -125,7 +135,13 @@ export interface NextStepOptions {
 
 /** Čisté funkce: stejné vstupy dají vždy stejný výsledek. */
 export interface AdviceEngine {
-  skillAdvice(state: GameState, data: GameData, skill: GameId, metric: SkillMetric): SkillAdvice;
+  /** Null u skillu bez modelu. */
+  skillAdvice(
+    state: GameState,
+    data: GameData,
+    skill: GameId,
+    metric: SkillMetric,
+  ): SkillAdvice | null;
   /** Vrací nejvýše tři návrhy. */
   nextSteps(state: GameState, data: GameData, options: NextStepOptions): NextStep[];
   bestGear(state: GameState, data: GameData, enemy: GameId): GearAdvice[];

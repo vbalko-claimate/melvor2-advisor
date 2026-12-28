@@ -1,8 +1,11 @@
+import type { Measurement } from "../contracts/advice.js";
 import type { CharacterSummary, ServerEvent } from "../contracts/api.js";
 import type { GameData, GameDataResult } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import type { SaveReadResult } from "../contracts/save.js";
 import { linkState } from "../engine/link-state.js";
+import { skillAdvice } from "../engine/skill-advice.js";
+import { SpeedMeter } from "../measurement/speed-meter.js";
 import { decodeState, type SaveLocation } from "../save-reader/index.js";
 
 /** Kolikrát po sobě musí save chybět, než to appka ohlásí. Hra ho při ukládání vyměňuje. */
@@ -21,6 +24,7 @@ interface Character {
   problem: string | null;
   modifiedAt: number;
   missing: number;
+  meter: SpeedMeter;
 }
 
 export type StateLookup =
@@ -108,8 +112,27 @@ export class StateService {
     if (!character.state) {
       return { status: "not-ready", reason: character.problem ?? "Save se ještě načítá." };
     }
+    return { status: "ready", state: this.#link(character.state) };
+  }
+
+  /** Naměřené rychlosti od spuštění serveru. */
+  measurements(characterId: string): Measurement[] {
+    return this.#characters.get(characterId)?.meter.measurements() ?? [];
+  }
+
+  #link(state: GameState): GameState {
     const data = this.gameData;
-    return { status: "ready", state: data ? linkState(character.state, data) : character.state };
+    return data ? linkState(state, data) : state;
+  }
+
+  /** Spočtená rychlost běžící akce, se kterou se porovná měření. */
+  #expectedSpeed(state: GameState): number | null {
+    const data = this.gameData;
+    const { entity, recipe } = state.activeAction ?? {};
+    if (!data || !entity || !recipe) return null;
+    const advice = skillAdvice(state, data, entity, "xpPerHour");
+    const action = advice?.actions.find((entry) => entry.recipe === recipe);
+    return action?.xpPerHour.result ?? null;
   }
 
   /** Aktuální situace jako událost, aby ji nově připojený klient nezmeškal. */
@@ -121,7 +144,13 @@ export class StateService {
   async #update({ characterId, path, modifiedAt }: SaveLocation): Promise<void> {
     let character = this.#characters.get(characterId);
     if (!character) {
-      character = { state: null, problem: null, modifiedAt: -1, missing: 0 };
+      character = {
+        state: null,
+        problem: null,
+        modifiedAt: -1,
+        missing: 0,
+        meter: new SpeedMeter(),
+      };
       this.#characters.set(characterId, character);
     }
     character.missing = 0;
@@ -136,6 +165,8 @@ export class StateService {
     character.modifiedAt = modifiedAt.getTime();
     character.state = decodeState(result.save, result.diagnostics);
     character.problem = null;
+    const linked = this.#link(character.state);
+    character.meter.record(linked, this.#expectedSpeed(linked));
     this.#emit(characterId, character);
   }
 

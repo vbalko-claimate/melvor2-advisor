@@ -1,8 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
+import type { SkillMetric } from "../contracts/advice.js";
 import type { ApiErrorCode, ApiResponse, ApiRoutes, ItemSummary } from "../contracts/api.js";
 import type { GameId } from "../contracts/common.js";
+import type { GameData } from "../contracts/game-data.js";
+import { skillAdvice, supportedSkills } from "../engine/skill-advice.js";
+import { applyMeasurements } from "../measurement/apply-measurements.js";
 import type { StateLookup, StateService } from "./state-service.js";
 
 export const HOST = "127.0.0.1";
@@ -80,6 +84,36 @@ async function handle(
     }
     case "/api/items":
       return sendData(response, itemSummaries(service), null);
+    case "/api/advice/skills": {
+      const skills: ApiRoutes["GET /api/advice/skills"] = supportedSkills(readyGameData(service));
+      return sendData(response, skills, null);
+    }
+    case "/api/advice/skill": {
+      const state = readyState(service.lookup(character));
+      const skill = url.searchParams.get("skill");
+      const metric = url.searchParams.get("metric") ?? "xpPerHour";
+      if (!isGameId(skill) || !isMetric(metric)) {
+        throw new ApiError("INVALID_REQUEST", "Chybí skill nebo je neplatná metrika.");
+      }
+      if (!state.skills.some(({ id }) => id === skill)) {
+        throw new ApiError("UNKNOWN_ID", "Tento skill neznám.");
+      }
+      const advice = skillAdvice(state, readyGameData(service), skill, metric);
+      if (!advice) throw new ApiError("UNSUPPORTED", "Tento skill zatím neumím spočítat.");
+      const measured: ApiRoutes["GET /api/advice/skill"] = applyMeasurements(
+        advice,
+        service.measurements(state.characterId),
+      );
+      return sendData(response, measured, state.savedAt);
+    }
+    case "/api/measurements": {
+      const { characterId, savedAt } = readyState(service.lookup(character));
+      const skill = url.searchParams.get("skill");
+      const measurements: ApiRoutes["GET /api/measurements"] = service
+        .measurements(characterId)
+        .filter((entry) => !skill || entry.skill === skill);
+      return sendData(response, measurements, savedAt);
+    }
     case "/api/events":
       return streamEvents(service, readyState(service.lookup(character)).characterId, response);
   }
@@ -113,11 +147,19 @@ function readyState(lookup: StateLookup) {
   }
 }
 
-function itemSummaries(service: StateService): ApiRoutes["GET /api/items"] {
+function readyGameData(service: StateService): GameData {
   const data = service.gameData;
   if (!data) throw new ApiError("GAME_NOT_FOUND", "Herní data nejsou k dispozici.");
+  return data;
+}
+
+const isGameId = (value: string | null): value is GameId => value?.includes(":") ?? false;
+const isMetric = (value: string): value is SkillMetric =>
+  value === "xpPerHour" || value === "gpPerHour";
+
+function itemSummaries(service: StateService): ApiRoutes["GET /api/items"] {
   const items: Record<GameId, ItemSummary> = {};
-  for (const { id, name, sellsFor } of data.items.values())
+  for (const { id, name, sellsFor } of readyGameData(service).items.values())
     items[id] = { name, sellPrice: sellsFor };
   return items;
 }

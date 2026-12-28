@@ -12,6 +12,11 @@ export interface GameData {
   recipes: ReadonlyMap<GameId, ReadonlyMap<GameId, Recipe>>;
   enemies: ReadonlyMap<GameId, Enemy>;
   setBonuses: SetBonus[];
+  shopPurchases: ReadonlyMap<GameId, BonusSource>;
+  pets: ReadonlyMap<GameId, BonusSource>;
+  astrologyNodes: ReadonlyMap<GameId, BonusSource>;
+  /** Mastery guild podle skillu. */
+  guilds: ReadonlyMap<GameId, Guild>;
   /** Objekty, které se nepodařilo převést. */
   diagnostics: Diagnostic[];
 }
@@ -22,6 +27,8 @@ export interface Item {
   sellsFor: Quantity | null;
   equipment: EquipmentInfo | null;
   tool: ToolInfo | null;
+  /** Bonusy rybářské návnady. */
+  bait: Bonuses | null;
 }
 
 export interface EquipmentInfo {
@@ -43,6 +50,8 @@ export interface ToolInfo {
   type: GameId;
   requirements: Requirement[];
   bonuses: Bonuses;
+  /** Používáním se spotřebuje. */
+  consumable: boolean;
 }
 
 export type RecipeKind =
@@ -60,6 +69,9 @@ export interface Recipe {
   name: string;
   skill: GameId;
   kind: RecipeKind;
+  /** Kategorie a lokace, na které se můžou vázat bonusy. */
+  category: GameId | null;
+  location: GameId | null;
   baseExperience: number;
   /** U pevného intervalu platí min = max. U Herblore jde o součet fází. */
   intervalMs: { min: number; max: number };
@@ -104,9 +116,36 @@ export interface Enemy {
 
 export interface SetBonus {
   id: GameId;
+  name: string;
   items: GameId[];
   tiers: { itemCount: number; bonuses: Bonuses }[];
 }
+
+export interface BonusSource {
+  id: GameId;
+  name: string;
+  bonuses: Bonuses;
+}
+
+export interface Guild {
+  tasks: GuildTask[];
+  /** Vzestupně podle `pointShare`. */
+  ranks: { id: GameId; name: string; pointShare: number }[];
+  bonuses: { rank: GameId; name: string; bonuses: Bonuses }[];
+}
+
+export interface GuildTask {
+  id: GameId;
+  points: number;
+  /** Null u úkolů s vlastním počítadlem, jejichž splnění uvádí save. */
+  condition: GuildCondition | null;
+}
+
+export type GuildCondition =
+  | { type: "level"; skill: GameId; level: number }
+  | { type: "itemStatistic"; statistic: GameId; item: GameId; value: number }
+  | { type: "pet"; skill: GameId }
+  | { type: "unsupported"; sourceType: string };
 
 export type Requirement =
   | { type: "level"; skill: GameId; level: number }

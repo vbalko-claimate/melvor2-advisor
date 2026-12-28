@@ -1,0 +1,294 @@
+import { describe, expect, it } from "vitest";
+import type { GameId } from "../src/contracts/common.js";
+import type {
+  Bonuses,
+  GameData,
+  Guild,
+  Item,
+  Modifier,
+  Recipe,
+  Requirement,
+} from "../src/contracts/game-data.js";
+import type { GameState } from "../src/contracts/game-state.js";
+import { checkRequirements, combineStatuses } from "../src/engine/requirements.js";
+import { skillAdvice } from "../src/engine/skill-advice.js";
+import { normalizeGameData } from "../src/game-data/normalize.js";
+import { decodeState } from "../src/save-reader/decode-state.js";
+import { experienceForLevel } from "../src/save-reader/experience.js";
+import { parseRawSave } from "../src/save-reader/parse-save.js";
+import { id, sourceData } from "./support/game-data-source.js";
+import { writeRawSave } from "./support/save-writer.js";
+
+const WOOD = id("Woodcutting");
+const MINING = id("Mining");
+const FISHING = id("Fishing");
+
+const skill = (name: GameId, level: number) => ({
+  id: name,
+  level,
+  experience: experienceForLevel(level),
+});
+const empty = decodeState(parseRawSave(writeRawSave({ entities: {} })));
+const stateWith = (changes: Partial<GameState>): GameState => ({
+  ...empty,
+  skills: [skill(WOOD, 50), skill(MINING, 50), skill(FISHING, 50)],
+  ...changes,
+});
+
+const recipe = (kind: Recipe["kind"], name: string, changes: Partial<Recipe> = {}): Recipe => ({
+  id: id(name),
+  name,
+  skill: { woodcutting: WOOD, mining: MINING, fishing: FISHING }[kind as "mining"] ?? MINING,
+  kind,
+  category: null,
+  location: null,
+  baseExperience: 10,
+  intervalMs: { min: 1000, max: 1000 },
+  steps: null,
+  ingredients: [],
+  products: [],
+  currencyRewards: [],
+  requirements: [],
+  nodeHealth: kind === "woodcutting" ? 4 : null,
+  ...changes,
+});
+
+const modifier = (
+  stat: string,
+  value: number,
+  entity: GameId | null = WOOD,
+  changes: Partial<Modifier> = {},
+): Modifier => ({
+  stat: { type: entity && id("Action"), name: stat },
+  value,
+  target: entity && { entity, component: "Action" },
+  scope: [],
+  unsupportedCondition: false,
+  ...changes,
+});
+const bonuses = (...modifiers: Modifier[]): Bonuses => ({ modifiers, unsupportedEffects: 0 });
+
+const base = normalizeGameData(sourceData(), "test");
+function dataWith(recipes: Recipe[], changes: Partial<GameData> = {}): GameData {
+  const bySkill = new Map<GameId, Map<GameId, Recipe>>();
+  for (const entry of recipes) {
+    const known = bySkill.get(entry.skill) ?? new Map();
+    bySkill.set(entry.skill, known.set(entry.id, entry));
+  }
+  return { ...base, setBonuses: [], recipes: bySkill, ...changes };
+}
+/** Data s jedním nákupem v obchodě, který nese dané bonusy. */
+const withShop = (recipes: Recipe[], ...modifiers: Modifier[]) =>
+  dataWith(recipes, {
+    shopPurchases: new Map([
+      [id("Axe"), { id: id("Axe"), name: "Axe", bonuses: bonuses(...modifiers) }],
+    ]),
+  });
+const BOUGHT = { shopPurchases: [{ id: id("Axe"), quantity: 1 }] };
+
+function only(state: GameState, data: GameData, name: GameId) {
+  const action = skillAdvice(state, data, name, "xpPerHour")?.actions[0];
+  if (!action) throw new Error("chybí akce");
+  return action;
+}
+
+describe("checkRequirements", () => {
+  const status = (requirement: Requirement, state: GameState, data = base) =>
+    checkRequirements([requirement], state, data)[0]?.status;
+
+  it("vyhodnotí level", () => {
+    const level = (value: number): Requirement => ({ type: "level", skill: WOOD, level: value });
+    expect(status(level(50), stateWith({}))).toBe("met");
+    expect(status(level(51), stateWith({}))).toBe("unmet");
+    expect(status({ type: "level", skill: id("Nic"), level: 1 }, stateWith({}))).toBe("unknown");
+  });
+
+  it("vyhodnotí nákup a nasazený nástroj", () => {
+    const purchase: Requirement = { type: "shopPurchase", purchase: id("Axe"), amount: 2 };
+    expect(status(purchase, stateWith(BOUGHT))).toBe("unmet");
+    const two = { shopPurchases: [{ id: id("Axe"), quantity: 2 }] };
+    expect(status(purchase, stateWith(two))).toBe("met");
+
+    const tool: Requirement = { type: "toolEquipped", skill: WOOD, item: id("Vial") };
+    const slots = [{ slot: id("Extra"), item: id("Vial") }];
+    expect(status(tool, stateWith({}))).toBe("unmet");
+    expect(status(tool, stateWith({ toolbelts: [{ skill: WOOD, slots, loadouts: [] }] }))).toBe(
+      "met",
+    );
+  });
+
+  it("hodnost počítá z bodů a neznámý úkol nevydává za splněný", () => {
+    const guild: Guild = {
+      tasks: [
+        { id: id("A"), points: 1, condition: null },
+        { id: id("B"), points: 1, condition: { type: "level", skill: WOOD, level: 10 } },
+        { id: id("C"), points: 2, condition: { type: "unsupported", sourceType: "x" } },
+      ],
+      ranks: [
+        { id: id("Low"), name: "Low", pointShare: 0.5 },
+        { id: id("High"), name: "High", pointShare: 1 },
+      ],
+      bonuses: [],
+    };
+    const data = { ...base, guilds: new Map([[WOOD, guild]]) };
+    const rank = (name: string): Requirement => ({
+      type: "masteryGuildRank",
+      skill: WOOD,
+      rank: id(name),
+    });
+    const done = stateWith({ completedGuildTasks: [id("A")] });
+    expect(status(rank("Low"), done, data)).toBe("met");
+    expect(status(rank("High"), done, data)).toBe("unknown");
+    expect(status(rank("High"), stateWith({}), data)).toBe("unmet");
+    expect(status(rank("Low"), done)).toBe("unknown");
+  });
+
+  it("nepodporovaný typ je neznámý a nesplněný má přednost", () => {
+    expect(status({ type: "unsupported", sourceType: "x" }, stateWith({}))).toBe("unknown");
+    expect(combineStatuses(["met", "unknown", "unmet"])).toBe("unmet");
+    expect(combineStatuses(["met", "unknown"])).toBe("unknown");
+    expect(combineStatuses([])).toBe("met");
+  });
+});
+
+describe("bonusy", () => {
+  const oak = recipe("woodcutting", "Oak", { category: id("Trees") });
+  const xp = modifier("PercentXPGained", 0.1);
+
+  it("každý započtený bonus má zdroj", () => {
+    const { xpPerHour } = only(stateWith(BOUGHT), withShop([oak], xp), WOOD);
+    expect(xpPerHour.applied).toEqual([
+      { source: "Axe (obchod)", stat: "PercentXPGained", value: 0.1 },
+    ]);
+    expect(xpPerHour.result).toBeCloseTo(9900);
+    expect(xpPerHour.confidence).toBe("verified");
+  });
+
+  it("opakovaný nákup se násobí a globální bonus platí pro každý skill", () => {
+    const global = modifier("GlobalPercentXpGained", 0.1, null);
+    const three = stateWith({ shopPurchases: [{ id: id("Axe"), quantity: 3 }] });
+    expect(only(three, withShop([oak], global), WOOD).xpPerHour.result).toBeCloseTo(11_700);
+  });
+
+  it("bonus jiného skillu, receptu nebo kategorie se nepoužije", () => {
+    const other = [
+      modifier("PercentXPGained", 1, MINING),
+      modifier("PercentXPGained", 1, WOOD, { scope: [{ dimension: "Recipe", id: id("Yew") }] }),
+      modifier("PercentXPGained", 1, WOOD, { scope: [{ dimension: "Category", id: id("Bush") }] }),
+    ];
+    const { xpPerHour } = only(stateWith(BOUGHT), withShop([oak], ...other), WOOD);
+    expect(xpPerHour).toMatchObject({ applied: [], notApplied: [], result: 9000 });
+  });
+
+  it("podmíněný a neznámý bonus ohlásí a výsledek označí za odhad", () => {
+    const conditional = modifier("PercentXPGained", 0.1, WOOD, { unsupportedCondition: true });
+    for (const bonus of [conditional, modifier("WeakSpotChance", 0.1)]) {
+      const { xpPerHour } = only(stateWith(BOUGHT), withShop([oak], bonus), WOOD);
+      expect(xpPerHour).toMatchObject({
+        applied: [],
+        notApplied: [{ source: "Axe (obchod)" }],
+        confidence: "estimate",
+        result: 9000,
+      });
+    }
+  });
+
+  it("set se započte až od potřebného počtu kusů", () => {
+    const set = (itemCount: number) =>
+      dataWith([oak], {
+        setBonuses: [
+          {
+            id: id("Set"),
+            name: "Set",
+            items: [id("Bow")],
+            tiers: [{ itemCount, bonuses: bonuses(xp) }],
+          },
+        ],
+      });
+    const slot = { slot: id("Weapon"), quantity: 1, occupiedByOtherSlot: false };
+    const state = stateWith({ equipment: [{ ...slot, item: id("Bow") }] });
+    const sources = (data: GameData) =>
+      only(state, data, WOOD).xpPerHour.applied.map(({ source }) => source);
+    expect(sources(set(1))).toEqual(["Bow", "Set (1 ks)"]);
+    expect(sources(set(2))).toEqual(["Bow"]);
+  });
+});
+
+describe("rychlosti", () => {
+  it("dřevo: dvojité poškození zkracuje kácení, ale poslední zásah nejde rozdělit", () => {
+    const tree = recipe("woodcutting", "Oak", { nodeHealth: 3 });
+    const time = (chance: number) =>
+      only(stateWith(BOUGHT), withShop([tree], modifier("DoubleDamageChance", chance)), WOOD)
+        .msPerCompletion;
+    expect(time(0)).toBe(3000);
+    expect(time(1)).toBe(2000);
+    expect(time(0.5)).toBeCloseTo(2250);
+  });
+
+  it("těžba: kámen se rozbije nejpozději po úplném narušení", () => {
+    const rock = (chance: number) =>
+      recipe("mining", "Rock", {
+        products: [{ item: id("RawGem"), minQuantity: 1, maxQuantity: 1, chance, trigger: "hit" }],
+      });
+    const time = (chance: number) =>
+      only(stateWith({}), dataWith([rock(chance)]), MINING).msPerCompletion;
+    expect(time(1)).toBe(1000);
+    expect(time(0.5)).toBe(1500); // Napoprvé v polovině případů, jinak napodruhé.
+  });
+
+  it("rybaření: počítá s průměrem mezi mezemi", () => {
+    const shore = recipe("fishing", "Shore", { intervalMs: { min: 4000, max: 10_000 } });
+    const reel = modifier("FlatMaxInterval", -1000, FISHING);
+    expect(only(stateWith(BOUGHT), withShop([shore], reel), FISHING).msPerCompletion).toBe(6500);
+  });
+
+  it("GP násobí prodejní cenu, množství a šanci na dvojnásobek", () => {
+    const tree = recipe("woodcutting", "Oak", {
+      products: [
+        { item: id("Fish"), minQuantity: 1, maxQuantity: 1, chance: 1, trigger: "completion" },
+      ],
+    });
+    const data = withShop([tree], modifier("DoublingChance", 0.5));
+    // Strom trvá 4 s, předmět stojí 5 GP.
+    expect(only(stateWith(BOUGHT), data, WOOD).gpPerHour).toMatchObject({
+      base: 5,
+      result: 6750,
+      confidence: "estimate",
+    });
+  });
+});
+
+describe("skillAdvice", () => {
+  const needs = (level: number): Requirement[] => [{ type: "level", skill: WOOD, level }];
+  const data = dataWith([
+    recipe("woodcutting", "Slow", { baseExperience: 5 }),
+    recipe("woodcutting", "Fast", { baseExperience: 20 }),
+    recipe("woodcutting", "Far", { requirements: needs(90) }),
+    recipe("woodcutting", "Near", { requirements: needs(60) }),
+    recipe("woodcutting", "Quest", {
+      requirements: [{ type: "unsupported", sourceType: "QuestStepActive" }],
+    }),
+  ]);
+
+  it("seřadí dostupné podle rychlosti a zamčené podle odemknutí", () => {
+    const advice = skillAdvice(stateWith({}), data, WOOD, "xpPerHour");
+    expect(advice?.actions.map(({ name }) => name)).toEqual(["Fast", "Quest", "Slow"]);
+    expect(advice?.actions[1]?.availability).toBe("unknown");
+    expect(advice?.upcoming.map(({ name }) => name)).toEqual(["Near", "Far"]);
+  });
+
+  it("označí akci, která spotřebovává nasazený nástroj", () => {
+    const log = { ...base.items.get(id("Junk")), id: id("Log") } as Item;
+    const tool = { type: id("Extra"), requirements: [], bonuses: bonuses(), consumable: true };
+    const requirements: Requirement[] = [{ type: "toolEquipped", skill: WOOD, item: log.id }];
+    const star = dataWith([recipe("woodcutting", "Star", { requirements })], {
+      items: new Map([[log.id, { ...log, tool }]]),
+    });
+    const advice = skillAdvice(stateWith({}), star, WOOD, "xpPerHour");
+    expect(advice?.upcoming[0]?.consumedTool).toBe(log.id);
+  });
+
+  it("pro skill bez modelu nevrátí nic", () => {
+    expect(skillAdvice(stateWith({}), data, id("Agility"), "xpPerHour")).toBeNull();
+  });
+});

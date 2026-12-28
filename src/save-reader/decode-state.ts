@@ -6,6 +6,7 @@ import type {
   GameState,
   Loadout,
   SkillState,
+  SkillStatistics,
   Toolbelt,
   ToolbeltSlot,
 } from "../contracts/game-state.js";
@@ -14,6 +15,9 @@ import { levelForExperience } from "./experience.js";
 
 const BANK = "MelvorBase:Bank";
 const COMBAT = "MelvorBase:Combat";
+const SHOP = "MelvorBase:Shop";
+const FISHING = "MelvorBase:Fishing";
+const ASTROLOGY = "MelvorBase:Astrology";
 
 /** Převede surový save na stav postavy. Chyba jedné komponenty nezastaví ostatní. */
 export function decodeState(save: RawSave, readDiagnostics: readonly Diagnostic[] = []): GameState {
@@ -48,17 +52,35 @@ export function decodeState(save: RawSave, readDiagnostics: readonly Diagnostic[
     }
   }
 
+  /** Prázdná nebo chybějící komponenta je v pořádku, postava k ní ještě nedošla. */
+  function decodeOptional<T>(
+    entity: string,
+    component: string,
+    read: (reader: BinaryReader) => T,
+    fallback: T,
+  ): T {
+    const bytes = save.entities.get(entity)?.components.get(component);
+    return bytes?.length ? decode(entity, component, read, fallback) : fallback;
+  }
+
   const skills: SkillState[] = [];
   const toolbelts: Toolbelt[] = [];
+  const pets: GameId[] = [];
+  const completedGuildTasks: GameId[] = [];
+  const statistics: SkillStatistics[] = [];
   for (const [name, entity] of save.entities) {
     if (entity.components.has("Experience")) {
       const skill = decode(name, "Experience", (reader) => readSkill(gameId(name), reader), null);
       if (skill) skills.push(skill);
+      const own = decodeOptional(name, "Statistics", (r) => readStatistics(gameId(name), r), null);
+      if (own) statistics.push(own);
     }
     if (entity.components.has("Toolbelt")) {
       const toolbelt = decode(name, "Toolbelt", (r) => readToolbelt(gameId(name), r), null);
       if (toolbelt) toolbelts.push(toolbelt);
     }
+    pets.push(...decodeOptional(name, "Pets", readPets, []));
+    completedGuildTasks.push(...decodeOptional(name, "MasteryGuild", readGuildTasks, []));
   }
 
   const gear = decode(COMBAT, "Equipment", readEquipment, { equipment: [], loadouts: [] });
@@ -74,6 +96,12 @@ export function decodeState(save: RawSave, readDiagnostics: readonly Diagnostic[
     ...decode(BANK, "Inventory", readInventory, { bank: [], bankTabs: [] }),
     ...gear,
     toolbelts,
+    shopPurchases: decodeOptional(SHOP, "Shop", readShop, []),
+    pets,
+    astrologyNodes: decodeOptional(ASTROLOGY, "Action", readAstrologyNodes, []),
+    completedGuildTasks,
+    bait: decodeOptional(FISHING, "BaitComponent", readBait, null),
+    statistics,
     activeAction: save.active
       ? { entity: gameId(save.active.entity), name: save.header.actionName, recipe: null }
       : null,
@@ -155,6 +183,70 @@ function readToolbeltSlots(reader: BinaryReader): ToolbeltSlot[] {
     data.int32(); // Množství, prázdný slot má -1.
     return { slot, item: data.uint8() !== 0 ? gameId(data.string()) : null };
   });
+}
+
+function readShop(reader: BinaryReader): Quantity[] {
+  reader.bytes(11); // Nastavení obrazovky obchodu.
+  return repeat(reader.count(), () => {
+    const quantity = reader.count();
+    return { id: gameId(reader.string()), quantity };
+  });
+}
+
+function readPets(reader: BinaryReader): GameId[] {
+  return repeat(reader.count(), () => {
+    const id = gameId(reader.string());
+    const unlocked = new BinaryReader(reader.bytes(reader.count())).uint8() !== 0;
+    return unlocked ? [id] : [];
+  }).flat();
+}
+
+function readAstrologyNodes(reader: BinaryReader): GameId[] {
+  reader.bytes(16); // Stav akce.
+  const nodes = repeat(reader.count(), () => {
+    reader.string(); // Souhvězdí.
+    reader.bytes(12); // Počítadla poznatků.
+    const minor = repeat(reader.count(), () => gameId(reader.string()));
+    const major = repeat(reader.count(), () => gameId(reader.string()));
+    return [...minor, ...major];
+  });
+  reader.rest(); // Vybrané souhvězdí.
+  return nodes.flat();
+}
+
+function readGuildTasks(reader: BinaryReader): GameId[] {
+  if (reader.uint8() !== 0) reader.string(); // Vybraný filtr kategorie.
+  return repeat(reader.count(), () => {
+    const id = gameId(reader.string());
+    const data = new BinaryReader(reader.bytes(reader.count()));
+    if (data.uint8() === 0) return []; // Úkol bez počítadla, splnění se počítá ze stavu.
+    data.string(); // ID počítadla.
+    data.bytes(data.count() - 2); // Postup.
+    return data.uint8() !== 0 ? [id] : [];
+  }).flat();
+}
+
+function readBait(reader: BinaryReader): GameId | null {
+  return reader.uint8() !== 0 ? gameId(reader.string()) : null;
+}
+
+function readStatistics(skill: GameId, reader: BinaryReader): SkillStatistics {
+  let timeSpentMs = 0;
+  repeat(reader.count(), () => {
+    const id = reader.string();
+    const data = new BinaryReader(reader.bytes(reader.count()));
+    if (id === `${skill}TotalTimeSpent`) timeSpentMs = data.float64();
+  });
+  const items = repeat(reader.count(), () => {
+    const statistic = gameId(reader.string());
+    const data = new BinaryReader(reader.bytes(reader.count()));
+    return repeat(data.count(), () => {
+      const value = data.float64();
+      return { statistic, item: gameId(data.string()), value };
+    });
+  });
+  reader.rest(); // Další druhy statistik, které appka nepoužívá.
+  return { skill, timeSpentMs, items: items.flat() };
 }
 
 function repeat<T>(count: number, read: (index: number) => T): T[] {

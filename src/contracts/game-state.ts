@@ -18,10 +18,28 @@ export interface GameState {
   equipment: EquippedItem[];
   loadouts: Loadout[];
   toolbelts: Toolbelt[];
+  shopPurchases: Quantity[];
+  /** Odemčení peti. */
+  pets: GameId[];
+  /** Odemčené uzly astrologie. */
+  astrologyNodes: GameId[];
+  /** Splněné úkoly mastery guild, které hra sama označuje jako hotové. */
+  completedGuildTasks: GameId[];
+  /** Nasazená rybářská návnada. */
+  bait: GameId | null;
+  statistics: SkillStatistics[];
   /** Null, pokud nic neběží nebo se akci nepodařilo určit. */
   activeAction: ActiveAction | null;
   /** Části, které se nepodařilo přečíst. Prázdné pole znamená úplné čtení. */
   diagnostics: Diagnostic[];
+}
+
+/** Součty, které si hra vede od začátku postavy. */
+export interface SkillStatistics {
+  skill: GameId;
+  /** Čas strávený skillem včetně offline postupu, bez pauz. */
+  timeSpentMs: number;
+  items: { statistic: GameId; item: GameId; value: number }[];
 }
 
 export interface SkillState {

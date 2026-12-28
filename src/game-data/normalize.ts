@@ -1,10 +1,14 @@
 import type { Diagnostic, GameId, Quantity } from "../contracts/common.js";
 import type {
   Bonuses,
+  BonusSource,
   CurrencyReward,
   Enemy,
   EquipmentInfo,
   GameData,
+  Guild,
+  GuildCondition,
+  GuildTask,
   Item,
   Modifier,
   Product,
@@ -93,12 +97,45 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
     recipes.set(skill, own);
   }
 
+  function readGuilds(): Map<GameId, Guild> {
+    const points = collect("MasteryGuildCategory", (source) => source.number("BasePoints"));
+    const tasks = collect("MasteryGuildTask", (source, id) => readGuildTask(source, id, points));
+    const ranks = collect("MasteryGuildRank", (source, id) => ({
+      id,
+      name: source.string("DisplayName"),
+      pointShare: source.number("PointPercentRequired"),
+    }));
+    const bonuses = collect("MasteryGuildBonus", readGuildBonus);
+    const guilds = new Map<GameId, Guild>();
+    for (const entity of config.keys()) {
+      const source = config.object(entity);
+      if (!source.has("MasteryGuildTasks")) continue;
+      const pick = <T>(key: string, from: Map<GameId, T>): T[] =>
+        source.objects(key).flatMap((entry) => from.get(ref(entry, "Id")) ?? []);
+      guilds.set(gameId(entity), {
+        tasks: pick("MasteryGuildTasks", tasks),
+        ranks: pick("MasteryGuildRanks", ranks).sort((a, b) => a.pointShare - b.pointShare),
+        bonuses: pick("MasteryGuildBonuses", bonuses),
+      });
+    }
+    return guilds;
+  }
+
   return {
     sourceFingerprint,
     items: collect("Item", readItem),
     recipes,
     enemies: collect("Enemy", readEnemy),
     setBonuses: [...collect("EquipmentSetBonus", readSetBonus).values()],
+    shopPurchases: collect("ShopPurchase", (source, id) =>
+      readBonusSource(source, id, source.optional("Provides")?.optional("Bonuses") ?? null),
+    ),
+    pets: collect("Pet", (source, id) => readBonusSource(source, id, source.optional("Bonuses"))),
+    astrologyNodes: collect("AstrologyNode", (source, id) => ({
+      ...readBonusSource(source, id, source.optional("Bonuses")),
+      name: id.slice(id.indexOf(":") + 1),
+    })),
+    guilds: readGuilds(),
     diagnostics,
   };
 }
@@ -108,6 +145,7 @@ function readItem(source: Source, id: GameId): Item {
   const equipment = capabilities?.optional("MelvorBase:Equipment");
   const weapon = capabilities?.optional("MelvorBase:Weapon") ?? null;
   const tool = capabilities?.optional("MelvorBase:Toolbelt");
+  const bait = capabilities?.optional("MelvorBase:FishingBait");
   const price = source.optional("SellsFor");
   return {
     id,
@@ -119,8 +157,60 @@ function readItem(source: Source, id: GameId): Item {
           type: ref(tool, "FitsInSlot"),
           requirements: readRequirements(tool),
           bonuses: readBonuses(tool.optional("Bonuses")),
+          consumable: tool.objects("ConsumesOn").length > 0,
         }
       : null,
+    bait: bait ? readBonuses(bait.optional("Bonuses")) : null,
+  };
+}
+
+function readBonusSource(source: Source, id: GameId, bonuses: Source | null): BonusSource {
+  return { id, name: source.string("DisplayName"), bonuses: readBonuses(bonuses) };
+}
+
+function readGuildTask(source: Source, id: GameId, points: Map<GameId, number>): GuildTask {
+  const condition = source.optional("ConditionGoal");
+  return {
+    id,
+    points: points.get(ref(source, "Category")) ?? 0,
+    condition: condition && readGuildCondition(condition),
+  };
+}
+
+function readGuildCondition(source: Source): GuildCondition {
+  const sourceType = source.string("Type");
+  const data = source.object("Data");
+  if (data.isTrue("IsOr")) return { type: "unsupported", sourceType };
+  switch (sourceType) {
+    case "MelvorBase:Level":
+      return {
+        type: "level",
+        skill: ref(data.object("Component"), "Entity"),
+        level: data.number("Level"),
+      };
+    case "MelvorBase:ItemStatistic":
+      return {
+        type: "itemStatistic",
+        statistic: ref(data, "Statistic"),
+        item: ref(data, "Item"),
+        value: data.number("Value"),
+      };
+    case "MelvorBase:PetUnlocked":
+      return { type: "pet", skill: ref(data.object("Component"), "Entity") };
+    default:
+      return { type: "unsupported", sourceType };
+  }
+}
+
+function readGuildBonus(source: Source): Guild["bonuses"][number] {
+  const requirement = readRequirements(source).find(({ type }) => type === "masteryGuildRank");
+  if (requirement?.type !== "masteryGuildRank") {
+    throw new SourceShapeError("Requirements: očekávám hodnost");
+  }
+  return {
+    rank: requirement.rank,
+    name: source.string("DisplayName"),
+    bonuses: readBonuses(source.object("Rewards").optional("Bonuses")),
   };
 }
 
@@ -144,13 +234,20 @@ function readRecipe(source: Source, id: GameId, skill: GameId, kind: RecipeKind)
     name: source.string("DisplayName"),
     skill,
     kind,
+    category: optionalRef(source, "Category"),
+    location: optionalRef(source, "Location"),
     baseExperience: source.number("BaseExperience"),
     intervalMs: readInterval(source, kind),
     steps: steps > 0 ? steps : null,
     ingredients: readIngredients(source),
     products: readProducts(source, kind),
     currencyRewards: readRecipeCurrency(source, kind),
-    requirements: [...readRequirements(source), ...readRequirements(source, "AccessRequirements")],
+    requirements: [
+      ...readRequirements(source),
+      ...readRequirements(source, "AccessRequirements"),
+      // Kdy hra akci vůbec ukáže, např. jen během questu.
+      ...readRequirements(source, "DisplayRequirements"),
+    ],
     nodeHealth: kind === "woodcutting" ? source.number("BaseMaxHealth") : null,
   };
 }
@@ -247,6 +344,7 @@ function readEnemy(source: Source, id: GameId): Enemy {
 function readSetBonus(source: Source, id: GameId): SetBonus {
   return {
     id,
+    name: source.string("DisplayName"),
     items: source.strings("Items").map(gameId),
     tiers: source.objects("Bonuses").map((tier) => ({
       itemCount: tier.number("ItemCount"),

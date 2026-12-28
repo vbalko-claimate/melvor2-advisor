@@ -113,6 +113,11 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - `confidence` celého výsledku odpovídá nejslabšímu použitému vzorci.
 - Bonus s `unsupportedCondition: true` patří do `notApplied` s důvodem.
 - `unknown` požadavek se nikdy nevydává za `met`.
+- `unreadSources` vyjmenuje zdroje bonusů, které appka ze savu nečte: lektvary, oheň z Firemakingu a dočasné události.
+- `DisplayRequirements` z herních dat jsou mezi požadavky. Akce dostupné jen během questu proto vyjdou jako `unknown` a nejsou hlavní radou.
+- `consumedTool` označí akci, která spotřebovává nasazený nástroj, např. Fallen Star. Hlavní radou být nemůže.
+- Měření bere čas z počítadla hry, ne z hodin. Úseky delší než 60 s, se změnou akce nebo se změnou bonusů vynechá. Žije jen v paměti serveru.
+- Odchylka nad 10 % při aspoň 200 dokončeních změní `confidence` na `estimate`, spočtené číslo ale ne.
 - Při shodě rozhoduje `skill`, potom `recipe`, abecedně.
 
 ## C-05 HTTP API
@@ -124,6 +129,7 @@ Server naslouchá na `127.0.0.1` a savy kontroluje každou sekundu. `/api/events
 | `GET /api/state` | `character` | UC-01 |
 | `GET /api/items` | – | UC-01 |
 | `GET /api/events` | `character` | UC-02 |
+| `GET /api/advice/skills` | – | UC-03 |
 | `GET /api/advice/skill` | `character`, `skill`, `metric` | UC-03, UC-06 |
 | `GET /api/advice/next` | `character`, `exclude` (opakovaně) | UC-04 |
 | `GET /api/measurements` | `character`, `skill` (nepovinný) | UC-05 |

@@ -7,6 +7,7 @@
   --zone: light-dark(#e2efec, #17323a);
   --rail: light-dark(#143c42, #09171a);
   --hot: light-dark(#c8380f, #ff8a62);
+  --good: light-dark(#0f6b57, #7fd6bd);
   --title: Grenze, Georgia, serif;
 }
 * {
@@ -258,6 +259,83 @@ td {
   border-top: 1px solid var(--line);
 }
 .number {
+  text-align: end;
+}
+.running td {
+  background: var(--zone);
+}
+small {
+  display: block;
+  color: var(--soft);
+  font-size: 15px;
+}
+.link {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.outline {
+  align-self: flex-start;
+  padding: 0 18px;
+  border: 1.5px solid currentcolor;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+.hero .outline:hover {
+  background: #ffffff1c;
+}
+.good {
+  color: var(--good);
+}
+.panel {
+  width: min(440px, 100%);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0 0 0 auto;
+  padding: 22px 24px 40px;
+  overflow-y: auto;
+  border: 0;
+  background: var(--bg);
+  color: var(--ink);
+}
+.panel::backdrop {
+  background: #09171a99;
+}
+.panel form {
+  display: flex;
+  justify-content: flex-end;
+}
+.panel h3 {
+  margin: 24px 0 6px;
+  font-size: 18px;
+}
+.panel ul {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+.total b {
+  font-family: var(--title);
+  font-size: 40px;
+  line-height: 1.2;
+}
+dl {
+  margin: 0;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 16px;
+  padding-block: 6px;
+  border-top: 1px solid var(--line);
+}
+dd {
+  margin: 0;
   text-align: end;
 }
 .empty {

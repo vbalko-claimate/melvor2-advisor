@@ -7,10 +7,9 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
 
 ## M0 Základ
 
-- [ ] **T-01 Nástroje projektu** · S · závisí na: –
+- [x] **T-01 Nástroje projektu** · S · závisí na: –
   - `typescript` už je; doplnit testovací nástroj, lint a CI.
   - Hotovo: `typecheck` a testy běží jedním příkazem lokálně i v CI.
-  - Stav: `pnpm check` funguje lokálně, zbývá první běh CI.
 - [ ] **T-02 Licenční podmínky hry** · S · závisí na: –
   - Přečíst EULA hry a zapsat, co platí pro čtení dat a dekompilaci.
   - Hotovo: rozhodnutí je v plánu; určuje postup v T-23.
@@ -49,19 +48,19 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
 
 ## M2 Skilly
 
-- [ ] **T-13 Vyhodnocení požadavků** · M · T-09, T-10 · UC-03, C-04
+- [x] **T-13 Vyhodnocení požadavků** · M · T-09, T-10 · UC-03, C-04
   - Hotovo: `met`, `unmet` a `unknown` mají testy; nepodporovaný typ dá `unknown`.
-- [ ] **T-14 Sběr a skládání bonusů** · L · T-07, T-10 · UC-06, C-04
+- [x] **T-14 Sběr a skládání bonusů** · L · T-07, T-10 · UC-06, C-04
   - Začít vybavením, sety, toolbeltem a mastery guild; ostatní zdroje uvádět v `notApplied`.
   - Hotovo: každý bonus má zdroj; nic nezmizí beze stopy.
-- [ ] **T-15 Měření skutečné rychlosti** · M · T-08, T-11 · UC-05
+- [x] **T-15 Měření skutečné rychlosti** · M · T-08, T-11 · UC-05
   - Hotovo: změna akce, pauza a offline postup měření nezkreslí.
-- [ ] **T-16 Model Woodcutting, Mining, Fishing** · M · T-13, T-14, T-15 · UC-03
+- [x] **T-16 Model Woodcutting, Mining, Fishing** · M · T-13, T-14, T-15 · UC-03
   - Hotovo: u každého skillu aspoň jedna akce `verified`.
 - [ ] **T-17 Model artisan skillů a Cooking** · L · T-16 · UC-03
   - Včetně zásob a chybějících surovin.
   - Hotovo: aspoň dva artisan skilly mají akci `verified`.
-- [ ] **T-18 API a obrazovka skillů** · M · T-12, T-16 · UC-03, UC-05, UC-06
+- [x] **T-18 API a obrazovka skillů** · M · T-12, T-16 · UC-03, UC-05, UC-06
   - Hotovo: z každého čísla jde otevřít rozpis; naměřená hodnota je vedle spočtené.
 - [ ] **T-19 Co dělat teď** · M · T-17, T-18 · UC-04
   - Hotovo: nejvýše tři návrhy se stálým pořadím; vyřazení skillu funguje.
@@ -96,4 +95,4 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
   - Hotovo: splněný krok se po změně savu sám odškrtne.
 
 ## Kudy začít
-Živý přehled postavy je hotový. Další je T-13 (požadavky), T-14 (bonusy) a T-15 (měření skutečné rychlosti), na kterých stojí první doporučení. T-02 může běžet souběžně.
+První doporučení (Woodcutting, Mining, Fishing) jsou hotová. Další je T-17 (artisan skilly a Cooking), pak T-19 (co dělat teď). T-02 může běžet souběžně. Peti, obchod a astrologie z T-21 už se počítají.
