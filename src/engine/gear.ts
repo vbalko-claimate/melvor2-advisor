@@ -14,11 +14,13 @@ import type {
 } from "../contracts/game-data.js";
 import type { EquippedItem, GameState } from "../contracts/game-state.js";
 import { type BonusPool, collectOtherBonuses, scaleModifier } from "./bonuses.js";
+import { threatsToPlayer } from "./effects.js";
 import { estimateFight, findArea, roughFight } from "./fight.js";
 import {
   COMBAT,
   FISTS,
   type Fighter,
+  LIFESTEAL,
   type Matched,
   matchFighters,
   readEnemy,
@@ -184,6 +186,7 @@ class Search {
   readonly #data: GameData;
   readonly #enemy: Enemy;
   readonly #foe: Fighter;
+  readonly #threats: ReadonlySet<GameId>;
   readonly #area: CombatArea | null;
   readonly #other: BonusPool;
   readonly #owned: Owned;
@@ -205,6 +208,7 @@ class Search {
     this.#data = data;
     this.#enemy = enemy;
     this.#foe = foe;
+    this.#threats = threatsToPlayer(enemy, area, data);
     this.#area = area;
     this.#other = other;
     this.#owned = owned;
@@ -256,7 +260,8 @@ class Search {
     const taken = new Set([WEAPON, ...base.equipment.occupiesSlots]);
     const slots = this.#data.combat.slots.filter(({ id }) => !taken.has(id) && id !== AMMO);
     const fixed = base.ammo ? [base.weapon, base.ammo] : [base.weapon];
-    const scale = new Scale(this.#state, this.#data, base, this.#foe, this.#area, [
+    const foe = { ...this.#foe, threats: this.#threats };
+    const scale = new Scale(this.#state, this.#data, base, foe, this.#area, [
       ...fixed,
       ...slots.flatMap(({ type }) => this.#owned.byType.get(type) ?? []),
     ]);
@@ -402,6 +407,7 @@ const less = { better: -1, by: "own" } as const;
 /** Bonusy, které výpočet souboje používá. Ostatní na výběr sestavy vliv nemají. */
 const DIRECTIONS: Record<string, Direction> = {
   AttackDamageNegationChance: more,
+  AvoidanceChance: more,
   DoubleWardDamageChance: more,
   FlatAttackInterval: less,
   FlatCombatLevel: more,
@@ -423,7 +429,9 @@ const DIRECTIONS: Record<string, Direction> = {
   MinHitBasedOnMaxHit: more,
   PercentAccuracyRating: more,
   PercentAttackInterval: less,
+  PercentAttackReflect: more,
   PercentCombatStatValue: more,
+  PercentDamageTaken: less,
   PercentDarkness: less,
   PercentEvasionRating: { better: 1, by: "foe" },
   PercentMaxHit: more,
@@ -447,6 +455,8 @@ class Scale {
   readonly #stats: Map<GameId, 1 | -1>;
   readonly #power: GameId | null;
   readonly #protection: GameId | null;
+  /** Efekty, které můžou přijít na postavu. Obrana proti jiným je tu k ničemu. */
+  readonly #threats: ReadonlySet<GameId>;
   readonly #dark: boolean;
   readonly #sets: ReadonlySet<GameId>[];
   readonly #keys = new Map<string, number>();
@@ -456,7 +466,7 @@ class Scale {
     state: GameState,
     data: GameData,
     { equipment, stance, spell }: Base,
-    foe: Fighter,
+    foe: Fighter & { threats: ReadonlySet<GameId> },
     area: CombatArea | null,
     items: Item[],
   ) {
@@ -472,12 +482,14 @@ class Scale {
     };
     this.#power = damageType;
     this.#protection = foe.damageType;
+    this.#threats = foe.threats;
     this.#dark = (area?.darkness ?? 0) > 0;
     const style = data.combat.styles.get(stance.style);
     const formula = style?.maxHit;
     this.#stats = new Map<GameId, 1 | -1>([
       [stance.accuracyStat, 1],
       [foe.stance.evasionStat, 1],
+      [LIFESTEAL, 1],
     ]);
     if (formula) this.#stats.set(formula.stat, 1);
     if (formula?.type === "spell") this.#stats.set(formula.bonusStat, 1);
@@ -580,6 +592,11 @@ class Scale {
       if (id === this.#protection) yield ["protection", quantity];
     }
     yield* this.#modifiers(equipment.bonuses);
+    for (const { effect, trigger, to, chance, turns, when } of equipment.bonuses.effects) {
+      const scope = { ...this.#own };
+      if (!when.every(({ dimension, id }) => scope[dimension] === id)) continue;
+      yield [`efekt ${effect} ${trigger} ${to} ${turns ?? ""}`, chance];
+    }
   }
 
   *#modifiers({ modifiers }: Bonuses): Generator<[string, number]> {
@@ -595,7 +612,8 @@ class Scale {
       // Co pomáhá nepříteli, škodí postavě.
       const side = target.component === "Enemy" ? -1 : 1;
       const value = scaled.value * rule.better * inverted * side;
-      const key = `${target.component} ${stat.name} ${subject ?? ""}`;
+      const effect = scope.find(({ dimension }) => dimension === "Effect")?.id;
+      const key = `${target.component} ${stat.name} ${subject ?? effect ?? ""}`;
       yield [key, value];
       // Procenta ze záporného statu škodí, proto se porovnávají jen se stejnou hodnotou.
       if (stat.name === "PercentCombatStatValue") yield [`${key} opačně`, -value];
@@ -604,6 +622,7 @@ class Scale {
 
   #matters({ dimension, id }: Modifier["scope"][number], { by }: Direction): boolean {
     if (dimension === "CombatLevel") return true;
+    if (dimension === "Effect") return this.#threats.has(id);
     if (dimension === "CombatStat") return this.#stats.has(id) || !this.#data.combat.stats.has(id);
     if (dimension === "DamageType") return id === this.#power || id === this.#protection;
     const scope = by === "own" ? this.#own : this.#against;

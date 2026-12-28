@@ -1,4 +1,4 @@
-import type { Diagnostic, GameId, Quantity } from "./common.js";
+import type { Diagnostic, DurationMs, GameId, Quantity } from "./common.js";
 
 /** Normalizovaná herní data z instalace uživatele. */
 export interface GameData {
@@ -276,6 +276,8 @@ export interface CombatRules {
   stats: ReadonlyMap<GameId, { isPercent: boolean; allowNegative: boolean }>;
   spells: ReadonlyMap<GameId, Spell>;
   attacks: ReadonlyMap<GameId, Attack>;
+  /** Klíč je `EffectUse.effect`. */
+  effects: ReadonlyMap<string, CombatEffect>;
   passives: ReadonlyMap<GameId, BonusSource>;
   areas: ReadonlyMap<GameId, CombatArea>;
   /** Trojúhelník stylů a výhody živlů. */
@@ -331,14 +333,90 @@ export interface Attack {
   unavoidable: boolean;
   /** Zásahy v pořadí. `delayMs` je prodleva před zásahem, první zásah ji nemá. */
   hits: { damage: AttackDamage[]; delayMs: number }[];
-  /** Počet efektů, které appka neumí započítat. */
+  /** Efekty před útokem. Přijdou, i když útok mine. */
+  preHit: EffectUse[];
+  /** Efekty každého zásahu, který neminul. */
+  onHit: EffectUse[];
+  /** Počet efektů, které appka neumí přečíst. */
   unsupportedEffects: number;
 }
 
-/** `normal` losuje mezi min a max hitem, `maxHit` dá vždy max hit. */
+/**
+ * `normal` losuje mezi min a max hitem, `maxHit` dá vždy max hit. `targetHitpoints` je podíl
+ * zdraví, které soupeři zrovna zbývá.
+ */
 export interface AttackDamage {
-  type: "normal" | "maxHit" | "unsupported";
+  type: "normal" | "maxHit" | "targetHitpoints" | "unsupported";
   percent: number;
+}
+
+/** Dočasný bojový efekt, např. omráčení nebo otrava. Komu patří, tomu se tu říká nositel. */
+export interface CombatEffect {
+  id: GameId;
+  name: string;
+  /**
+   * - `turns`: platí daný počet tahů
+   * - `stun`: totéž a nositel zatím neútočí
+   * - `overTime`: ubírá zdraví v pevných intervalech
+   * - `stacking`: do konce souboje, sčítá se
+   * - `endOfTurn`: do konce souboje, na konci každého tahu léčí nebo zraňuje
+   */
+  type: "turns" | "stun" | "overTime" | "stacking" | "endOfTurn" | "unsupported";
+  /** Výchozí počet tahů, null u efektů bez tahů. */
+  turns: number | null;
+  /** Kolik stupňů přidá jedno použití. Rozsah se losuje. */
+  stacks: { min: number; max: number };
+  maxStacks: number;
+  /** Bonusy nositele, násobí se počtem stupňů. `target` je vždy null. */
+  modifiers: Modifier[];
+  /** Jen u `overTime`. */
+  ticks: { intervalMs: DurationMs; count: number } | null;
+  /** Kolik zdraví ubere nebo vrátí jeden interval nebo konec tahu. */
+  amount: EffectAmount | null;
+  /** Zdraví přibývá, místo aby ubývalo. */
+  heals: boolean;
+  /** Efekt, který po vypršení nastoupí. */
+  next: { effect: string; turns: number | null } | null;
+}
+
+export interface EffectAmount {
+  /** Čí hodnota se bere: toho, kdo efekt způsobil, nebo nositele. */
+  of: "source" | "bearer";
+  type: "normal" | "maxHit" | "hitpoints" | "damageDealt" | "fixed";
+  /** Podíl, u `fixed` přímo počet. */
+  value: number;
+}
+
+export interface EffectUse {
+  /** Klíč do `CombatRules.effects`. Samotné ID se mezi druhy efektů opakuje. */
+  effect: string;
+  to: "self" | "target";
+  chance: number;
+  /** Null znamená výchozí hodnotu efektu. */
+  turns: number | null;
+  stacks: { min: number; max: number } | null;
+}
+
+/** Efekt z vybavení, vlastnosti nepřítele nebo oblasti. */
+export interface TriggeredEffect extends EffectUse {
+  owner: "Player" | "Enemy";
+  /**
+   * `attack` je každý útok i mimo, `hit` jen zásah. U útoku z více zásahů bere `firstAttack` jen
+   * první z nich, `firstAttackHit` také, pokud trefí, a `firstHit` první, který trefí.
+   */
+  trigger:
+    | "start"
+    | "attack"
+    | "firstAttack"
+    | "hit"
+    | "firstHit"
+    | "firstAttackHit"
+    | "attackedHit"
+    | "attackedFirstHit"
+    | "attackedEvaded"
+    | "death";
+  /** Styl nebo postoj, který musí postava používat. */
+  when: { dimension: "CombatStyle" | "AttackStance"; id: GameId }[];
 }
 
 export interface CombatArea {
@@ -347,7 +425,8 @@ export interface CombatArea {
   enemies: GameId[];
   darkness: number;
   passives: GameId[];
-  hasEffect: boolean;
+  /** Bonusy a efekty celé oblasti. Hráč je může vypnout nákupem v obchodě. */
+  effect: Bonuses | null;
   requirements: Requirement[];
 }
 
@@ -497,7 +576,8 @@ export type Requirement =
 
 export interface Bonuses {
   modifiers: Modifier[];
-  /** Počet bojových efektů, které appka neumí započítat. */
+  effects: TriggeredEffect[];
+  /** Počet bojových efektů, které appka neumí přečíst. */
   unsupportedEffects: number;
 }
 

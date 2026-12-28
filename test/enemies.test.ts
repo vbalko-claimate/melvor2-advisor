@@ -53,7 +53,7 @@ function world(enemies: Enemy[], setup: Partial<Setup> = {}, level = 1) {
     enemies: [enemy.id],
     darkness: 0,
     passives: [],
-    hasEffect: false,
+    effect: null,
     requirements:
       enemy.name === "Locked"
         ? [{ type: "level" as const, skill: id("Attack"), level: 99 }]

@@ -4,12 +4,14 @@ import type {
   Attack,
   AttackStance,
   Bonuses,
+  CombatEffect,
   CombatRules,
   Enemy,
   EquipmentInfo,
   GameData,
   Item,
   Modifier,
+  TriggeredEffect,
 } from "../src/contracts/game-data.js";
 import type { GameState } from "../src/contracts/game-state.js";
 import { estimateFight } from "../src/engine/fight.js";
@@ -20,7 +22,7 @@ import { id, sourceData } from "./support/game-data-source.js";
 import { writeRawSave } from "./support/save-writer.js";
 
 const NORMAL = id("Normal");
-const none: Bonuses = { modifiers: [], unsupportedEffects: 0 };
+const none: Bonuses = { modifiers: [], effects: [], unsupportedEffects: 0 };
 const quantities = (values: Record<string, number>): Quantity[] =>
   Object.entries(values).map(([name, quantity]) => ({ id: id(name), quantity }));
 
@@ -65,6 +67,8 @@ const attack = (name: string, changes: Partial<Attack>): Attack => ({
   name,
   unavoidable: false,
   hits: [{ damage: [{ type: "normal", percent: 1 }], delayMs: 0 }],
+  preHit: [],
+  onHit: [],
   unsupportedEffects: 0,
   ...changes,
 });
@@ -144,6 +148,7 @@ const rules: CombatRules = {
       attack("Venom", { unsupportedEffects: 1 }),
     ].map((entry) => [entry.id, entry]),
   ),
+  effects: new Map(),
   passives: new Map(),
   areas: new Map(),
   matchups: [],
@@ -179,6 +184,7 @@ function fight({ weapon, modifiers = [], enemy, combat, state }: Setup = {}) {
       ratings: { power: [], protection: [] },
       bonuses: {
         modifiers: [modifier("FlatHitChance", 1), modifier("MinHitBasedOnMaxHit", 1), ...modifiers],
+        effects: [],
         unsupportedEffects: 0,
       },
       weaponType: id("Sword"),
@@ -290,7 +296,12 @@ describe("estimateFight", () => {
       dimension: "style" as const,
       player: id("Melee"),
       enemy: id("Melee"),
-      bonuses: { modifiers: [modifier("MaxHitCombatTriangle", 0.2)], unsupportedEffects: 0 },
+      bonuses: {
+        modifiers: [modifier("MaxHitCombatTriangle", 0.2)],
+        effects: [],
+
+        unsupportedEffects: 0,
+      },
     };
     const result = fight({
       weapon: { ratings: { power: [{ id: NORMAL, quantity: 100 }], protection: [] } },
@@ -393,7 +404,7 @@ describe("estimateFight", () => {
       enemies: [id("Rat")],
       darkness: 10,
       passives: [],
-      hasEffect: false,
+      effect: null,
       requirements: [],
     };
     const combat = { areas: new Map([[cave.id, cave]]) };
@@ -407,7 +418,7 @@ describe("estimateFight", () => {
     const { applied, notApplied, confidence } = fight({
       modifiers: [
         modifier("PercentMaxHit", 0.5, { unsupportedCondition: true }),
-        modifier("PercentAttackReflect", 0.1),
+        modifier("DoubleDamageChance", 0.1),
         modifier("FlatMaxHit", 9, { scope: [{ dimension: "CombatStyle", id: id("Magic") }] }),
         HIT_25,
       ],
@@ -458,6 +469,7 @@ describe("estimateFight", () => {
         },
         bonuses: {
           modifiers: [modifier("FlatMinHit", 5), modifier("FlatPowerRating", 15)],
+          effects: [],
           unsupportedEffects: 0,
         },
       },
@@ -481,5 +493,161 @@ describe("estimateFight", () => {
     expect(result.opponent.resistance).toBeCloseTo(0.09, 2);
     expect(result.opponent).toMatchObject({ accuracy: 8004, maxHitDealt: 98 });
     expect(result.opponent.hitChance).toBeCloseTo(0.33, 2);
+  });
+});
+
+describe("bojové efekty", () => {
+  const effect = (name: string, changes: Partial<CombatEffect>): [string, CombatEffect] => [
+    name,
+    {
+      id: id(name),
+      name,
+      type: "turns",
+      turns: 1,
+      stacks: { min: 1, max: 1 },
+      maxStacks: 1,
+      modifiers: [],
+      ticks: null,
+      amount: null,
+      heals: false,
+      next: null,
+      ...changes,
+    },
+  ];
+  const effects = new Map([
+    effect("Regrow", {
+      type: "endOfTurn",
+      turns: null,
+      amount: { of: "source", type: "hitpoints", value: 0.05 },
+      heals: true,
+    }),
+    effect("Slow", { modifiers: [modifier("PercentAttackInterval", 1)] }),
+    effect("Stun", { type: "stun", modifiers: [modifier("PercentDamageTaken", 1)] }),
+    effect("Venom", {
+      type: "overTime",
+      turns: null,
+      ticks: { intervalMs: 1000, count: 3 },
+      amount: { of: "source", type: "fixed", value: 10 },
+    }),
+    effect("Blast", {
+      type: "endOfTurn",
+      turns: null,
+      amount: { of: "source", type: "fixed", value: 40 },
+    }),
+    effect("Riddle", { type: "unsupported" }),
+  ]);
+  const use = (name: string, changes: Partial<TriggeredEffect> = {}): TriggeredEffect => ({
+    effect: name,
+    owner: "Player",
+    to: "target",
+    chance: 1,
+    turns: null,
+    stacks: null,
+    trigger: "hit",
+    when: [],
+    ...changes,
+  });
+  /** Meč za 25 po dvou sekundách proti nepříteli se 100 zdravím, který útočí po třech. */
+  const duel = (uses: TriggeredEffect[], modifiers: Modifier[] = []) => {
+    const passive = {
+      id: id("Trait"),
+      name: "Trait",
+      bonuses: { modifiers: [], effects: uses, unsupportedEffects: 0 },
+    };
+    return fight({
+      modifiers: [HIT_25, ...modifiers],
+      enemy: {
+        levels: quantities({ Hitpoints: 10, Attack: 1, Strength: 1, Defence: 1 }),
+        passives: [passive.id],
+      },
+      combat: { effects, passives: new Map([[passive.id, passive]]) },
+    });
+  };
+
+  it("bez efektů padne nepřítel na čtvrtý útok", () => {
+    expect(duel([]).killTimeMs).toBe(8000);
+  });
+
+  it("léčení přijde na konci tahu nepřítele", () => {
+    // 100 → 75 → +3 → 53 → 28 → +1 → 4 → pátý útok.
+    const result = duel([use("Regrow", { owner: "Enemy", to: "self", trigger: "start" })]);
+    expect(result).toMatchObject({ killTimeMs: 10_000, enemyEffects: false });
+    expect(result.applied).toContainEqual({
+      source: "Trait (vlastnost nepřítele): Regrow",
+      stat: "EffectChance",
+      value: 1,
+    });
+  });
+
+  it("zpomalení platí až od dalšího tahu a dokud trvá, neobnoví se", () => {
+    // Útoky ve 2, 6, 8 a 12 s.
+    expect(duel([use("Slow", { to: "self", trigger: "attack" })]).killTimeMs).toBe(12_000);
+  });
+
+  it("omráčený nepřítel neútočí a bere víc", () => {
+    const sure = modifier("FlatHitChance", 1, { on: "Enemy" });
+    // 25, pak 50 během omráčení, které skončí v 5 s, a zase 25.
+    expect(duel([use("Stun")], [sure])).toMatchObject({
+      killTimeMs: 6000,
+      damageTakenPerKill: 0,
+    });
+    expect(duel([], [sure]).damageTakenPerKill).toBeGreaterThan(0);
+  });
+
+  it("jed ubírá v intervalech a odolnost vůči němu ho zruší", () => {
+    // 25 + 3 × 10 + 25 a v 6 s další zásah.
+    expect(duel([use("Venom")]).killTimeMs).toBe(6000);
+    const avoidance = modifier("AvoidanceChance", 1, {
+      on: "Enemy",
+      scope: [{ dimension: "Effect", id: id("Venom") }],
+    });
+    expect(duel([use("Venom")], [avoidance]).killTimeMs).toBe(8000);
+  });
+
+  it("výbuch po smrti nepřítele zraní postavu", () => {
+    const blast = duel([use("Blast", { owner: "Enemy", trigger: "death" })]);
+    expect(blast.damageTakenPerKill - duel([]).damageTakenPerKill).toBeCloseTo(40);
+  });
+
+  it("vysávání vrací část způsobeného poškození", () => {
+    const drain = modifier("FlatCombatStatValue", 1, {
+      scope: [{ dimension: "CombatStat", id: id("Lifesteal") }],
+    });
+    const sure = modifier("FlatHitChance", 1, { on: "Enemy" });
+    expect(duel([], [sure, drain]).damageTakenPerKill).toBeLessThan(
+      duel([], [sure]).damageTakenPerKill,
+    );
+  });
+
+  it("neznámý efekt ohlásí a za bezpečí neručí", () => {
+    const result = duel([use("Riddle", { owner: "Enemy" })]);
+    expect(result.enemyEffects).toBe(true);
+    expect(result.notApplied).toContainEqual({
+      source: "Trait (vlastnost nepřítele)",
+      reason: "efekt Riddle výpočet zatím neumí.",
+    });
+  });
+
+  it("efekt oblasti jde vypnout nákupem", () => {
+    const area = {
+      id: id("Bog"),
+      name: "Bog",
+      enemies: [id("Rat")],
+      darkness: 0,
+      passives: [],
+      effect: {
+        modifiers: [],
+        effects: [use("Slow", { to: "self", trigger: "attack" })],
+        unsupportedEffects: 0,
+      },
+      requirements: [],
+    };
+    const combat = { effects, areas: new Map([[area.id, area]]) };
+    const removal = modifier("DisableAreaEffect", 1, {
+      target: { entity: id("Combat"), component: "Areas" },
+      scope: [{ dimension: "Area", id: area.id }],
+    });
+    expect(fight({ modifiers: [HIT_25], combat }).killTimeMs).toBe(6000);
+    expect(fight({ modifiers: [HIT_25, removal], combat }).killTimeMs).toBe(4000);
   });
 });

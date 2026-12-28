@@ -184,7 +184,7 @@ export interface FightEstimate {
   spawnMs: DurationMs;
   killsPerHour: number;
   experiencePerHour: { skill: GameId; value: number }[];
-  /** Průměr na jeden souboj a na hodinu i s prodlevami. */
+  /** Průměr na jeden souboj a na hodinu i s prodlevami, bez zdraví vráceného efekty a vysáváním. */
   damageTakenPerKill: number;
   damageTakenPerHour: number;
   /** Nejvyšší možné poškození jedním zásahem včetně zvláštních útoků. */

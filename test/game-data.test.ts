@@ -263,6 +263,71 @@ describe("normalizeGameData", () => {
     ]);
   });
 
+  it("přečte bojové efekty, jejich spouštěče a oblast", () => {
+    const source = sourceData();
+    const combat = { Entity: id("Combat"), Component: "Enemy" };
+    const poison = {
+      Type: id("DamageOverTime"),
+      Data: { Effect: id("Poison"), Configuration: { StacksToAdd: null } },
+    };
+    const trigger = (type: string) => ({
+      Character: combat,
+      Modifier: {
+        Effect: poison,
+        Trigger: { Type: id(type), Data: type === "OnAttack" ? { Type: "OnHit" } : {} },
+        AppliesTo: "Target",
+      },
+      Chance: 0.5,
+      Condition: null,
+      Scaling: null,
+    });
+    Object.assign(source.Objects, {
+      DamageOverTimeEffect: [
+        {
+          Id: "Poison",
+          DisplayName: "Poison",
+          ProcInterval: 2000,
+          ProcCount: 10,
+          DamagePerProc: {
+            Character: "Source",
+            Formula: { Type: id("MaxHit"), Data: { Percent: 0.04 } },
+          },
+          MaxStacks: 4,
+          DefaultStacksToAdd: 1,
+          Modifiers: null,
+        },
+      ],
+      CombatArea: [
+        {
+          Id: "Bog",
+          DisplayName: "Bog",
+          Enemies: [],
+          Passives: [],
+          Darkness: 0,
+          Effect: {
+            Modifiers: {
+              Global: [],
+              Component: [],
+              CombatEffect: [trigger("OnAttack"), trigger("Neznamy")],
+            },
+          },
+        },
+      ],
+    });
+    const { areas, effects } = normalizeGameData(source, "test").combat;
+    const area = areas.get(id("Bog"))?.effect;
+    expect(area).toMatchObject({
+      effects: [{ owner: "Enemy", to: "target", trigger: "hit", chance: 0.5, stacks: null }],
+      unsupportedEffects: 1,
+    });
+    expect(effects.get(area?.effects[0]?.effect ?? "")).toMatchObject({
+      type: "overTime",
+      maxStacks: 4,
+      ticks: { intervalMs: 2000, count: 10 },
+      amount: { of: "source", type: "maxHit", value: 0.04 },
+    });
+  });
+
   it("přečte nepřítele, jeho útoky a pravidla stylu", () => {
     const { enemies, combat, diagnostics } = data;
     expect(enemies.get(id("Rat"))).toMatchObject({
@@ -273,7 +338,7 @@ describe("normalizeGameData", () => {
     });
     const damage = [
       { type: "maxHit", percent: 0.75 },
-      { type: "unsupported", percent: 0 },
+      { type: "targetHitpoints", percent: 0.1 },
     ];
     expect(combat.attacks.get(id("Combo"))).toMatchObject({
       unavoidable: true,

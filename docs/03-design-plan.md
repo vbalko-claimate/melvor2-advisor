@@ -69,7 +69,7 @@ Zdokumentované výjimky, které se nepočítají:
 | Bonusy a hodnosti podle technik v Agility | křivka levelů technik není ověřená | `unreadSources`, `notApplied` |
 | Loupeže | nemají model | `withoutModel` |
 | Bonus na předmět, který akce nedává | nevíme, jestli ho hra přidá | `notApplied` |
-| Bojové podmínky a efekty | appka je neumí vyhodnotit | `notApplied`, `unsupportedEffects` |
+| Bojové podmínky a několik vzácných efektů | appka je neumí vyhodnotit | `notApplied`, `unsupportedEffects` |
 
 ### Rychlosti
 
@@ -154,7 +154,8 @@ Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP. Sk
 
 - Skládání má 0,9 s, rozdělených mezi zbraně. Když zbrani čas dojde nebo je sestav přes tisíc, pokračuje jen s nejslibnějšími a výsledek má `exhaustive: false`.
 - `exhaustive: true` znamená, že se žádná sestava nevynechala při skládání. Pořadí finalistů pořád závisí na rychlém odhadu a na náhodě v simulaci. Proti úplnému prohledání náhodných výběrů skutečného vybavení vyšlo v posledním měření 52 z 54 případů stejně nebo lépe a dva o 1 procentní bod přežití hůř, oba u soubojů s přežitím pod 30 %.
-- `safety` je `unknown`, když souboj vypadá bezpečně, ale nepřítel nebo oblast má efekty, které výpočet neumí.
+- `safety` je `unknown`, když souboj vypadá bezpečně, ale nepřítel nebo oblast má efekty, které výpočet neumí. Většinu efektů simulace počítá, výjimky a předpoklady popisuje [kontrolní sada](07-combat-control.md#bojové-efekty).
+- Kusy s bojovými efekty se porovnávají podle šance efektu. Rychlý odhad zná jen poškození v čase, ostatní efekty se projeví až v simulaci, takže kus s nimi může z výběru vypadnout.
 - Obrana a útok losují každý zvlášť, aby lepší brnění náhodně nezměnilo dobu zabití.
 
 ### Výběr nepřítele (UC-09)

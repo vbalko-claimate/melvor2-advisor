@@ -14,9 +14,17 @@ export const formatNumber = (value: number): string => number.format(value);
 export const formatDecimal = (value: number): string => decimal.format(value);
 
 const PLAIN_STATS = new Set([
+  "FlatCombatLevel",
+  "FlatDarkness",
   "FlatDifficulty",
+  "FlatEvasionRating",
+  "FlatLight",
+  "FlatMaxHit",
+  "FlatMinHit",
   "FlatPerception",
+  "FlatPowerRating",
   "FlatProficiency",
+  "FlatProtectionRating",
   "FlatStealth",
   "FlatTrackingSteps",
 ]);
@@ -29,6 +37,8 @@ export function formatBonus(stat: string, value: number): string {
   if (stat === "IngredientValue") return `${signed.format(value)} GP`;
   if (POINT_STATS.has(stat)) return `${signed.format(value)} %`;
   if (PLAIN_STATS.has(stat)) return signed.format(value);
+  // Bojový stat bývá počet bodů, jen vysávání apod. je podíl.
+  if (stat === "FlatCombatStatValue" && Math.abs(value) >= 1) return signed.format(value);
   if (stat === "FlatMaxHealth" || stat.endsWith("Quantity")) return signed.format(value);
   return `${signed.format(value * 100)} %`;
 }

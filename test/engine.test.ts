@@ -75,7 +75,11 @@ const modifier = (
   unsupportedCondition: false,
   ...changes,
 });
-const bonuses = (...modifiers: Modifier[]): Bonuses => ({ modifiers, unsupportedEffects: 0 });
+const bonuses = (...modifiers: Modifier[]): Bonuses => ({
+  modifiers,
+  effects: [],
+  unsupportedEffects: 0,
+});
 
 const base = normalizeGameData(sourceData(), "test");
 function dataWith(recipes: Recipe[], changes: Partial<GameData> = {}): GameData {

@@ -115,7 +115,9 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - `quests` obsahují i zástupné questy, které hra zatím nenabízí. Skutečné jsou jen ty, které má v seznamu i save (`GameState.quests`).
 - Quest má kroky a v nich úkoly. Obojí jde po sobě, cíle uvnitř úkolu jdou plnit v libovolném pořadí.
 - `questStepActive` platí jen během daného kroku. Podmínka s nesplněným cílem uvnitř úkolu (`GoalIdIncomplete`) je `unsupported`.
-- Bonus s podmínkou má `unsupportedCondition: true`, bojové efekty se počítají v `unsupportedEffects`. Nic se nezahazuje potichu.
+- Bonus s podmínkou má `unsupportedCondition: true`, nečitelné bojové efekty se počítají v `unsupportedEffects`. Nic se nezahazuje potichu.
+- Efekty jsou v `combat.effects`, klíčem je druh a ID, protože samotné ID se mezi druhy opakuje. `Bonuses.effects` a útoky na ně odkazují a přidávají šanci, cíl a spouštěč. Efekt, který appka zná jen jménem, má typ `unsupported`.
+- `CombatArea.effect` nese bonusy a efekty oblasti. Neplatí, pokud je hráč vypnul nákupem (`DisableAreaEffect`).
 - `perLevelOf` znamená, že se hodnota bonusu násobí úrovní uvedeného skillu.
 - `Product.group` říká, které bonusy na kořist působí.
 - `distractions` mají místo zástupného textu ze zdroje ID své lokace.

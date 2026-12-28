@@ -87,7 +87,7 @@ Průměr je `(1 + max hit) ÷ 2`. Nezávislá kontrola na čistých úsecích, k
 U Mangrove Stridera je rozdíl 6 % větší, než odpovídá náhodě. Příčinu neznáme.
 
 ## Celý souboj
-Výpočet v `src/engine/fight.ts` přehraje souboj mnohokrát s pevným semínkem, takže stejný vstup dá stejný výsledek. Zahrnuje kritické zásahy, ward, brnění, vícenásobné a zvláštní útoky, trojúhelník stylů, živly a tmu.
+Výpočet v `src/engine/fight.ts` přehraje souboj mnohokrát s pevným semínkem, takže stejný vstup dá stejný výsledek. Zahrnuje kritické zásahy, ward, brnění, vícenásobné a zvláštní útoky, trojúhelník stylů, živly, tmu, bojové efekty, vysávání životů a odražené poškození. Samotné přehrávání je v `src/engine/simulate.ts`.
 
 **Snímky ze hry:** staty postavy a nepřítele spočítané přímo ze savu dávají stejná čísla jako všech šest snímků výše.
 
@@ -96,26 +96,57 @@ Výpočet v `src/engine/fight.ts` přehraje souboj mnohokrát s pevným semínke
 | Co | Úsek | Naměřeno | Výpočet |
 |---|---|---|---|
 | Prodleva před dalším nepřítelem | 21. 12. (986 zabití) | 3,02 s | 3,00 s |
-| Čas boje, jen Melee | 21. 12. | 13 891 s | 13 664 s |
+| Čas boje, jen Melee | 21. 12. | 13 891 s | 13 432–15 334 s |
 | XP do Hitpoints, jen poškození | sedm úseků | 274,0 až 13 284,4 | stejná čísla |
 | XP do Hitpoints s nepřítelem s brněním (5× Grumpy Golem) | 17. 12. | 8 052,2 | 8 052,2 |
 
 Grumpy Golem potvrzuje bonus XP za brnění poraženého nepřítele. V posledním úseku je XP o 8 % víc než z poškození, protože v něm přibyla hodnost Hitpoints guild s bonusem 10 %. V úsecích s lukem a magií trval boj o 2 až 35 % déle, než odpovídá počtu útoků. U dvou z nich (12. a 15. 12.) v bance došly šípy nebo runy, takže postava nejspíš stála, zatímco nepřítel útočil dál. U ostatních příčinu neznáme a čas boje je tam neověřený.
 
-**Doba zabití a poškození na jedno zabití.** Vybavení uvnitř úseku ze savu neznáme, rozsah proto dávají sestavy z jeho začátku a konce:
+**Doba zabití a poškození na jedno zabití.** Vybavení ani úrovně uvnitř úseku ze savu neznáme. Rozsah dává vybavení z konce úseku s úrovněmi z jeho začátku a konce:
 
 | Nepřítel | Zabití | Útoků naměřeno | Výpočet | Poškození naměřeno | Výpočet |
 |---|---|---|---|---|---|
-| Red Slime (21. 12.) | 121 | 2,41 | 2,07–2,29 | 4,2 | 2,8–4,1 |
-| Blue Slime (21. 12.) | 120 | 3,64 | 3,48–4,05 | 34,1 | 32,9–37,9 |
-| Mangrove Strider (21. 12.) | 597 | 4,13 | 4,08–6,29 | 38,1 | 34,0–68,0 |
-| Rainbow Slime (21. 12.) | 116 | 16,10 | 11,88–13,64 | 628 | 459–514 |
+| Red Slime (21. 12.) | 121 | 2,41 | 2,13–2,28 | 4,2 | 3,1–3,9 |
+| Blue Slime (21. 12.) | 120 | 3,64 | 3,45–3,96 | 34,1 | 34,1–40,3 |
+| Mangrove Strider (21. 12.) | 597 | 4,13 | 4,06–4,41 | 38,1 | 35,4–46,5 |
+| Rainbow Slime (21. 12.) | 116 | 16,10 | 14,35–17,60 | 628 | 587–729 |
 
-U slimů appka zatím nepočítá léčení (vlastnost Slime). Rainbow Slime se vyléčil asi o třetinu svého zdraví, proto vyjde o 18 až 36 % útoků navíc. Kvůli těmto efektům a nejistému vybavení zůstává každý souboj `estimate`.
+Red Slime vyšel mírně pod skutečností, ostatní nepřátelé leží v rozsahu. Než appka začala počítat léčení slimů, chybělo u Rainbow Slime 18 až 36 % útoků. Kvůli nejistému vybavení a předpokladům o efektech zůstává každý souboj `estimate`.
+
+## Bojové efekty
+Hodnoty efektů jsou v herních datech. Jak přesně běží, hra nepopisuje a pravidla z dekompilace to neobsahují.
+
+**Co potvrzuje historie:**
+
+- **Tah je útok nositele.** Rejuvenate léčí slimy po jejich vlastním útoku. Kontrola porovnává poškození navíc na jedno zabití:
+
+| Nepřítel | Vyléčeno | Po útoku nepřítele | Po útoku postavy |
+|---|---|---|---|
+| Rainbow Slime (21. 12.) | 45,4 | 44,4 | 38,6 |
+| Rainbow Slime (17. 12.) | 31,8 | 27,1 | 18,6 |
+| Rainbow Slime (16. 12.) | 47,7 | 47,5 | 32,0 |
+
+- **Efekt, který už platí naplno, se znovu nepoužije.** Ensnared má ve Slime Forest šanci 50 % na útok, hra ho ale napočítala jen u 35 až 37 % útoků. Odpovídá to pravidlu, že efekt trvá i přes další útok a do té doby nový nepřijde (třetina při dlouhém souboji, víc při krátkém).
+- **Poison se skládá do čtyř stupňů.** V Toxic Bog ho postava dostává každým útokem. Za 165 soubojů s 1 383 útoky ho hra napočítala 670×, tedy asi 4× za souboj.
+- **Poškození jedem odpovídá max hitu × 4 % na stupeň a interval.** Hra ho v posledním úseku napočítala asi 12 200, hrubý odhad z délky soubojů je 11 000. Vybavení v úseku neznáme, je to tedy jen řádová kontrola.
+- **Bleed od Mangrove Mantis** přišel na 0,103 zásahu, simulace dává 0,109.
+
+**Co je předpoklad:**
+
+- Tah, ve kterém efekt přišel, se do jeho trvání nepočítá.
+- Omráčení (Stun, Sleep, Freeze) zahodí rozdělaný útok a nositel promarní celé tahy.
+- Další stupeň jedu obnoví jeho trvání. Krvácení, jed a oheň nesnižuje odolnost ani brnění.
+- Šance vyhnout se efektu násobí šanci, že přijde.
+- Mezi souboji všechny efekty zmizí. To platí i mezi vlnami dungeonu.
+- Výbuch po smrti nepřítele (Explosive) zasáhne postavu hned.
+- Vysávání vrátí aspoň 1 zdraví za zásah, viz [neoficiální wiki](https://wikily.gg/melvor-idle-2/combat).
+
+Výpočet neumí Asphyxiate, efekty nabíjené útoky (Chaining), Protected, Scent of Blood, Exsanguinate a efekty, které uprostřed souboje přidají ward. Z 192 nepřátel se to týká čtyř: Blood Hound, Shambling Beast (1. fáze), Rassal a Malformed Blood Titan (3. fáze). U nich zůstává bezpečnost `unknown`.
 
 ### Co ověřené není
 - Kritické zásahy, ward, vliv brnění na poškození, tma a imunita. Pravidla jsou z dekompilace, historie k nim nemá dost dat.
-- Bojové efekty (léčení, jed, krvácení, omráčení), vysávání životů, odražené poškození a bonusy s podmínkou se nepočítají. Rozpis je uvádí v `notApplied`.
+- Vysávání životů, odražené poškození, omráčení a většina ostatních efektů. Historie k nim nemá dost dat.
+- Bonusy s podmínkou se nepočítají. Rozpis je uvádí v `notApplied`.
 - Přežití se počítá pro jeden souboj s plným zdravím a bez jídla.
 - Vzorec kouzla s `úroveň` místo `úroveň + 1` dává na snímcích stejná čísla.
 - Procentní bonusy k max hitu, přesnosti a úhybu a zvláštní útoky v sadě nejsou.

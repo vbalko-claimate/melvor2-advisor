@@ -30,12 +30,14 @@ import {
   resistance,
   spellMaxHit,
 } from "./combat.js";
+import { EFFECT_STATS, effectName, prepareEffect, type ReadyEffect } from "./effects.js";
 import { clamp } from "./numbers.js";
 import { statLabel } from "./stat-labels.js";
 
 export const COMBAT = "MelvorBase:Combat" as GameId;
 /** Pěsti: hra je používá, když není nasazená žádná zbraň. */
 export const FISTS = "MelvorBase:DefaultWeapon" as GameId;
+export const LIFESTEAL = "MelvorBase:Lifesteal" as GameId;
 const MIN_ATTACK_INTERVAL = 250;
 /** Prodleva před dalším nepřítelem. Změřená z historie, viz docs/07-combat-control.md. */
 const BASE_SPAWN_MS = 3000;
@@ -53,7 +55,10 @@ export type Scope = Partial<
     | "DamageType"
     | "AmmoType"
     | "Rune"
-    | "Spell",
+    | "Spell"
+    | "Effect"
+    | "Area"
+    | "Category",
     GameId | null
   >
 >;
@@ -86,6 +91,14 @@ export class CombatBonuses {
     for (const modifier of modifiers) this.#index(modifier);
   }
 
+  /** Tytéž bonusy a k nim dočasné z efektů. Do rozpisu se dočasné nezapisují. */
+  with(modifiers: Modifier[]): CombatBonuses {
+    const changed = new CombatBonuses([]);
+    for (const [stat, known] of this.#byStat) changed.#byStat.set(stat, [...known]);
+    for (const modifier of modifiers) changed.#index(modifier);
+    return changed;
+  }
+
   #index(modifier: Modifier): void {
     const known = this.#byStat.get(modifier.stat.name);
     if (known) known.push(modifier);
@@ -94,13 +107,17 @@ export class CombatBonuses {
 
   /** Součet statu bojovníka v daném stylu, postoji apod. */
   sum(
-    component: Component | "Action" | "MagicSpells" | "Loot",
+    component: Component | "Action" | "MagicSpells" | "Loot" | "Areas",
     stat: string,
     scope: Scope = {},
+    type?: string,
   ): number {
     return this.#sum(
       this.#byStat.get(stat) ?? [],
-      ({ target }) => target?.entity === COMBAT && target.component === component,
+      ({ target, stat: { type: own } }) =>
+        target?.entity === COMBAT &&
+        target.component === component &&
+        (type === undefined || own === type),
       scope,
     );
   }
@@ -184,18 +201,47 @@ export interface ReadyFighter extends FighterStats {
   negationChance: number;
   doubleWardDamageChance: number;
   flatHitChance: number;
+  /** Podíl způsobeného poškození, který se útočníkovi vrátí jako zdraví. */
+  lifesteal: number;
+  /** Podíl utrženého poškození, který dostane zpátky útočník. */
+  reflected: number;
+  /** O kolik víc poškození z útoků bojovník utrpí, 0.1 znamená o 10 %. */
+  damageTaken: number;
+  /** Vztah k efektům, které v souboji můžou přijít. */
+  effects: ReadonlyMap<GameId, EffectDefence>;
   /** Styl soupeře, proti kterému je bojovník odolný. */
   immune: boolean;
   stanceRules: AttackStance;
 }
 
+export interface EffectDefence {
+  /** Šance, že efekt na bojovníka nepůsobí. Záporná ho dělá náchylnějším. */
+  avoidance: number;
+  /** O kolik víc poškození z něj utrpí. */
+  damageTaken: number;
+  /** Jaký podíl poškození se vrátí tomu, kdo efekt způsobil. */
+  lifesteal: number;
+}
+
+/** Bonus efektu, který na bojovníkovi leží v daném počtu stupňů. */
+export interface Change {
+  modifier: Modifier;
+  count: number;
+}
+
 export interface Matched {
   player: ReadyFighter;
   opponent: ReadyFighter;
+  /** Efekty z vybavení, vlastností a oblasti podle toho, kdo je spouští. */
+  effects: { player: ReadyEffect[]; opponent: ReadyEffect[] };
+  /** Staty obou stran s bonusy efektů, které na nich zrovna leží. */
+  recompute(player: Change[], opponent: Change[]): { player: ReadyFighter; opponent: ReadyFighter };
   bonuses: CombatBonuses;
   spawnMs: number;
   /** Vlastnosti nepřítele nebo oblasti, které výpočet neumí. */
   enemyEffects: boolean;
+  /** Efekty, se kterými simulace počítá. */
+  knownEffects: Explanation["applied"];
   /** Zdroje a pravidla, které se do výpočtu nedostaly. */
   notes: Explanation["notApplied"];
 }
@@ -219,16 +265,25 @@ export function matchFighters(
     .filter(({ location }) => location === null)
     .map(({ source, reason }) => ({ source, reason }));
   const effects = [...worn.effects, ...other.effects];
+  const unread = [...worn.unreadEffects, ...other.unreadEffects];
   const include = ({ name, bonuses: own }: { name: string; bonuses: Bonuses }) => {
     bonuses.add(name, own);
-    if (own.unsupportedEffects > 0) effects.push(name);
+    effects.push(...own.effects.map((use) => ({ source: name, use })));
+    if (own.unsupportedEffects > 0) unread.push(name);
   };
   include({ name: `${you.stance.name} (postoj)`, bonuses: you.stance.bonuses });
-  let enemyEffects = area?.hasEffect ?? false;
+  const hostile = new Set<string>();
+  const includeHostile = (name: string, own: Bonuses) => {
+    hostile.add(name);
+    include({ name, bonuses: own });
+  };
   for (const id of [...enemy.passives, ...(area?.passives ?? [])]) {
     const passive = combat.passives.get(id);
-    if (passive && passive.bonuses.unsupportedEffects > 0) enemyEffects = true;
-    if (passive) include({ ...passive, name: `${passive.name} (vlastnost nepřítele)` });
+    if (passive) includeHostile(`${passive.name} (vlastnost nepřítele)`, passive.bonuses);
+  }
+  if (area?.effect) {
+    const disabled = bonuses.sum("Areas", "DisableAreaEffect", { Area: area.id, Category: null });
+    if (disabled <= 0) includeHostile(`${area.name} (oblast)`, area.effect);
   }
   const pairs = {
     style: [you.stance.style, foe.stance.style],
@@ -238,22 +293,76 @@ export function matchFighters(
     const [own, other] = pairs[matchup.dimension];
     if (matchup.player === own && matchup.enemy === other) include(matchup);
   }
-  if (area?.hasEffect) effects.push(`${area.name} (oblast)`);
-  for (const source of new Set(effects)) {
-    notes.push({ source, reason: "bojové efekty výpočet zatím neumí." });
+  let enemyEffects = false;
+  const refuse = (source: string, reason: string) => {
+    notes.push({ source, reason });
+    if (hostile.has(source)) enemyEffects = true;
+  };
+  for (const source of new Set(unread)) refuse(source, "bojové efekty výpočet zatím neumí.");
+
+  const ready: Matched["effects"] = { player: [], opponent: [] };
+  const known: Explanation["applied"] = [];
+  const sides = { Player: you, Enemy: foe };
+  for (const { source, use } of effects) {
+    const scope = scopeOf(sides.Player);
+    // Efekt pro jiný styl nebo postoj, než se právě používá, do rozpisu nepatří.
+    if (!use.when.every(({ dimension, id }) => scope[dimension] === id)) continue;
+    const effect = prepareEffect(use, data, use.trigger);
+    if (!effect) {
+      refuse(source, `efekt ${effectName(use, data)} výpočet zatím neumí.`);
+      continue;
+    }
+    ready[use.owner === "Player" ? "player" : "opponent"].push(effect);
+    known.push({
+      source: `${source}: ${effect.effect.name}`,
+      stat: "EffectChance",
+      value: use.chance,
+    });
   }
 
-  const yours = new Stats(you, foe, bonuses, data, area?.darkness ?? 0);
-  const theirs = new Stats(foe, you, bonuses, data, 0);
-  const player = yours.against(theirs);
-  const opponent = theirs.against(yours);
+  const possible = [...ready.player, ...ready.opponent];
+  for (const { attack } of [...you.attacks, ...foe.attacks]) {
+    const { preHit = [], onHit = [] } = combat.attacks.get(attack) ?? {};
+    possible.push(...[...preHit, ...onHit].flatMap((use) => prepareEffect(use, data) ?? []));
+  }
+  const effectIds = new Set(possible.flatMap(withFollowing));
+  const compare = (from: CombatBonuses) => {
+    const yours = new Stats(you, foe, from, data, area?.darkness ?? 0, effectIds);
+    const theirs = new Stats(foe, you, from, data, 0, effectIds);
+    return { player: yours.against(theirs), opponent: theirs.against(yours) };
+  };
+  const { player, opponent } = compare(bonuses);
+  const recompute: Matched["recompute"] = (own, other) => {
+    if (own.length === 0 && other.length === 0) return { player, opponent };
+    return compare(bonuses.with([...changesOf("Player", own), ...changesOf("Enemy", other)]));
+  };
   const spawnMs = Math.max(
     0,
     BASE_SPAWN_MS * (1 + bonuses.sum("Action", "PercentSpawnInterval")) +
       bonuses.sum("Action", "FlatSpawnInterval"),
   );
-  return { player, opponent, bonuses, spawnMs, enemyEffects, notes };
+  return {
+    player,
+    opponent,
+    effects: ready,
+    recompute,
+    bonuses,
+    spawnMs,
+    enemyEffects,
+    knownEffects: known,
+    notes,
+  };
 }
+
+const withFollowing = ({ effect, next }: ReadyEffect): GameId[] =>
+  next ? [effect.id, ...withFollowing(next)] : [effect.id];
+
+const changesOf = (component: Component, changes: Change[]): Modifier[] =>
+  changes.map(({ modifier, count }) => ({
+    ...modifier,
+    value: modifier.value * count,
+    target: { entity: COMBAT, component },
+  }));
 
 /** Staty jednoho bojovníka i s bonusy. */
 class Stats {
@@ -262,6 +371,7 @@ class Stats {
   readonly #bonuses: CombatBonuses;
   readonly #data: GameData;
   readonly #darkness: number;
+  readonly #effects: ReadonlySet<GameId>;
 
   constructor(
     fighter: Fighter,
@@ -269,7 +379,9 @@ class Stats {
     bonuses: CombatBonuses,
     data: GameData,
     areaDarkness: number,
+    effects: ReadonlySet<GameId>,
   ) {
+    this.#effects = effects;
     this.#fighter = fighter;
     this.#foe = foe;
     this.#bonuses = bonuses;
@@ -314,6 +426,12 @@ class Stats {
       negationChance: clamp(this.#sum("AttackDamageNegationChance")),
       doubleWardDamageChance: clamp(this.#sum("DoubleWardDamageChance")),
       flatHitChance,
+      lifesteal: this.#sum("DisableLifesteal") > 0 ? 0 : this.stat(LIFESTEAL),
+      reflected: Math.max(0, this.#sum("PercentAttackReflect")),
+      damageTaken:
+        this.#sum("PercentDamageTaken", { ...this.#ownScope(), Effect: null }) +
+        this.#sum("PercentDamageTakenFromAttacks", this.#foeScope()),
+      effects: this.#effectDefences(),
       immune: this.immune(),
       stanceRules: stance,
     };
@@ -369,6 +487,20 @@ class Stats {
     return Math.max(1, Math.trunc(total * (1 + this.#sum("PercentPowerRating", scope)) + 1e-9));
   }
 
+  #effectDefences(): ReadyFighter["effects"] {
+    const read = (id: GameId | null): EffectDefence => {
+      const scope = { ...this.#ownScope(), Effect: id };
+      return {
+        avoidance: Math.min(1, this.#sum("AvoidanceChance", scope)),
+        damageTaken: this.#sum("PercentDamageTaken", scope, EFFECT_STATS),
+        lifesteal: this.#sum("EffectLifesteal", scope),
+      };
+    };
+    // Dotaz bez efektu jen označí bonusy k efektům, které v tomhle souboji nepřijdou.
+    read(null);
+    return new Map([...this.#effects].map((id) => [id, read(id)]));
+  }
+
   #accuracy(): number {
     const { style, stance } = this.#fighter;
     return combatRating(this.#level(style.accuracyLevels), this.stat(stance.accuracyStat), {
@@ -407,8 +539,8 @@ class Stats {
     }, 0);
   }
 
-  #sum(stat: string, scope: Scope = this.#ownScope()): number {
-    return this.#bonuses.sum(this.#fighter.component, stat, scope);
+  #sum(stat: string, scope: Scope = this.#ownScope(), type?: string): number {
+    return this.#bonuses.sum(this.#fighter.component, stat, scope, type);
   }
 
   #ownScope(): Scope {

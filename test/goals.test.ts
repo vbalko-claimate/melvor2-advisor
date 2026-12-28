@@ -204,7 +204,7 @@ describe("planGoal", () => {
       enemies: [id("Rat")],
       darkness: 0,
       passives: [],
-      hasEffect: false,
+      effect: null,
       requirements: [],
     };
     const areas = new Map([[sewer.id, sewer]]);

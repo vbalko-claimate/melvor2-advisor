@@ -159,7 +159,7 @@ describe("bestGear", () => {
         tiers: [
           {
             itemCount: 2,
-            bonuses: { modifiers: [bonus("FlatMaxHit", 90)], unsupportedEffects: 0 },
+            bonuses: { modifiers: [bonus("FlatMaxHit", 90)], effects: [], unsupportedEffects: 0 },
           },
         ],
       },
@@ -198,7 +198,7 @@ describe("bestGear", () => {
     const passive = {
       id: id("Curse"),
       name: "Curse",
-      bonuses: { modifiers: [], unsupportedEffects: 1 },
+      bonuses: { modifiers: [], effects: [], unsupportedEffects: 1 },
     };
     const report = search({
       items: [sword],

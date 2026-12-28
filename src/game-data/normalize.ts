@@ -7,6 +7,7 @@ import type {
   Bonuses,
   BonusSource,
   CombatArea,
+  CombatEffect,
   CombatRules,
   CombatStyleRules,
   Crop,
@@ -14,6 +15,8 @@ import type {
   DamageRatings,
   Distraction,
   Dungeon,
+  EffectAmount,
+  EffectUse,
   Enemy,
   EquipmentInfo,
   FarmingRules,
@@ -41,6 +44,7 @@ import type {
   SetBonus,
   Spell,
   StatisticCondition,
+  TriggeredEffect,
 } from "../contracts/game-data.js";
 import { Source, SourceShapeError } from "./source.js";
 
@@ -297,6 +301,7 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
           ...readComponentModifier(entry),
           scope: [{ dimension: "Category", id: location }],
         })),
+        effects: [],
         unsupportedEffects: 0,
       },
     }));
@@ -357,6 +362,13 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
         return readSpell(source, id, book);
       }),
       attacks: collect("Attack", readAttack),
+      effects: new Map(
+        EFFECT_TYPES.flatMap((type) => [
+          ...[...collect(`${type}Effect`, (source, id) => readEffect(source, id, type))].map(
+            ([id, effect]) => [effectKey(type, id), effect] as const,
+          ),
+        ]),
+      ),
       passives: collect("CombatPassive", (source, id) => ({
         id,
         name: source.string("DisplayName"),
@@ -408,6 +420,7 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
       name: source.string("DisplayName"),
       bonuses: {
         modifiers: source.objects("DifficultyMetBonuses").map(readComponentModifier),
+        effects: [],
         unsupportedEffects: 0,
       },
       requirements: readRequirements(source, "UnlockRequirements"),
@@ -1133,6 +1146,8 @@ function readSpell(source: Source, id: GameId, book: Requirement[]): Spell {
 }
 
 function readAttack(source: Source, id: GameId): Attack {
+  const preHit = readUses(source.objects("PreHitEffects"), readEffectUse);
+  const onHit = readUses(source.objects("OnHitEffects"), readEffectUse);
   return {
     id,
     name: source.string("DisplayName"),
@@ -1148,6 +1163,9 @@ function readAttack(source: Source, id: GameId): Attack {
         if (own && type === "MelvorBase:MaxHit") {
           return { type: "maxHit", percent: formula.object("Data").number("Percent") };
         }
+        if (!own && type === "MelvorBase:CurrentHitpoints") {
+          return { type: "targetHitpoints", percent: formula.object("Data").number("Percent") };
+        }
         return { type: "unsupported", percent: 0 };
       });
       return Array.from({ length: hit.number("Count") }, () => ({
@@ -1155,8 +1173,182 @@ function readAttack(source: Source, id: GameId): Attack {
         delayMs: hit.number("Interval"),
       }));
     }),
-    unsupportedEffects: source.length("PreHitEffects") + source.length("OnHitEffects"),
+    preHit: preHit.read,
+    onHit: onHit.read,
+    unsupportedEffects: preHit.unread + onHit.unread,
   };
+}
+
+/** Druhy efektů, jak je hra značí. Definice jsou v kolekci s příponou `Effect`. */
+const EFFECT_TYPES = [
+  "TurnCounting",
+  "Stun",
+  "DamageOverTime",
+  "Stacking",
+  "RandomMagnitude",
+  "EndOfTurnDamage",
+  "EndOfTurnHealing",
+  "AttackCharging",
+  "AttackCounting",
+] as const;
+type EffectType = (typeof EFFECT_TYPES)[number];
+
+const effectKey = (type: string, id: GameId) => `${type} ${id}`;
+
+function readEffect(source: Source, id: GameId, sourceType: EffectType): CombatEffect {
+  const number = (key: string, missing: number) => (source.has(key) ? source.number(key) : missing);
+  const turns = source.has("DefaultTurns") ? source.number("DefaultTurns") : null;
+  const added = number("DefaultStacksToAdd", 1);
+  const effect: CombatEffect = {
+    id,
+    name: source.string("DisplayName"),
+    type: "unsupported",
+    turns,
+    stacks: { min: added, max: added },
+    maxStacks: number("MaxStacks", 1),
+    modifiers: source
+      .objects("Modifiers")
+      .map((entry) => ({ ...readComponentModifier(entry), target: null })),
+    ticks: null,
+    amount: null,
+    heals: sourceType === "EndOfTurnHealing",
+    next: readNextEffect(source.optional("RemovalEffect")),
+  };
+  const amount = readAmount(
+    source.optional("DamagePerProc") ??
+      source.optional("DamagePerTurn") ??
+      source.optional("HealingPerTurn"),
+  );
+  switch (sourceType) {
+    case "TurnCounting":
+      return { ...effect, type: "turns" };
+    case "Stun":
+      return { ...effect, type: "stun" };
+    case "RandomMagnitude": {
+      const stacks = { min: number("DefaultMinStacks", 1), max: number("DefaultMaxStacks", 1) };
+      return { ...effect, type: "turns", stacks, maxStacks: stacks.max };
+    }
+    case "Stacking":
+      return { ...effect, type: "stacking" };
+    case "DamageOverTime": {
+      // Efekt, který navíc přerušuje tahy, zatím appka neumí.
+      if (!amount || source.isTrue("ShouldInterruptTurn")) return effect;
+      const ticks = {
+        intervalMs: source.number("ProcInterval"),
+        count: source.number("ProcCount"),
+      };
+      return { ...effect, type: "overTime", ticks, amount };
+    }
+    case "EndOfTurnDamage":
+    case "EndOfTurnHealing":
+      return amount ? { ...effect, type: "endOfTurn", amount } : effect;
+    default:
+      return effect;
+  }
+}
+
+function readNextEffect(source: Source | null): CombatEffect["next"] {
+  if (!source) return null;
+  const { effect, turns } = readEffectReference(source);
+  return { effect, turns };
+}
+
+const AMOUNTS: Record<string, EffectAmount["type"]> = {
+  "MelvorBase:NormalDamage": "normal",
+  "MelvorBase:MaxHit": "maxHit",
+  "MelvorBase:CurrentHitpoints": "hitpoints",
+  "MelvorBase:DamageDealt": "damageDealt",
+  "MelvorBase:Fixed": "fixed",
+};
+
+function readAmount(source: Source | null): EffectAmount | null {
+  const formula = source?.object("Formula");
+  const type = formula && AMOUNTS[formula.string("Type")];
+  if (!source || !type) return null;
+  return {
+    of: source.string("Character") === "Source" ? "source" : "bearer",
+    type,
+    value: formula.object("Data").number(type === "fixed" ? "Damage" : "Percent"),
+  };
+}
+
+function readEffectReference(source: Source): Pick<EffectUse, "effect" | "turns" | "stacks"> {
+  const type = source.string("Type").replace(/^\w+:/, "");
+  const data = source.object("Data");
+  const settings = data.optional("Configuration");
+  const setting = (key: string) => (settings?.has(key) ? settings.number(key) : null);
+  const min = setting("StacksToAdd") ?? setting("MinStacks");
+  const max = setting("StacksToAdd") ?? setting("MaxStacks");
+  return {
+    effect: effectKey(type, ref(data, "Effect")),
+    turns: setting("Turns"),
+    stacks: min !== null && max !== null ? { min, max } : null,
+  };
+}
+
+/** Null, pokud zápis neobsahuje, co je k efektu potřeba. */
+function readEffectUse(source: Source): EffectUse | null {
+  const effect = source.optional("Effect");
+  if (!effect) return null;
+  const to = source.string("AppliesTo") === "Self" ? "self" : "target";
+  return { ...readEffectReference(effect), to, chance: source.number("Chance") };
+}
+
+const TRIGGERS: Record<string, TriggeredEffect["trigger"]> = {
+  AtStartOfFight: "start",
+  OnDeath: "death",
+  OnAttack: "attack",
+  OnFirstAttack: "firstAttack",
+  OnHit: "hit",
+  OnFirstHit: "firstHit",
+  OnFirstAttackHit: "firstAttackHit",
+  WhenHit: "attackedHit",
+  WhenFirstHit: "attackedFirstHit",
+  WhenAttackEvaded: "attackedEvaded",
+};
+
+function readTriggeredEffect(source: Source): TriggeredEffect | null {
+  const modifier = source.optional("Modifier");
+  const trigger = modifier?.object("Trigger");
+  if (!modifier || !trigger || source.has("Scaling")) return null;
+  const detail = trigger.object("Data");
+  const kind = detail.has("Type")
+    ? detail.string("Type")
+    : trigger.string("Type").replace(/^\w+:/, "");
+  const when = readEffectCondition(source.optional("Condition"));
+  const known = TRIGGERS[kind];
+  const owner = source.object("Character").string("Component");
+  if (!known || !when || (owner !== "Player" && owner !== "Enemy")) return null;
+  return {
+    ...readEffectReference(modifier.object("Effect")),
+    owner,
+    to: modifier.string("AppliesTo") === "Self" ? "self" : "target",
+    chance: source.number("Chance"),
+    trigger: known,
+    when,
+  };
+}
+
+/** Null u podmínky, kterou appka neumí. */
+function readEffectCondition(source: Source | null): TriggeredEffect["when"] | null {
+  if (!source) return [];
+  const type = source.string("Type");
+  const data = source.object("Data");
+  if (data.isTrue("IsOr") || data.optional("Component")?.string("Component") !== "Player") {
+    return null;
+  }
+  if (type === "MelvorBase:CharacterUsingCombatStyle") {
+    return [{ dimension: "CombatStyle", id: ref(data, "Style") }];
+  }
+  if (type === "MelvorBase:CharacterUsingStance") {
+    return [{ dimension: "AttackStance", id: ref(data, "Stance") }];
+  }
+  return null;
+}
+
+function readUses<T>(sources: Source[], read: (source: Source) => T | null) {
+  const known = sources.flatMap((source) => read(source) ?? []);
+  return { read: known, unread: sources.length - known.length };
 }
 
 function readArea(source: Source, id: GameId): CombatArea {
@@ -1166,7 +1358,9 @@ function readArea(source: Source, id: GameId): CombatArea {
     enemies: source.strings("Enemies").map(gameId),
     darkness: source.number("Darkness"),
     passives: source.strings("Passives").map(gameId),
-    hasEffect: source.has("Effect"),
+    effect: source.has("Effect")
+      ? readBonuses(source.object("Effect").optional("Modifiers"))
+      : null,
     requirements: readRequirements(source, "UnlockRequirements"),
   };
 }
@@ -1248,7 +1442,8 @@ function readRequirement(entry: Source): Requirement {
 }
 
 function readBonuses(source: Source | null): Bonuses {
-  if (!source) return { modifiers: [], unsupportedEffects: 0 };
+  if (!source) return { modifiers: [], effects: [], unsupportedEffects: 0 };
+  const effects = readUses(source.objects("CombatEffect"), readTriggeredEffect);
   return {
     modifiers: [
       ...source.objects("Global").map(
@@ -1263,7 +1458,8 @@ function readBonuses(source: Source | null): Bonuses {
       ),
       ...source.objects("Component").map(readComponentModifier),
     ],
-    unsupportedEffects: source.length("CombatEffect"),
+    effects: effects.read,
+    unsupportedEffects: effects.unread,
   };
 }
 

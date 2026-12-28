@@ -1,17 +1,14 @@
 import type { FightEstimate, FighterStats } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
-import type { Attack, CombatArea, GameData } from "../contracts/game-data.js";
+import type { Attack, CombatArea, EffectUse, GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import type { BonusPool } from "./bonuses.js";
+import { prepareEffect, type ReadyEffect } from "./effects.js";
 import { type Matched, matchFighters, type ReadyFighter } from "./fighters.js";
-import { clamp } from "./numbers.js";
+import { type PossibleAttack, simulate } from "./simulate.js";
 
 /** Víc soubojů už průměr skoro nezpřesní. */
 const MAX_FIGHTS = 4000;
-/** Strop práce na jeden odhad, u dlouhých soubojů jich proběhne míň. */
-const MAX_ATTACKS = 200_000;
-/** Souboj, který ani po tolika útocích neskončí, nemá smysl vést. */
-const HOPELESS_ATTACKS = 20_000;
 const HOUR = 3_600_000;
 
 const NORMAL_ATTACK: Attack = {
@@ -19,6 +16,8 @@ const NORMAL_ATTACK: Attack = {
   name: "Normal Attack",
   unavoidable: false,
   hits: [{ damage: [{ type: "normal", percent: 1 }], delayMs: 0 }],
+  preHit: [],
+  onHit: [],
   unsupportedEffects: 0,
 };
 
@@ -50,8 +49,9 @@ export function estimateFight(
   const ownAttacks = resolveAttacks(player, data);
   const enemyAttacks = resolveAttacks(opponent, data);
   const result = simulate(
-    new Striker(player, ownAttacks),
-    new Striker(opponent, enemyAttacks),
+    { attacks: ownAttacks, triggers: matched.effects.player },
+    { attacks: enemyAttacks, triggers: matched.effects.opponent },
+    matched.recompute,
     fights,
   );
 
@@ -76,14 +76,12 @@ export function estimateFight(
       const unread = attack.hits.some(({ damage }) =>
         damage.some(({ type }) => type === "unsupported"),
       );
-      if (attack.unsupportedEffects > 0 || unread) {
+      const refused = [...attack.preHit, ...attack.onHit].some((use) => !prepareEffect(use, data));
+      if (attack.unsupportedEffects > 0 || unread || refused) {
         const reason = `útok ${attack.name} má efekty, které výpočet zatím neumí.`;
         notes.push({ source: who, reason });
       }
     }
-  }
-  if (enemy.stats.some(({ id, quantity }) => id === "MelvorBase:Lifesteal" && quantity > 0)) {
-    notes.push({ source: enemy.name, reason: "vysávání životů výpočet zatím neumí." });
   }
   const enemyEffects = matched.enemyEffects || notes.some(({ source }) => source === enemy.name);
   const { applied, notApplied } = bonuses.explain();
@@ -100,11 +98,12 @@ export function estimateFight(
     experiencePerHour,
     damageTakenPerKill: result.damageTaken,
     damageTakenPerHour: result.damageTaken * killsPerHour,
-    hardestHitTaken: hardestHit(opponent, enemyAttacks, player),
+    // Efekty můžou zásah zesílit nad to, co ukazují staty před soubojem.
+    hardestHitTaken: Math.max(result.hardestHit, hardestHit(opponent, enemyAttacks, player)),
     survivalChance: result.survivalChance,
     enemyEffects,
     confidence: "estimate",
-    applied,
+    applied: [...applied, ...matched.knownEffects],
     notApplied: [...notApplied, ...notes],
   };
 }
@@ -116,155 +115,18 @@ export function findArea({ combat }: GameData, enemy: GameId): CombatArea | unde
     .sort((a, b) => a.darkness - b.darkness)[0];
 }
 
-interface PossibleAttack {
-  attack: Attack;
-  chance: number;
-}
-
-function resolveAttacks({ attacks }: ReadyFighter, { combat }: GameData): PossibleAttack[] {
+function resolveAttacks({ attacks }: ReadyFighter, data: GameData): PossibleAttack[] {
+  const prepare = (uses: EffectUse[]) => uses.flatMap((use) => prepareEffect(use, data) ?? []);
   let rest = 1;
   const special = attacks.flatMap(({ attack: id, chance: listed }) => {
-    const attack = combat.attacks.get(id);
+    const attack = data.combat.attacks.get(id);
     const chance = Math.min(rest, listed);
     if (!attack || chance <= 0) return [];
     rest -= chance;
-    return [{ attack, chance }];
+    return [{ attack, chance, preHit: prepare(attack.preHit), onHit: prepare(attack.onHit) }];
   });
-  return rest > 1e-9 ? [...special, { attack: NORMAL_ATTACK, chance: rest }] : special;
-}
-
-/** Útočník, který postupně vede útoky na jednoho soupeře. */
-class Striker {
-  readonly stats: ReadyFighter;
-  readonly #attacks: PossibleAttack[];
-  #attack: Attack = NORMAL_ATTACK;
-  #hit = 0;
-  /** Čas dalšího zásahu od začátku souboje. */
-  nextMs = 0;
-
-  constructor(stats: ReadyFighter, attacks: PossibleAttack[]) {
-    this.stats = stats;
-    this.#attacks = attacks;
-  }
-
-  reset(random: () => number): void {
-    this.nextMs = 0;
-    this.#prepare(random);
-  }
-
-  /** Vrátí hrubé poškození jednoho zásahu, 0 znamená vedle. */
-  strike(target: ReadyFighter, random: () => number): number {
-    const { hitChance, minHit, maxHit, criticalChance, criticalMultiplier } = this.stats;
-    const chance = target.immune ? 0 : this.#attack.unavoidable ? 1 : hitChance;
-    const damage = this.#attack.hits[this.#hit]?.damage ?? [];
-    this.#hit++;
-    const next = this.#attack.hits[this.#hit];
-    if (next) this.nextMs += next.delayMs;
-    else this.#prepare(random);
-    if (random() >= chance) return 0;
-    let raw = 0;
-    for (const { type, percent } of damage) {
-      if (type === "unsupported") continue;
-      const high = Math.trunc(maxHit * percent + 1e-9);
-      const low = type === "maxHit" ? high : Math.trunc(minHit * percent + 1e-9);
-      raw += low + Math.floor(random() * (high - low + 1));
-    }
-    if (criticalChance > 0 && random() < criticalChance) {
-      raw = Math.trunc(raw * criticalMultiplier);
-    }
-    return target.negationChance > 0 && random() < target.negationChance ? 0 : raw;
-  }
-
-  #prepare(random: () => number): void {
-    this.nextMs += this.stats.attackIntervalMs;
-    this.#hit = 0;
-    let roll = random();
-    for (const { attack, chance } of this.#attacks) {
-      this.#attack = attack;
-      roll -= chance;
-      if (roll < 0) return;
-    }
-  }
-}
-
-/** Zdraví, ward a brnění během jednoho souboje. */
-class Defender {
-  readonly #stats: ReadyFighter;
-  #ward: number;
-  #broken = false;
-  health: number;
-
-  constructor(stats: ReadyFighter, health = stats.maxHitpoints) {
-    this.#stats = stats;
-    this.#ward = stats.ward;
-    this.health = health;
-  }
-
-  take(raw: number, attacker: ReadyFighter, random: () => number): number {
-    if (raw <= 0) return 0;
-    const { resistance, ward, armour } = this.#stats;
-    let damage = raw * (1 - resistance);
-    if (ward > 0) damage *= 1 - this.#ward / ward;
-    if (!this.#broken) damage -= armour;
-    const dealt = Math.max(1, Math.trunc(damage + 1e-9));
-    if (dealt >= armour) this.#broken = true;
-    if (this.#ward > 0) {
-      const { doubleWardDamageChance: double } = attacker;
-      this.#ward = Math.max(0, this.#ward - (double > 0 && random() < double ? 2 : 1));
-    }
-    const lost = Math.min(this.health, dealt);
-    this.health -= lost;
-    return lost;
-  }
-}
-
-interface SimulationResult {
-  winnable: boolean;
-  killTimeMs: number;
-  damageTaken: number;
-  survivalChance: number;
-}
-
-function simulate(player: Striker, enemy: Striker, maxFights: number): SimulationResult {
-  // Každá strana losuje zvlášť, takže lepší obrana náhodně nezmění dobu zabití.
-  const yours = seededRandom(1);
-  const theirs = seededRandom(2);
-  let attacks = 0;
-  let fights = 0;
-  let time = 0;
-  let taken = 0;
-  let survived = 0;
-  while (fights < maxFights && attacks < MAX_ATTACKS) {
-    const foe = new Defender(enemy.stats);
-    // Postava v simulaci neumírá, jinak by nešla změřit délka souboje.
-    const you = new Defender(player.stats, Number.POSITIVE_INFINITY);
-    player.reset(yours);
-    enemy.reset(theirs);
-    let damage = 0;
-    let now = 0;
-    const limit = attacks + HOPELESS_ATTACKS;
-    while (foe.health > 0) {
-      if (attacks++ >= limit) {
-        return { winnable: false, killTimeMs: 0, damageTaken: 0, survivalChance: 0 };
-      }
-      if (player.nextMs <= enemy.nextMs) {
-        now = player.nextMs;
-        foe.take(player.strike(enemy.stats, yours), player.stats, yours);
-      } else {
-        damage += you.take(enemy.strike(player.stats, theirs), enemy.stats, theirs);
-      }
-    }
-    fights++;
-    time += now;
-    taken += damage;
-    if (damage < player.stats.maxHitpoints) survived++;
-  }
-  return {
-    winnable: true,
-    killTimeMs: time / fights,
-    damageTaken: taken / fights,
-    survivalChance: clamp(survived / fights),
-  };
+  const normal = { attack: NORMAL_ATTACK, chance: rest, preHit: [], onHit: [] };
+  return rest > 1e-9 ? [...special, normal] : special;
 }
 
 /** Max hit obvyklého útoku. Bumerang nebo kouzlo s vlastním útokem běžný útok nahrazují. */
@@ -274,18 +136,58 @@ function usualHit(attacker: ReadyFighter, attacks: PossibleAttack[], target: Rea
 }
 
 /** Rychlý odhad bez simulace. Slouží jen k výběru sestav, které se pak simulují. */
-export function roughFight({ player, opponent, spawnMs }: Matched, data: GameData) {
-  const own = averageAttack(player, resolveAttacks(player, data), opponent);
-  const other = averageAttack(opponent, resolveAttacks(opponent, data), player);
+export function roughFight({ player, opponent, effects, spawnMs }: Matched, data: GameData) {
+  const ownAttacks = resolveAttacks(player, data);
+  const otherAttacks = resolveAttacks(opponent, data);
+  const own = averageAttack(player, ownAttacks, opponent);
+  const other = averageAttack(opponent, otherAttacks, player);
   if (own.damage <= 0) return { cycleMs: Number.POSITIVE_INFINITY, damageTaken: 0 };
   // Ward zeslabí každý zásah v průměru na polovinu a s každým o jedna klesne.
   const warded = Math.min(opponent.maxHitpoints, (opponent.ward * own.perHit) / 2);
   const hits = opponent.ward + Math.max(1, (opponent.maxHitpoints - warded) / own.perHit + 0.5);
-  const killTimeMs = (hits * own.perHit * own.cycleMs) / own.damage;
-  return {
-    cycleMs: killTimeMs + spawnMs,
-    damageTaken: (killTimeMs / other.cycleMs) * other.damage,
-  };
+  const direct = own.damage / own.cycleMs;
+  const extra = damageOverTime(player, own, ownAttacks, effects.player, opponent, "target");
+  const killTimeMs = (hits * own.perHit) / (direct + extra);
+  const taken =
+    other.damage / other.cycleMs +
+    damageOverTime(opponent, other, otherAttacks, effects.opponent, player, "target") +
+    damageOverTime(player, own, ownAttacks, effects.player, player, "self");
+  return { cycleMs: killTimeMs + spawnMs, damageTaken: killTimeMs * taken };
+}
+
+/** Kolik poškození za milisekundu průměrně přidají krvácení, otravy apod. */
+function damageOverTime(
+  from: ReadyFighter,
+  average: ReturnType<typeof averageAttack>,
+  attacks: PossibleAttack[],
+  triggers: ReadyEffect[],
+  bearer: ReadyFighter,
+  to: ReadyEffect["to"],
+): number {
+  const uses = [
+    ...triggers.flatMap((use) => {
+      const always = use.trigger === "attack" || use.trigger === "firstAttack";
+      const onHit = use.trigger?.endsWith("it") && !use.trigger.startsWith("attacked");
+      return always || onHit ? [{ use, share: always ? 1 : average.hits }] : [];
+    }),
+    ...attacks.flatMap(({ onHit, attack, chance }) =>
+      onHit.map((use) => ({ use, share: chance * (attack.unavoidable ? 1 : from.hitChance) })),
+    ),
+  ];
+  return uses.reduce((sum, { use, share }) => {
+    const { effect } = use;
+    if (use.to !== to || !effect.ticks || !effect.amount) return sum;
+    const { avoidance = 0, damageTaken = 0 } = bearer.effects.get(effect.id) ?? {};
+    const perCycle = share * use.chance * Math.max(0, 1 - avoidance);
+    const lasting = (perCycle * effect.ticks.count * effect.ticks.intervalMs) / average.cycleMs;
+    // Jeden stupeň se neobnovuje, dokud platí. U více stupňů se čeká, než se nasbírají.
+    const stacks = effect.maxStacks > 1 ? Math.min(effect.maxStacks, lasting) : 1;
+    const active = effect.maxStacks > 1 ? 1 : lasting / (1 + lasting);
+    const base = { normal: (from.minHit + from.maxHit) / 2, maxHit: from.maxHit, fixed: 1 };
+    const { type, value } = effect.amount;
+    const amount = type === "damageDealt" ? average.perHit : type === "hitpoints" ? 0 : base[type];
+    return sum + (amount * value * (1 + damageTaken) * stacks * active) / effect.ticks.intervalMs;
+  }, 0);
 }
 
 function averageAttack(from: ReadyFighter, attacks: PossibleAttack[], to: ReadyFighter) {
@@ -306,7 +208,8 @@ function averageAttack(from: ReadyFighter, attacks: PossibleAttack[], to: ReadyF
       damage += hit * Math.max(1, raw * critical * (1 - to.resistance) - to.armour);
     });
   }
-  return { damage, cycleMs, perHit: hitsPerAttack > 0 ? damage / hitsPerAttack : 0 };
+  const perHit = hitsPerAttack > 0 ? damage / hitsPerAttack : 0;
+  return { damage, cycleMs, perHit, hits: hitsPerAttack };
 }
 
 function hardestHit(
@@ -328,17 +231,7 @@ function hardestHit(
 /** Jen to, co patří do kontraktu. */
 function visible(stats: ReadyFighter): FighterStats {
   const { attacks, criticalMultiplier, negationChance, doubleWardDamageChance, ...rest } = stats;
-  const { flatHitChance, immune, stanceRules, ...shown } = rest;
+  const { flatHitChance, immune, stanceRules, ...more } = rest;
+  const { lifesteal, reflected, damageTaken, effects, ...shown } = more;
   return shown;
-}
-
-/** Mulberry32 s pevným semínkem. */
-function seededRandom(seed: number): () => number {
-  let state = Math.imul(0x9e3779b9, seed);
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-  };
 }

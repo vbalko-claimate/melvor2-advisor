@@ -1,6 +1,13 @@
 import type { Explanation } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
-import type { Bonuses, BonusSource, GameData, Modifier, Recipe } from "../contracts/game-data.js";
+import type {
+  Bonuses,
+  BonusSource,
+  GameData,
+  Modifier,
+  Recipe,
+  TriggeredEffect,
+} from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { checkGuildRank, checkRequirements, combineStatuses } from "./requirements.js";
 import { statLabel } from "./stat-labels.js";
@@ -15,8 +22,10 @@ export interface BonusPool {
   active: ActiveBonus[];
   /** Bonusy, u kterých nejde určit, jestli platí. S `location` jen pro akce v ní. */
   uncertain: { source: string; reason: string; location: GameId | null }[];
-  /** Zdroje s bojovými efekty, které appka neumí započítat. */
-  effects: string[];
+  /** Bojové efekty se zdrojem čitelným pro hráče. */
+  effects: { source: string; use: TriggeredEffect }[];
+  /** Zdroje s bojovými efekty, které appka neumí přečíst. */
+  unreadEffects: string[];
 }
 
 /** Globální skupiny statů a stat, kterému u skillu odpovídají. */
@@ -45,6 +54,7 @@ export function collectBonuses(state: GameState, data: GameData, skill: GameId):
     active: [...worn.active, ...other.active],
     uncertain: [...worn.uncertain, ...other.uncertain],
     effects: [...worn.effects, ...other.effects],
+    unreadEffects: [...worn.unreadEffects, ...other.unreadEffects],
   };
 }
 
@@ -60,9 +70,10 @@ export function scaleModifier(modifier: Modifier, state: GameState, count = 1): 
 }
 
 function startPool(state: GameState) {
-  const pool: BonusPool = { active: [], uncertain: [], effects: [] };
-  const add = (source: string, { modifiers, unsupportedEffects }: Bonuses, count = 1) => {
-    if (unsupportedEffects > 0) pool.effects.push(source);
+  const pool: BonusPool = { active: [], uncertain: [], effects: [], unreadEffects: [] };
+  const add = (source: string, { modifiers, effects, unsupportedEffects }: Bonuses, count = 1) => {
+    if (unsupportedEffects > 0) pool.unreadEffects.push(source);
+    pool.effects.push(...effects.map((use) => ({ source, use })));
     for (const modifier of modifiers) {
       pool.active.push({ source, modifier: scaleModifier(modifier, state, count) });
     }

@@ -54,7 +54,7 @@ export const gear = (
     requirements: [],
     stats: quantities(stats),
     ratings: { power: [], protection: [] },
-    bonuses: { modifiers, unsupportedEffects: 0 },
+    bonuses: { modifiers, effects: [], unsupportedEffects: 0 },
     weaponType: null,
     damageType: NORMAL,
     element: id("Neutral"),
@@ -74,7 +74,7 @@ export const stance = (name: string, style: string): AttackStance => ({
   accuracyStat: id(`${name}AttackBonus`),
   evasionStat: id(`${name}DefenceBonus`),
   experience: [],
-  bonuses: { modifiers: [], unsupportedEffects: 0 },
+  bonuses: { modifiers: [], effects: [], unsupportedEffects: 0 },
 });
 export const strength = (level: string, stat: string) => ({
   intervalStat: id("AttackInterval"),
@@ -107,6 +107,7 @@ export const combat: CombatRules = {
   stats: new Map(),
   spells: new Map(),
   attacks: new Map(),
+  effects: new Map(),
   passives: new Map(),
   areas: new Map(),
   matchups: [],
