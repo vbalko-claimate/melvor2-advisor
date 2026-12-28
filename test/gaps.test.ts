@@ -9,6 +9,7 @@ import type {
   Requirement,
 } from "../src/contracts/game-data.js";
 import type { GameState } from "../src/contracts/game-state.js";
+import { findChores } from "../src/engine/chores.js";
 import { findGaps } from "../src/engine/gaps.js";
 import { nextSteps } from "../src/engine/next-steps.js";
 import { unattended } from "../src/engine/unattended.js";
@@ -126,26 +127,46 @@ describe("findGaps: uzly astrologie", () => {
         ]),
       },
     });
+    return { state, data };
+  };
+  const gapsIn = (...args: Parameters<typeof sky>) => {
+    const { state, data } = sky(...args);
     return findGaps(state, data);
+  };
+  const choresIn = (excludedSkills: GameId[], ...args: Parameters<typeof sky>) => {
+    const { state, data } = sky(...args);
+    return findChores(state, data, { excludedSkills, now: 0 });
   };
 
   it("najde level, na kterém stojí volný bod", () => {
-    const [gap] = sky(30, ["IrA1", "IrA2"]);
+    const [gap] = gapsIn(30, ["IrA1", "IrA2"]);
     expect(gap).toMatchObject({ need: level(SMITHING, 50), strength: 1 });
     expect(gap?.reasonText).toContain("Uzel A3 souhvězdí Ir");
     expect(gap?.reasonText).toContain("Bod na něj už máš");
   });
 
   it("na další bod upozorní předem, ale slaběji", () => {
-    const [gap] = sky(20, ["IrA1", "IrA2"]);
+    const [gap] = gapsIn(20, ["IrA1", "IrA2"]);
     expect(gap?.strength).toBeLessThan(1);
     expect(gap?.reasonText).toContain("Další bod");
   });
 
   it("mlčí, dokud jde bod dát jinam, level stačí nebo hráč souhvězdí nezačal", () => {
-    expect(sky(10, [])).toEqual([]);
-    expect(sky(30, ["IrA1", "IrA2"], { Smithing: 50 })).toEqual([]);
-    expect(sky(0, [])).toEqual([]);
+    expect(gapsIn(10, [])).toEqual([]);
+    expect(gapsIn(30, ["IrA1", "IrA2"], { Smithing: 50 })).toEqual([]);
+    expect(gapsIn(0, [])).toEqual([]);
+  });
+
+  it("volný bod ohlásí hned i s uzly, které jde odemknout", () => {
+    expect(choresIn([], 10, [])).toMatchObject([
+      { text: "Odemkni 1 uzel v souhvězdí Ir", detail: "Vybrat můžeš z A1, A2." },
+    ]);
+    // Bodů je víc než dostupných uzlů, zbytek čeká na level.
+    expect(choresIn([], 30, ["IrA1"])).toMatchObject([
+      { text: "Odemkni 1 uzel v souhvězdí Ir", detail: "A2." },
+    ]);
+    expect(choresIn([], 10, ["IrA1"])).toEqual([]);
+    expect(choresIn([id("Astrology")], 10, [])).toEqual([]);
   });
 });
 

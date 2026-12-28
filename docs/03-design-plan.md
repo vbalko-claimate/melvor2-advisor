@@ -206,6 +206,15 @@ Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP, a 
 - Připravují se nejvýš dva souboje z plánu, další mají jen upozornění. První hledání trvá asi 20 až 30 s, výsledek platí 15 minut.
 - Výsledek nemusí být nejlepší možný. Hledání zkouší jen několik dob přípravy a trénink počítá v dnešním vybavení.
 
+### Co jde udělat hned (UC-04, UC-11)
+Hledá to `src/engine/chores.ts`. Nejsou to návrhy tréninku, běžící akci nepřeruší a pořadí návrhů nemění.
+
+- **Volné body v Astrology:** počet bodů a uzly, na které hráč splňuje level. Hra podle historie nevyžaduje předchozí uzel v řadě, na 13 savech ho dva uzly neměly.
+- **Zralá úroda:** podle savu, u rostoucích plodin i podle času, kdy mají dozrát.
+- **Prázdné záhony:** navrhne plodinu s nejvíc XP za hodinu, na kterou má hráč level i suroviny aspoň na jeden záhon.
+
+Skilly, které hráč vyřadil z návrhů, se vynechají.
+
 ### Co chybí jinde (UC-04, UC-11)
 Hledá to `src/engine/gaps.ts` a obě obrazovky to ukazují v přehledu „Co ti kde chybí“. Síla mezery je v závorce.
 

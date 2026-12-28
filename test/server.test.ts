@@ -232,6 +232,7 @@ describe("HTTP server", () => {
       steps: [],
       fights: "skipped",
       gaps: [],
+      chores: [],
     });
     expect(await next("fights=1")).toMatchObject({ fights: "none" });
     expect(await next("fights=1&exclude=MelvorBase:Combat")).toMatchObject({ fights: "skipped" });

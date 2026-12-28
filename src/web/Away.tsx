@@ -3,6 +3,7 @@ import type { UnattendedAdvice, UnattendedOption } from "../contracts/advice.js"
 import type { GameId } from "../contracts/common.js";
 import { actionTitle } from "./action-title.js";
 import { Breakdown } from "./Breakdown.js";
+import { Chores } from "./Chores.js";
 import { FightBreakdown } from "./FightBreakdown.js";
 import { FightSetup } from "./FightCard.js";
 import { formatDuration, formatNumber, nameFromId } from "./format.js";
@@ -118,6 +119,7 @@ export function Away({ state, items, compareGear, excluded, setExcluded }: Conte
               pick={(option) => setPicked(keyOf(option))}
             />
           )}
+          <Chores chores={advice.chores} />
           <Gaps gaps={advice.gaps} nameOf={nameOf} />
           <Unsuitable list={advice.unsuitable} />
         </>

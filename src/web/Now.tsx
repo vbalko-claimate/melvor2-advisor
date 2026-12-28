@@ -5,6 +5,7 @@ import type { GameState } from "../contracts/game-state.js";
 import { Away } from "./Away.js";
 import { actionTitle } from "./action-title.js";
 import { Breakdown } from "./Breakdown.js";
+import { Chores } from "./Chores.js";
 import type { SuggestedFight } from "./Equipment.js";
 import { FightBreakdown } from "./FightBreakdown.js";
 import { FightCard, fightTitle } from "./FightCard.js";
@@ -168,6 +169,7 @@ function Suggestions({ state, items, compareGear, excluded, setExcluded }: Conte
           }
         />
       )}
+      {loaded && <Chores chores={loaded.chores} />}
       {loaded && <Gaps gaps={loaded.gaps} nameOf={nameOf} />}
       {withoutModel.length > 0 && (
         <p className="soft note">

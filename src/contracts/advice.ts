@@ -177,6 +177,17 @@ export interface NextAdvice {
   fights: "included" | "none" | "skipped";
   /** Co všechno někde chybí, od nejdůležitějšího. */
   gaps: Gap[];
+  /** Co jde udělat hned. */
+  chores: Chore[];
+}
+
+/** Drobnost, kterou jde udělat hned a akci tím hráč nepřeruší. */
+export interface Chore {
+  kind: "astrology" | "harvest" | "sow";
+  skill: GameId;
+  text: string;
+  /** Které uzly nebo co zasít. */
+  detail: string;
 }
 
 interface UnattendedBase {
@@ -203,6 +214,7 @@ export interface UnattendedAdvice {
   unsuitable: { skill: GameId; reason: string }[];
   fights: NextAdvice["fights"];
   gaps: Gap[];
+  chores: Chore[];
 }
 
 /** Souboj vhodný bez dozoru i se sestavou. */
@@ -484,7 +496,12 @@ export interface AdviceEngine {
     state: GameState,
     data: GameData,
     options: UnattendedOptions,
-  ): Omit<UnattendedAdvice, "fights" | "gaps">;
+  ): Omit<UnattendedAdvice, "fights" | "gaps" | "chores">;
+  findChores(
+    state: GameState,
+    data: GameData,
+    options: { excludedSkills: readonly GameId[]; now: number },
+  ): Chore[];
   findGaps(state: GameState, data: GameData, excludedSkills: readonly GameId[]): Gap[];
   bestGear(state: GameState, data: GameData, enemy: GameId): GearReport | null;
   upgrades(state: GameState, data: GameData, enemy: GameId): UpgradeReport | null;

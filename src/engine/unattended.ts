@@ -47,7 +47,7 @@ export function unattended(
   state: GameState,
   data: GameData,
   { durationMs, excludedSkills, goalPlan, fights = [], gaps = [] }: UnattendedOptions,
-): Omit<UnattendedAdvice, "fights" | "gaps"> {
+): Omit<UnattendedAdvice, "fights" | "gaps" | "chores"> {
   const ready = goalPlan?.status === "planned" ? goalPlan.steps.filter((step) => step.ready) : [];
   const unsuitable: UnattendedAdvice["unsuitable"] = [];
   const groups: Candidate[][] = [];

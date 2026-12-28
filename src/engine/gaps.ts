@@ -4,6 +4,7 @@ import type { GameData, Recipe, Requirement } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { MAX_LEVEL } from "../save-reader/experience.js";
 import { production } from "./action-advice.js";
+import { ASTROLOGY, constellationNodes } from "./astrology.js";
 import { collectBonuses } from "./bonuses.js";
 import { COMBAT } from "./fighters.js";
 import { ownedQuantities } from "./gear.js";
@@ -12,7 +13,6 @@ import { checkRequirements } from "./requirements.js";
 import { canSustain, skillAdvice, supportedSkills } from "./skill-advice.js";
 
 const HOUR_MS = 3_600_000;
-const ASTROLOGY = "MelvorBase:Astrology" as GameId;
 /** Menší zlepšení nestojí za přípravu. */
 const MIN_GAIN = 0.1;
 /** Na hodinu výroby se nevyplatí shánět suroviny déle. */
@@ -86,33 +86,18 @@ const levelGap = ({ skill, level }: LevelNeed, reasonText: string, strength: num
 
 /** Uzly astrologie, na které hráč má nebo brzy bude mít bod, ale chybí mu level. */
 function nodeGaps(state: GameState, data: GameData): Gap[] {
-  return state.constellations.flatMap(({ id, knowledge }) => {
-    const constellation = data.constellations.get(id);
-    if (!constellation || knowledge <= 0) return [];
-    const { name, minorNodes, unlockKnowledge } = constellation;
-    const locked = minorNodes.filter((node) => !state.astrologyNodes.includes(node));
-    const earned = unlockKnowledge.filter((needed) => needed <= knowledge).length;
-    const points = earned - (minorNodes.length - locked.length);
-    const byLevel = new Map<GameId, LevelNeed & { node: string }>();
-    let open = 0;
-    for (const node of locked) {
-      const requirements = data.astrologyNodes.get(node)?.requirements ?? [];
-      const [need, ...others] = missingLevels(requirements, state, data) ?? [];
-      if (!need) {
-        const isOpen = checkRequirements(requirements, state, data).every(
-          ({ status }) => status === "met",
-        );
-        if (isOpen) open += 1;
-        continue;
-      }
-      const known = byLevel.get(need.skill);
-      if (others.length > 0 || (known && known.level <= need.level)) continue;
-      byLevel.set(need.skill, { ...need, node: plainName(node).replace(`${name} `, "") });
-    }
+  return constellationNodes(state, data).flatMap(({ name, points, open, locked, isComplete }) => {
     // Dokud jde bod dát jinam, nic nestojí. Další bod se počítá předem.
-    if (points + 1 <= open || (points <= open && earned >= unlockKnowledge.length)) return [];
-    const isWaiting = points > open;
-    return [...byLevel.values()].map(({ node, ...need }) => {
+    if (points + 1 <= open.length || (points <= open.length && isComplete)) return [];
+    const byLevel = new Map<GameId, { need: LevelNeed; node: string }>();
+    for (const { node, requirements } of locked) {
+      const [need, ...others] = missingLevels(requirements, state, data) ?? [];
+      if (!need || others.length > 0) continue;
+      const known = byLevel.get(need.skill);
+      if (!known || need.level < known.need.level) byLevel.set(need.skill, { need, node });
+    }
+    const isWaiting = points > open.length;
+    return [...byLevel.values()].map(({ need, node }) => {
       const when = isWaiting ? "Bod na něj už máš." : "Další bod už nepůjde dát jinam.";
       const text = `Uzel ${node} souhvězdí ${name} v Astrology potřebuje ${needText(need)}. ${when}`;
       return levelGap(need, text, isWaiting ? STRENGTH.waitingNode : STRENGTH.nextNode);

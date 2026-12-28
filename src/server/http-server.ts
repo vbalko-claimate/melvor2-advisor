@@ -19,6 +19,7 @@ import type {
 import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
+import { findChores } from "../engine/chores.js";
 import { findArea } from "../engine/fight.js";
 import { wantedFights } from "../engine/fight-options.js";
 import { COMBAT } from "../engine/fighters.js";
@@ -171,6 +172,7 @@ async function handle(
       const withFights = url.searchParams.get("fights") === "1" && !excludedSkills.includes(COMBAT);
       const found = withFights ? await fights.options(state, data, wantedFights(goalPlan)) : [];
       const gaps = findGaps(state, data, excludedSkills);
+      const chores = findChores(state, data, { excludedSkills, now: Date.now() });
       const options = { excludedSkills, goalPlan, fights: found, gaps };
       const checked = <T extends NextStep | UnattendedOption>(step: T): T =>
         step.kind === "skill" ? { ...step, action: checkAction(step.action, measurements) } : step;
@@ -183,6 +185,7 @@ async function handle(
           tooShort: result.tooShort.map(checked),
           fights: included,
           gaps,
+          chores,
         };
         return sendData(response, advice, state.savedAt);
       }
@@ -190,6 +193,7 @@ async function handle(
         steps: nextSteps(state, data, options).map(checked),
         fights: included,
         gaps,
+        chores,
       };
       return sendData(response, advice, state.savedAt);
     }

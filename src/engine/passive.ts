@@ -14,7 +14,7 @@ import { checkRequirements, combineStatuses } from "./requirements.js";
 
 const HOUR = 3_600_000;
 const GOLD: GameId = "MelvorBase:GoldPieces";
-const FARMING: GameId = "MelvorBase:Farming";
+export const FARMING: GameId = "MelvorBase:Farming";
 const RANCHING: GameId = "MelvorBase:Ranching";
 
 /** Staty, které nemění XP ani úrodu, nebo je appka vypisuje zvlášť. */

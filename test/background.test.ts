@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GameId } from "../src/contracts/common.js";
 import type { GameState } from "../src/contracts/game-state.js";
+import { findChores } from "../src/engine/chores.js";
 import { passiveAdvice } from "../src/engine/passive.js";
 import { skillAdvice, skillCoverage } from "../src/engine/skill-advice.js";
 import { normalizeGameData } from "../src/game-data/normalize.js";
@@ -285,5 +286,34 @@ describe("passiveAdvice", () => {
     const [pig] = advice?.groups[0]?.options ?? [];
     expect(pig).toMatchObject({ capacity: 3, availability: "met", lifespanMs: 100 * HOUR });
     expect(pig?.xpPerHour.result).toBeCloseTo(38);
+  });
+});
+
+describe("findChores: záhony", () => {
+  const ripeAt = Date.parse(SAVED_AT);
+  const plots = (bank: GameState["bank"] = []) =>
+    withLevel(FARMING, 50, {
+      bank,
+      farmPlots: [
+        { plot: id("Plot1"), crop: id("Garlic"), status: "growing", readyAt: SAVED_AT },
+        { plot: id("Plot2"), crop: null, status: "empty", readyAt: null },
+      ],
+    });
+  const kinds = (now: number, excludedSkills: GameId[] = []) =>
+    findChores(plots(), data, { excludedSkills, now }).map(({ kind }) => kind);
+
+  it("úrodu ohlásí, až dozraje, i když je save starší", () => {
+    expect(kinds(ripeAt - 1)).toEqual(["sow"]);
+    expect(kinds(ripeAt)).toEqual(["harvest", "sow"]);
+    expect(kinds(ripeAt, [FARMING])).toEqual([]);
+  });
+
+  it("na prázdný záhon navrhne jen to, na co jsou suroviny", () => {
+    const detail = (bank: GameState["bank"]) =>
+      findChores(plots(bank), data, { excludedSkills: [], now: 0 })[0]?.detail;
+    const seeds = data.farming.crops.get(id("Garlic"))?.recipe.ingredients ?? [];
+    expect(seeds.length).toBeGreaterThan(0);
+    expect(detail([])).toContain("nemáš suroviny");
+    expect(detail(seeds.map((seed) => ({ ...seed, tab: 0 })))).toContain("Garlic");
   });
 });
