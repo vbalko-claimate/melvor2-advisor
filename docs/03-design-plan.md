@@ -84,8 +84,9 @@ Zdokumentované výjimky, které se nepočítají:
 | Firemaking, Astrology | XP ÷ interval | ověřeno |
 | Agility | XP ÷ (součet překážek + pády) | podle trati |
 | Herblore | XP ÷ čas na lahvičku | odhad |
-| Hunting | – | bez modelu |
-| Farming, Ranching | – | rostou na pozadí, nejsou srovnatelné přes XP za hodinu |
+| Hunting | XP ÷ (hledání stop + stopování + pokusy s pastí) | sedí na historii, odhad u neznámé hodnosti v guildě |
+| Farming | XP × počet sklizní ÷ (růst + čekání na sklizeň) | XP ověřené, zvlášť na pozadí |
+| Ranching | XP ÷ interval produktů, průměr za celý život | XP ověřené, zvlášť na pozadí |
 
 - **Mining:** úder kámen rozbije se šancí `p` a zároveň ho o `p` naruší. Plně narušený se rozbije vždy, průměr je tedy `(1 − (1 − p)^⌈1/p⌉) ÷ p` úderů.
 - **Woodcutting:** zásah ubere 1 zdraví, slabé místo 3 + desetinu zdraví stromu. Dvojité poškození platí na obojí.
@@ -101,12 +102,31 @@ Zdokumentované výjimky, které se nepočítají:
 - **Zaokrouhlení:** intervaly, nenápadnost i ostražitost se zaokrouhlují dolů. Pevná změna intervalu se přičítá před procenty, u výroby a vaření až po nich.
 - **Neověřené doplňky:** slabé místo stromu, roztříštění kamene a jeho počáteční narušení se v historii nevyskytly. Výpočet s nimi je `estimate`.
 - **Návnada a jídlo** dávají bonus, jen dokud jsou v bance. **Modlitba** jen když běží, samotný výběr nestačí. **Sety** se počítají zvlášť z vybavení a zvlášť z nářadí.
-- **Hunting:** bez modelu. Stopování i pasti mají náhodné kroky a opakované pokusy a historie je na ověření krátká.
+- **Hunting:** průměr se počítá přesně, bez simulace. Stopy se najdou nejpozději na třetí pokus. Po nezdaru s pastí se stopuje znovu, nejmenším počtem kroků, a každý nezdar podle druhu pasti zvedá šanci. Past a návnadu výpočet bere podle volby ve hře, pokud jsou v bance. Level deníku zvedá XP i bonusy.
+  - Za 3,5 hodiny historie vyšel skutečný čas o 2 % kratší než spočtený ze skutečných úlovků a úniků. Čtyři úseky delší než 10 minut (bez prvního, který začíná před prvním savem) se liší do 6 %. Úniků bylo 188 proti čekaným 177.
+  - Nepočítá se růst deníku během lovu ani delší stopování neobjeveného zvířete.
+- **Farming:** se zálivkou, bez hnojiva. Hráč zadá, jak často sklízí, a růst se zaokrouhlí nahoru na jeho návštěvy, takže se mění i pořadí plodin. XP sedí na historii přesně, úroda do několika procent. Choroby a škůdci ubírají průměrné procento úrody.
+- **Ranching:** zvíře dává XP každou hodinu, mládě polovinu. Za týden vyšlo 34 646 XP proti skutečným 34 546. Zvířata se řadí podle XP celé ohrady, protože místa na pozemku je málo. Spokojenost, pamlsky a vzácné druhy se nepočítají.
+- **Farming a Ranching** se nesrovnávají s ostatními akcemi a nejsou na obrazovce Teď, protože běží souběžně s nimi.
 - **Fishing:** čas je náhodný mezi dolní a horní mezí. XP přijde i za odpad.
 
 Vzorce jsou porovnané s přírůstky XP a herního času mezi zálohami savu. V úsecích, kde se během nich neměnily bonusy, vychází rozdíl do 5 % (u Smithingu v jednom půlhodinovém úseku 9 %); samotný interval rybaření do 1,1 %. Lokaci a strom save zpětně neuvádí, odvozují se z kořisti; úseky s questovými stromy se proto musí rozpočítat ručně. Ověřené jsou jen staty, které se v historii vyskytly: `PercentXPGained`, `DoubleDamageChance`, `PercentIncreaseRockBreakChance`, `FlatMaxInterval`, `SkipStepChance`, `FlatProficiency` a u krádeží `PercentInterval`. Jakmile výpočet použije jiný, výsledek je `estimate`. GP je vždy `estimate`.
 
 Model přejde na `verified`, až když se od měření liší nejvýše o 10 % ve třech nezávislých úsecích.
+
+### Učení z měření
+Konstanty hry se nemění. Pocházejí z herních dat nebo z pravidel hry, a kdyby se ladily podle jedné postavy, chyba by se jen přesunula jinam. Appka se místo toho učí opravný násobek XP nad hotovým výpočtem.
+
+1. Z každého úseku mezi dvěma savy, který projde kontrolou měření, se sečte skutečné XP a XP, které by za stejný čas dal výpočet bez oprav. Poměr proto přežije změnu vybavení.
+2. Oprava vznikne od 50 dokončených akcí, a jen když je odchylka větší než 2 % a větší než náhoda, zhruba `2 ÷ √počet`.
+3. Násobek je vážený průměr měření a jedničky, kde jednička váží jako 200 akcí. Drží se mezi 0,5 a 2.
+4. Když se stejným směrem liší aspoň dvě akce skillu, oprava platí pro celý skill. Bývá to známka chybějícího bonusu nebo špatného pravidla.
+5. Váha je nejvýš 5 000 akcí, takže starší zkušenosti slábnou.
+
+- Oprava mění jen XP za hodinu, ne čas, suroviny ani GP. Promítne se do skillů, návrhů i plánu k cíli.
+- Opravený výsledek je `estimate` a rozpis ukáže i původní číslo.
+- Zkušenosti jsou jen v počítači hráče. Po aktualizaci hry nebo změně vzorců (`MODEL_VERSION`) se začíná znovu.
+- Boj, Farming a Ranching se neučí, protože je měření rychlosti nesleduje.
 
 ### Výběr skillu (UC-04)
 Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP. Skóre skládá čtyři složky v rozsahu 0–1:
@@ -160,7 +180,8 @@ Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP. Sk
 - Cesta s neznámým časem nebo s nebezpečným soubojem má při výběru přirážku 20 hodin. V čase kroku přirážka není.
 - Trénink vybírá po každém odemknutí nejrychlejší akci i se sháněním surovin. U bojových skillů nejrychlejší bezpečný souboj ve vhodném postoji.
 - Všechny časy vycházejí z dnešních levelů, bonusů a vybavení, u vzdálených cílů jsou proto spíš horní odhad. XP získané cestou plán od tréninku neodečítá.
-- Čas nemají Farming, Hunting, Ranching, slayer úkoly, techniky ani hodnosti v guildách. Podmínky astrologických událostí a tratí z questů appka nezná a říká to.
+- Farming a Ranching do času nepatří, protože běží na pozadí. U levelu plán napíše, za jak dlouho ho přinese to, co tam běží teď, u plodiny, jak dlouho roste.
+- Čas nemají slayer úkoly, techniky ani hodnosti v guildách. Podmínky astrologických událostí a tratí z questů appka nezná a říká to.
 - Limit nákupů v obchodě plán nehlídá.
 - Věci vyrobené v questu se použijí i v jeho dalších úkolech, takže se nevyrábějí podruhé.
 - Na skutečném savu mají plány všech předmětů, 14 dungeonů a hlavních questů platné pořadí, nebo důvod, proč nejdou. Plán trvá většinou do 5 s, výjimečně kolem 10 s.

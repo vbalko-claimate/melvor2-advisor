@@ -110,6 +110,7 @@ describe("applyMeasurements", () => {
     consumedTool: null,
     risky: false,
     supplies: null,
+    correction: null,
   };
   const advice: SkillAdvice = {
     skill: MINING,

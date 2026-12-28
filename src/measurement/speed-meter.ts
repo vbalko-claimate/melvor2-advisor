@@ -14,6 +14,15 @@ interface Point {
   expected: number | null;
 }
 
+/** Úsek mezi dvěma savy, který prošel kontrolou. */
+export interface SpeedSample {
+  skill: GameId;
+  recipe: GameId;
+  xp: number;
+  durationMs: number;
+  expected: number | null;
+}
+
 interface Segment {
   from: Point;
   to: Point;
@@ -30,18 +39,19 @@ export class SpeedMeter {
   readonly #segments = new Map<string, Segment>();
   #previous: Point | null = null;
 
-  record(state: GameState, expected: number | null): void {
+  /** Vrátí nový úsek, nebo null, když z něj měřit nejde. */
+  record(state: GameState, expected: number | null): SpeedSample | null {
     const from = this.#previous;
     const to = pointOf(state, expected);
     this.#previous = to;
-    if (!from || !to || from.skill !== to.skill || from.recipe !== to.recipe) return;
-    if (from.expected !== to.expected) return;
+    if (!from || !to || from.skill !== to.skill || from.recipe !== to.recipe) return null;
+    if (from.expected !== to.expected) return null;
 
     const durationMs = to.timeSpentMs - from.timeSpentMs;
     const xp = to.experience - from.experience;
     const gap = Date.parse(to.savedAt) - Date.parse(from.savedAt);
-    if (durationMs <= 0 || xp < 0) return;
-    if (gap <= 0 || gap > MAX_GAP_MS || durationMs > MAX_GAP_MS) return;
+    if (durationMs <= 0 || xp < 0) return null;
+    if (gap <= 0 || gap > MAX_GAP_MS || durationMs > MAX_GAP_MS) return null;
 
     const key = `${to.skill} ${to.recipe}`;
     const known = this.#segments.get(key);
@@ -54,6 +64,7 @@ export class SpeedMeter {
     segment.xp += xp;
     segment.durationMs += durationMs;
     this.#segments.set(key, segment);
+    return { skill: to.skill, recipe: to.recipe, xp, durationMs, expected };
   }
 
   /** Od nejnovějšího. */

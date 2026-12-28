@@ -16,6 +16,7 @@ import type { GameState } from "../contracts/game-state.js";
 import { findArea } from "../engine/fight.js";
 import { parseGoal } from "../engine/goal-input.js";
 import { nextSteps } from "../engine/next-steps.js";
+import { passiveAdvice } from "../engine/passive.js";
 import { skillAdvice, skillCoverage, unsupportedReason } from "../engine/skill-advice.js";
 import { applyMeasurements, checkAction } from "../measurement/apply-measurements.js";
 import { AbandonedError, type CombatService } from "./combat-service.js";
@@ -26,6 +27,8 @@ export const HOST = "127.0.0.1";
 const HEARTBEAT_MS = 15_000;
 /** Cíl má pár desítek znaků, delší tělo nemá důvod. */
 const BODY_LIMIT = 4_096;
+
+const MAX_VISIT_HOURS = 168;
 
 const STATUS: Record<ApiErrorCode, number> = {
   INVALID_REQUEST: 400,
@@ -177,6 +180,20 @@ async function handle(
         service.measurements(state.characterId),
       );
       return sendData(response, measured, state.savedAt);
+    }
+    case "/api/advice/passive": {
+      const state = readyState(service.lookup(character));
+      const skill = url.searchParams.get("skill");
+      const visit = url.searchParams.get("visitHours");
+      const hours = visit === null ? null : Number(visit);
+      if (!isGameId(skill) || (hours !== null && !(hours > 0 && hours <= MAX_VISIT_HOURS))) {
+        throw new ApiError("INVALID_REQUEST", "Chybí skill nebo je neplatný interval sklizně.");
+      }
+      const visitMs = hours && hours * 3_600_000;
+      const advice = passiveAdvice(state, readyGameData(service), skill, visitMs);
+      if (!advice) throw new ApiError("UNSUPPORTED", "Tenhle skill na pozadí neroste.");
+      const passive: ApiRoutes["GET /api/advice/passive"] = advice;
+      return sendData(response, passive, state.savedAt);
     }
     case "/api/measurements": {
       const { characterId, savedAt } = readyState(service.lookup(character));

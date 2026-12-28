@@ -170,6 +170,7 @@ function fight({ weapon, modifiers = [], enemy, combat, state }: Setup = {}) {
     bait: null,
     food: null,
     healing: null,
+    trap: null,
     equipment: {
       type: id("Weapon"),
       occupiesSlots: [],

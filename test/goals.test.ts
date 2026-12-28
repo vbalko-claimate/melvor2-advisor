@@ -45,6 +45,7 @@ const mine = (name: string, item: string, changes: Partial<Recipe> = {}): Recipe
   difficulty: null,
   brewing: null,
   obstacles: [],
+  hunt: null,
   ...changes,
 });
 

@@ -11,6 +11,7 @@ const VERBS: Record<GameId, string> = {
   "MelvorBase:Firemaking": "Pal",
   "MelvorBase:Fishing": "Rybař na místě",
   "MelvorBase:Fletching": "Vyráběj",
+  "MelvorBase:Hunting": "Chytej",
   "MelvorBase:Mining": "Těž",
   "MelvorBase:Runecrafting": "Vyráběj",
   "MelvorBase:Smithing": "Kovej",

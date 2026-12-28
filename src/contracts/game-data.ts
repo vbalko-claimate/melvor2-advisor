@@ -30,6 +30,10 @@ export interface GameData {
   /** Mastery guild podle skillu. */
   guilds: ReadonlyMap<GameId, Guild>;
   combat: CombatRules;
+  /** Bonusy k jednomu zvířeti podle levelu v jeho deníku. */
+  journalBonuses: { level: number; modifiers: Modifier[] }[];
+  farming: FarmingRules;
+  ranching: RanchingRules;
   /** Objekty, které se nepodařilo převést. */
   diagnostics: Diagnostic[];
 }
@@ -46,6 +50,15 @@ export interface Item {
   food: Bonuses | null;
   /** Kolik zdraví vyléčí jeden kus. Null u předmětu, který není jídlo. */
   healing: number | null;
+  /** Past do Huntingu. */
+  trap: TrapInfo | null;
+}
+
+export interface TrapInfo {
+  type: GameId;
+  bonuses: Modifier[];
+  /** Přičtou se za každý nezdar v jednom lovu. */
+  failBonuses: Modifier[];
 }
 
 export interface EquipmentInfo {
@@ -87,7 +100,10 @@ export type RecipeKind =
   | "thieving"
   | "herblore"
   | "agility"
-  | "astrology";
+  | "astrology"
+  | "hunting"
+  | "farming"
+  | "ranching";
 
 export interface Recipe {
   id: GameId;
@@ -115,6 +131,61 @@ export interface Recipe {
   difficulty: number | null;
   /** Překážky na trase. Prázdné mimo Agility. */
   obstacles: Obstacle[];
+  /** Fáze lovu. Null mimo Hunting. */
+  hunt: Hunt | null;
+}
+
+type Range = { min: number; max: number };
+
+/** Hledání stop, stopování a past. Intervaly v ms. */
+export interface Hunt {
+  surveyMs: number;
+  trackChance: number;
+  steps: Range;
+  trackMs: Range;
+  trapMs: Range;
+  trapChance: number;
+  rareChance: number;
+  tool: GameId | null;
+  trapType: GameId;
+  bait: { item: GameId; modifiers: Modifier[] } | null;
+  /** Lov holýma rukama. Null, když u zvířete nejde. */
+  trapless: { requirements: Requirement[]; modifiers: Modifier[] } | null;
+  /** Bez deníku zůstává level deníku na 1. */
+  hasJournal: boolean;
+}
+
+/** Plodiny a zvířata mají tvar receptu, ale v `recipes` nejsou, protože rostou na pozadí. */
+export interface FarmingRules {
+  categories: ReadonlyMap<GameId, { id: GameId; name: string; watering: Modifier[] }>;
+  plots: ReadonlyMap<GameId, { id: GameId; name: string; category: GameId }>;
+  crops: ReadonlyMap<GameId, Crop>;
+}
+
+export interface Crop {
+  recipe: Recipe;
+  /** Kolikrát po první sklizni doroste znovu a za jak dlouho. */
+  regrows: number;
+  regrowMs: number;
+  /** O kolik procent snižují úrodu choroby a škůdci bez ochrany. */
+  disease: number;
+  pests: number;
+}
+
+export interface RanchingRules {
+  animals: ReadonlyMap<GameId, RanchAnimal>;
+  /** Druhy zvířete, např. mládě. Bonusy platí jen pro zvíře samo. */
+  variants: ReadonlyMap<GameId, { id: GameId; name: string; modifiers: Modifier[] }>;
+  enclosures: { id: GameId; animals: GameId[]; limit: number; requirements: Requirement[] }[];
+}
+
+export interface RanchAnimal {
+  /** Produkty a XP za jeden `intervalMs`, suroviny jsou krmení. */
+  recipe: Recipe;
+  child: GameId;
+  matureMs: number;
+  lifespanMs: number;
+  price: Quantity[];
 }
 
 /** Příprava, zahřívání a míchání proběhnou jednou, plnění u každé lahvičky. V ms. */
@@ -147,7 +218,16 @@ export interface Product {
 }
 
 /** Podle skupiny se pozná, které bonusy na kořist působí. */
-export type ProductGroup = "main" | "random" | "special" | "junk" | "common" | "rare";
+export type ProductGroup =
+  | "main"
+  | "random"
+  | "special"
+  | "junk"
+  | "common"
+  | "rare"
+  /** Nález při hledání stop a kořist ze vzácného druhu zvířete. */
+  | "survey"
+  | "species";
 
 export interface CurrencyReward {
   currency: GameId;
@@ -395,6 +475,8 @@ export type GuildCondition =
   | { type: "techniqueLevel"; technique: GameId; level: number }
   /** Aspoň `count` technik na daném levelu. */
   | { type: "techniqueCount"; count: number; level: number }
+  /** Aspoň `count` zvířat s daným levelem v deníku Huntingu. */
+  | { type: "journalCount"; count: number; level: number }
   | { type: "unsupported"; sourceType: string };
 
 export type Requirement =

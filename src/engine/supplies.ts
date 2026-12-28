@@ -3,12 +3,25 @@ import type { Quantity } from "../contracts/common.js";
 import type { Recipe } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import type { RecipeBonuses } from "./bonuses.js";
-import { clamp } from "./pace.js";
+import { clamp } from "./numbers.js";
+import type { Pace } from "./pace.js";
 
 /** Průměrná spotřeba na jedno dokončení po započtení úspor. */
-export function averageCost(recipe: Recipe, bonuses: RecipeBonuses): Quantity[] {
+export function averageCost(
+  recipe: Recipe,
+  bonuses: RecipeBonuses,
+  { hitsPerCompletion }: Pace,
+): Quantity[] {
   const price = Math.max(0, 1 + bonuses.sum("PercentIngredientCost"));
   const kept = clamp(bonuses.sum("PreservationChance"));
+  // Každý pokus stojí past i návnadu. Zachovat jde jen past.
+  if (recipe.hunt) {
+    const bait = recipe.hunt.bait?.item;
+    return recipe.ingredients.map(({ id, quantity }) => ({
+      id,
+      quantity: quantity * hitsPerCompletion * (id === bait ? 1 : 1 - kept),
+    }));
+  }
   return recipe.ingredients.map(({ id, quantity }) => ({
     id,
     quantity: quantity * price * (1 - kept),

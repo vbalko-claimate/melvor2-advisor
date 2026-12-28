@@ -238,6 +238,7 @@ describe("upgrades", () => {
         nodeHealth: null,
         difficulty: null,
         obstacles: [],
+        hunt: null,
       }) satisfies Recipe;
     const recipes = (level: number): GameData["recipes"] =>
       new Map([[id("Smithing"), new Map([[id("StrongRecipe"), recipe(level)]])]]);

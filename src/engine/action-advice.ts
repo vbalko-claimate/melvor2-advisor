@@ -3,8 +3,10 @@ import type { Confidence, GameId, Quantity } from "../contracts/common.js";
 import type { GameData, Recipe } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { type BonusPool, RecipeBonuses } from "./bonuses.js";
+import { type HuntSetup, huntSetup, withSetup } from "./hunting.js";
 import { averageProducts, lootValue } from "./loot.js";
-import { clamp, type Pace, paceModel } from "./pace.js";
+import { clamp } from "./numbers.js";
+import { type Pace, paceModel } from "./pace.js";
 import { checkRequirements, combineStatuses, techniqueLevel } from "./requirements.js";
 import { averageCost, suppliesFor } from "./supplies.js";
 
@@ -29,6 +31,8 @@ const LOOT_STATS = new Set([
   "FlatOnHitItemChance",
   "FlatOnHitItemQuantity",
   "FlatProductChance",
+  "FlatRareSpeciesChance",
+  "IncreasedRareSpeciesChance",
   "FlatProductQuantity",
   "IncreasedProductChance",
   "IncreasedSpecialProductChance",
@@ -62,28 +66,43 @@ const PROVEN_STATS = new Set([
   "SkipStepChance",
 ]);
 
+/** Lov sedí na historii i s těmito staty, za 3,5 hodiny vyšel čas o 2 % jinak. */
+const PROVEN_HUNTING_STATS = new Set([
+  "FlatMaxTrackingInterval",
+  "FlatTrackingSteps",
+  "FlatTrappingSuccessChance",
+  "PercentTrappingInterval",
+  "PercentXPGained",
+  "SkipTrackingStepChance",
+]);
+
 /** Spočítá rychlost a zásoby jedné akce. Null, pokud pro ni není model. */
 export function actionAdvice(
-  recipe: Recipe,
+  original: Recipe,
   state: GameState,
   data: GameData,
-  pool: BonusPool,
+  shared: BonusPool,
 ): ActionAdvice | null {
+  const hunt = huntSetup(original, state, data);
+  const { recipe, pool } = withSetup(original, shared, hunt);
   const bonuses = new RecipeBonuses(pool, recipe);
-  const pace = recipePace(recipe, state, data, bonuses);
+  const pace = recipePace(recipe, state, data, bonuses, hunt);
   if (!pace) return null;
   const paceBonuses = [...bonuses.applied];
-  const xpPerCompletion =
+  const correction = findCorrection(recipe, state);
+  const computedXp =
     (recipe.baseExperience + bonuses.sum("FlatXPGained")) *
     (1 + bonuses.sum("PercentXPGained")) *
     (pace.experienceFactor ?? 1) *
     pace.successChance;
+  const xpPerCompletion = computedXp * (correction?.factor ?? 1);
+  const perHour = HOUR_MS / pace.msPerCompletion;
   bonuses.reportUnused(LOOT_STATS);
   const risks = obstacleRisks(recipe, state);
   bonuses.notApplied.push(...risks);
 
   const loot = new RecipeBonuses(pool, recipe);
-  const cost = averageCost(recipe, loot);
+  const cost = averageCost(recipe, loot, pace);
   const requirements = checkRequirements(recipe.requirements, state, data);
   return {
     skill: recipe.skill,
@@ -96,46 +115,65 @@ export function actionAdvice(
     requirements,
     xpPerHour: {
       formulaId: `${recipe.kind}-xp`,
-      confidence: confidenceOf(recipe, bonuses),
+      confidence: correction ? "estimate" : confidenceOf(recipe, bonuses),
       base: recipe.baseExperience,
       applied: bonuses.applied,
       notApplied: bonuses.notApplied,
-      result: (HOUR_MS / pace.msPerCompletion) * xpPerCompletion,
+      result: perHour * xpPerCompletion,
     },
     gpPerHour: goldPerHour(recipe, data, loot, pace, paceBonuses, cost),
     consumedTool: consumedTool(recipe, data),
     risky: risks.length > 0,
     supplies: suppliesFor(recipe, cost, pace.msPerCompletion, state),
+    correction: correction && { ...correction, computed: perHour * computedXp },
   };
 }
 
-function recipePace(recipe: Recipe, state: GameState, data: GameData, bonuses: RecipeBonuses) {
+/** Oprava přímo pro akci má přednost před opravou pro celý skill. */
+function findCorrection({ skill, id }: Recipe, { corrections }: GameState) {
+  const own = corrections.filter((entry) => entry.skill === skill);
+  const found = own.find(({ recipe }) => recipe === id) ?? own.find(({ recipe }) => !recipe);
+  if (!found) return null;
+  const { recipe, factor, completions } = found;
+  return { recipe, factor, completions };
+}
+
+function recipePace(
+  recipe: Recipe,
+  state: GameState,
+  data: GameData,
+  bonuses: RecipeBonuses,
+  hunt: HuntSetup | null,
+) {
   return (
     paceModel(recipe)?.(recipe, bonuses, {
       level: state.skills.find(({ id }) => id === recipe.skill)?.level ?? 1,
       techniqueLevel: (technique) => techniqueLevel(state, technique),
       techniques: data.techniques,
+      hunt,
     }) ?? null
   );
 }
 
 /** Čas, spotřeba a výtěžek jednoho dokončení. Null, pokud akce teď nejde dělat. */
 export function production(
-  recipe: Recipe,
+  original: Recipe,
   state: GameState,
   data: GameData,
-  pool: BonusPool,
+  shared: BonusPool,
   /** Plánovač cílů počítá i s recepty, které hráč teprve odemkne. */
   { locked = false } = {},
 ) {
-  const results = checkRequirements(recipe.requirements, state, data);
+  const results = checkRequirements(original.requirements, state, data);
   if (!locked && combineStatuses(results.map(({ status }) => status)) !== "met") return null;
+  const hunt = huntSetup(original, state, data);
+  const { recipe, pool } = withSetup(original, shared, hunt);
   const bonuses = new RecipeBonuses(pool, recipe);
-  const pace = recipePace(recipe, state, data, bonuses);
+  const pace = recipePace(recipe, state, data, bonuses, hunt);
   if (!pace || obstacleRisks(recipe, state).length > 0 || consumedTool(recipe, data)) return null;
   return {
     ms: pace.msPerCompletion,
-    cost: averageCost(recipe, bonuses),
+    cost: averageCost(recipe, bonuses, pace),
     products: averageProducts(recipe, bonuses, pace).map(({ product, quantity }) => ({
       id: product.item,
       quantity: quantity * pace.successChance,
@@ -188,7 +226,10 @@ function confidenceOf({ kind }: Recipe, bonuses: RecipeBonuses): Confidence {
   // Čas lektvarů sedí jen v jednom ze tří úseků historie.
   if (bonuses.scaledByLevel || kind === "herblore") return "estimate";
   const proven = bonuses.applied.every(
-    ({ stat }) => PROVEN_STATS.has(stat) || (stat === "PercentInterval" && kind === "thieving"),
+    ({ stat }) =>
+      PROVEN_STATS.has(stat) ||
+      (stat === "PercentInterval" && kind === "thieving") ||
+      (PROVEN_HUNTING_STATS.has(stat) && kind === "hunting"),
   );
   return proven && bonuses.notApplied.length === 0 ? "verified" : "estimate";
 }

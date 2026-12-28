@@ -1,4 +1,4 @@
-import { clamp } from "./pace.js";
+import { clamp } from "./numbers.js";
 
 /** Bez zásahu trojúhelníku stylů odolnost výš nejde. */
 const MAX_RESISTANCE = 0.7;

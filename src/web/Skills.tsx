@@ -7,11 +7,12 @@ import type {
   Supplies,
 } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
-import type { Requirement } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { actionTitle } from "./action-title.js";
 import { Breakdown } from "./Breakdown.js";
 import { formatDuration, formatNumber, levelProgress, nameFromId } from "./format.js";
+import { Passive } from "./Passive.js";
+import { requirementText } from "./requirement-text.js";
 import { sceneFor } from "./scenes.js";
 import type { Items } from "./use-character.js";
 import { useSkillAdvice, useSkillCoverage } from "./use-skill-advice.js";
@@ -27,7 +28,7 @@ interface SkillsProps {
 }
 
 export function Skills({ state, items }: SkillsProps) {
-  const { supported, unsupported } = useSkillCoverage();
+  const { supported, passive, unsupported } = useSkillCoverage();
   const [selected, setSelected] = useState<GameId | null>(null);
   const [metric, setMetric] = useState<SkillMetric>("xpPerHour");
   const [onlySupplied, setOnlySupplied] = useState(true);
@@ -35,8 +36,13 @@ export function Skills({ state, items }: SkillsProps) {
   const known = [...supported, ...unsupported.map((entry) => entry.skill)];
   const running = known.find((id) => id === state.activeAction?.entity);
   const skill = selected ?? running ?? supported[0] ?? null;
+  const isPassive = skill !== null && passive.includes(skill);
   const missingModel = unsupported.find((entry) => entry.skill === skill)?.reason;
-  const { loaded, failure } = useSkillAdvice(state, missingModel ? null : skill, metric);
+  const { loaded, failure } = useSkillAdvice(
+    state,
+    missingModel || isPassive ? null : skill,
+    metric,
+  );
 
   const measurementOf = (recipe: GameId) =>
     loaded?.measurements.find((entry) => entry.recipe === recipe) ?? null;
@@ -67,12 +73,15 @@ export function Skills({ state, items }: SkillsProps) {
             onChange={(event) => setSelected(event.target.value as GameId)}
           >
             <SkillOptions skills={supported} />
+            <optgroup label="Rostou na pozadí">
+              <SkillOptions skills={passive} />
+            </optgroup>
             <optgroup label="Zatím bez výpočtu">
               <SkillOptions skills={unsupported.map((entry) => entry.skill)} />
             </optgroup>
           </select>
         </label>
-        {!missingModel && (
+        {!missingModel && !isPassive && (
           <Choice<SkillMetric>
             legend="Co chceš získat"
             options={Object.entries(METRICS) as [SkillMetric, string][]}
@@ -82,7 +91,8 @@ export function Skills({ state, items }: SkillsProps) {
         )}
       </div>
       {missingModel && <p>{missingModel}</p>}
-      {!loaded && !missingModel && (
+      {isPassive && <Passive key={skill} skill={skill} state={state} items={items} />}
+      {!loaded && !missingModel && !isPassive && (
         <div aria-busy={!failure}>
           {failure ? <p>{failure.message}</p> : <div className="skeleton" />}
         </div>
@@ -286,6 +296,7 @@ function Actions({
                   {formatNumber(xpPerHour.result)}
                 </button>
                 {xpPerHour.confidence !== "verified" && <small>odhad</small>}
+                {action.correction && <small>opraveno podle měření</small>}
                 {measured && <small>naměřeno {formatNumber(measured.xpPerHour)}</small>}
               </td>
               <td className="number">
@@ -353,33 +364,4 @@ function Upcoming({ actions, items }: { actions: ActionAdvice[]; items: Items | 
       )}
     </section>
   );
-}
-
-function requirementText(requirement: Requirement, items: Items | null): string {
-  switch (requirement.type) {
-    case "level":
-      return `level ${requirement.level} v ${nameFromId(requirement.skill)}`;
-    case "toolEquipped":
-      return `nasazený nástroj ${items?.[requirement.item]?.name ?? nameFromId(requirement.item)}`;
-    case "shopPurchase":
-      return `nákup ${nameFromId(requirement.purchase)} v obchodě`;
-    case "masteryGuildRank":
-      return `hodnost ${nameFromId(requirement.rank)}`;
-    case "statistic":
-      return requirement.object
-        ? `${formatNumber(requirement.value)}× ${items?.[requirement.object]?.name ?? nameFromId(requirement.object)}`
-        : nameFromId(requirement.statistic);
-    case "anyOf":
-      return requirement.options.map((option) => requirementText(option, items)).join(" nebo ");
-    case "questComplete":
-      return `dokončený quest ${nameFromId(requirement.quest)}`;
-    case "questStepActive":
-      return `jde jen během questu ${nameFromId(requirement.quest)}, krok ${requirement.step + 1}`;
-    case "techniqueLevel":
-      return `technika ${nameFromId(requirement.technique)} na ${requirement.level}`;
-    case "itemEquipped":
-      return `nasazený předmět ${items?.[requirement.item]?.name ?? nameFromId(requirement.item)}`;
-    case "unsupported":
-      return "podmínka, kterou rádce neumí ověřit";
-  }
 }

@@ -1,6 +1,6 @@
 import type { Confidence, DurationMs, GameId, IsoDateTime, Quantity } from "./common.js";
 import type { GameData, Requirement } from "./game-data.js";
-import type { EquippedItem, GameState, SlayerTask } from "./game-state.js";
+import type { Correction, EquippedItem, GameState, SlayerTask } from "./game-state.js";
 
 export type RequirementStatus = "met" | "unmet" | "unknown";
 
@@ -41,6 +41,8 @@ export interface ActionAdvice {
   risky: boolean;
   /** Null u akcí bez surovin. */
   supplies: Supplies | null;
+  /** Oprava XP naučená z měření. `computed` je XP za hodinu před ní. */
+  correction: (Omit<Correction, "skill"> & { computed: number }) | null;
 }
 
 export interface Supplies {
@@ -68,7 +70,54 @@ export interface SkillAdvice {
 /** Skilly, které appka umí porovnat, a důvody u ostatních. */
 export interface SkillCoverage {
   supported: GameId[];
+  /** Rostou na pozadí, takže mají vlastní přehled místo srovnání akcí. */
+  passive: GameId[];
   unsupported: { skill: GameId; reason: string }[];
+}
+
+/** Přehled Farmingu nebo Ranchingu. */
+export interface PassiveAdvice {
+  skill: GameId;
+  /** Jak často hráč sklízí. Null znamená hned, jak něco dozraje. */
+  visitMs: DurationMs | null;
+  running: PassivePlace[];
+  /** Kolik XP za hodinu dává to, co právě běží. */
+  runningXpPerHour: number;
+  groups: { id: GameId; name: string; slots: number; options: PassiveOption[] }[];
+  unreadSources: string[];
+}
+
+export interface PassivePlace {
+  /** Záhon nebo druh zvířete. */
+  id: GameId;
+  name: string;
+  /** Co na záhonu je. U zvířat null. */
+  content: string | null;
+  status: "empty" | "growing" | "ready" | "child" | "adult";
+  count: number;
+  readyAt: IsoDateTime | null;
+}
+
+/** Jedna plodina na jednom záhonu nebo jedno zvíře. */
+export interface PassiveOption {
+  id: GameId;
+  name: string;
+  availability: RequirementStatus;
+  requirements: RequirementResult[];
+  /** Jak dlouho roste, u zvířete do dospělosti. */
+  growMs: DurationMs;
+  /** Jen u zvířat. */
+  lifespanMs: DurationMs | null;
+  /** Kolik zvířat se vejde do největší ohrady, kterou jde postavit. Jen u zvířat. */
+  capacity: number | null;
+  xpPerHour: Explanation;
+  gpPerHour: Explanation | null;
+  /** Za jednu sklizeň, u zvířete za hodinu. */
+  products: Quantity[];
+  /** Osivo na jednu sklizeň, u zvířete krmení na hodinu. */
+  costs: Quantity[];
+  /** Kupní cena zvířete. */
+  price: Quantity[];
 }
 
 export interface NextStep {

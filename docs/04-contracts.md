@@ -92,6 +92,8 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - `diagnostics` říká, co chybí. Prázdné pole `bank` bez diagnostiky znamená prázdnou banku.
 - `savedAt` je čas zapsaný v savu, ne čas změny souboru.
 - `activeAction.recipe` doplní `linkState` podle zobrazovaného názvu. U boje a neznámého názvu je `null`.
+- `hunting` spojuje deník s vybranou pastí a návnadou. `farmPlots` obsahuje jen koupené záhony, `readyAt` se počítá z herních hodin (60 tiků za sekundu) od `savedAt`.
+- `corrections` ze savu nejdou, dekodér vrací prázdné pole. Doplní je server z měření.
 - ID, které není v herních datech, ve stavu zůstane a přidá se `UNKNOWN_GAME_ID`.
 
 ## C-03 Herní data
@@ -100,7 +102,7 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - Objekty jsou v `Objects.<Typ>[]` a mají lokální `Id`. Normalizace doplní jmenný prostor z pole `Namespace`.
 - Skill receptu se bere z `EntityConfig.<skill>.Recipes`, ne z názvu.
 - **ID receptu není jedinečné napříč skilly.** `Sapphire` je v Mining i Crafting, `WillowTree` ve Woodcutting i Farming. Recept proto vždy určuje dvojice skill + ID.
-- Skilly, které appka nečte (Farming, Hunting, Ranching a bojové), v `recipes` chybí. U Astrology jsou recepty souhvězdí, u Agility trasy tratí.
+- Bojové skilly v `recipes` chybí. Farming a Ranching mají vlastní `farming` a `ranching`, protože se nehrají jako akce. U Astrology jsou recepty souhvězdí, u Agility trasy tratí, u Huntingu zvířata s podrobnostmi v `hunt`.
 - `steps` je `null` u většiny Cooking a Herblore, protože zdroj uvádí 0. Herblore má místo kroků fáze v `brewing` a `intervalMs` je průměr na jednu lahvičku.
 - `techniques` nese bonusy technik Agility. Platí na překážce, na jejíž obtížnost technika stačí.
 - Šance v tabulce dropů je šance tabulky × podíl váhy položky.
@@ -109,7 +111,7 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - Obsah se ověřuje proti MD5 uloženému v balíku.
 - `sourceFingerprint` tvoří velikost a čas změny balíku. Data se drží jen v paměti, načtení trvá asi 70 ms.
 - Požadavek s `IsOr: true` tvoří s předchozím skupinu `anyOf`, na začátku seznamu se pojí s dalším. Stačí splnit jednu možnost, stejně se čtou i náhradní požadavky souhvězdí (`SecondaryRequirements`).
-- `origins` jsou truhly, Farming, Ranching a Hunting včetně vzácných druhů. Říkají, odkud předmět je, ale ne jak dlouho to trvá.
+- `origins` jsou truhly, Farming, Ranching a vzácné druhy zvířat, které mají vlastní podmínky. Ostatní vzácné druhy jsou mezi produkty zvířete. Říkají, odkud předmět je, ale ne jak dlouho to trvá.
 - `quests` obsahují i zástupné questy, které hra zatím nenabízí. Skutečné jsou jen ty, které má v seznamu i save (`GameState.quests`).
 - Quest má kroky a v nich úkoly. Obojí jde po sobě, cíle uvnitř úkolu jdou plnit v libovolném pořadí.
 - `questStepActive` platí jen během daného kroku. Podmínka s nesplněným cílem uvnitř úkolu (`GoalIdIncomplete`) je `unsupported`.
@@ -129,10 +131,12 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - `supplies.missing` říká, co chybí k jednomu dokončení. Úspory (`PreservationChance`) prodlouží `lastsForMs`.
 - GP výroby je hodnota produktů bez prodejní hodnoty spotřebovaných surovin, takže může být záporné.
 - `consumedTool` označí akci, která spotřebovává nasazený nástroj, např. Fallen Star. Hlavní radou být nemůže.
-- Měření bere čas z počítadla hry, ne z hodin. Úseky delší než 60 s, se změnou akce nebo se změnou bonusů vynechá. Žije jen v paměti serveru.
-- Odchylka nad 10 % při aspoň 200 dokončeních změní `confidence` na `estimate`, spočtené číslo ale ne.
+- Měření bere čas z počítadla hry, ne z hodin. Úseky delší než 60 s, se změnou akce nebo se změnou bonusů vynechá. Naměřená rychlost žije jen v paměti serveru, zkušenosti pro opravy se ukládají na disk.
+- Odchylka nad 10 % při aspoň 200 dokončeních změní `confidence` na `estimate`. Číslo mění jen naučená oprava.
 - `NextStep.estimatedMs` je čas do `targetLevel`. Když je `targetLevel` `null`, je to doba, na kterou vystačí suroviny.
-- `GET /api/advice/skills` rozdělí skilly na `supported` a `unsupported` s důvodem. Stejný důvod vrací chyba `UNSUPPORTED`. `withoutModel` vyjmenuje akce bez modelu uvnitř podporovaného skillu.
+- `GET /api/advice/skills` rozdělí skilly na `supported`, `passive` (rostou na pozadí) a `unsupported` s důvodem. Stejný důvod vrací chyba `UNSUPPORTED`. `withoutModel` vyjmenuje akce bez modelu uvnitř podporovaného skillu.
+- `GET /api/advice/passive` vrací `PassiveAdvice`: co teď běží, kolik XP za hodinu to dává a možnosti po skupinách. `visitHours` je interval sklizně ve Farmingu, nad 0 a nejvýš 168. Bez něj se sklízí hned. Jiný než pasivní skill vrátí `UNSUPPORTED`.
+- `ActionAdvice.correction` je oprava z měření a v `computed` má XP za hodinu bez ní.
 - Vyřazené skilly si pamatuje prohlížeč a posílá je v parametru `exclude`. Server ani save se nemění.
 - Při shodě rozhoduje `skill`, potom `recipe`, abecedně.
 
@@ -162,6 +166,7 @@ Server naslouchá na `127.0.0.1` a savy kontroluje každou sekundu. `/api/events
 | `GET /api/events` | `character` | UC-02 |
 | `GET /api/advice/skills` | – | UC-03 |
 | `GET /api/advice/skill` | `character`, `skill`, `metric` | UC-03, UC-06 |
+| `GET /api/advice/passive` | `character`, `skill`, `visitHours` (nepovinný) | UC-03 |
 | `GET /api/advice/next` | `character`, `exclude` (opakovaně), `goal` (nepovinný `Goal` jako JSON) | UC-04 |
 | `GET /api/measurements` | `character`, `skill` (nepovinný) | UC-05 |
 | `GET /api/advice/gear` | `character`, `enemy` | UC-07 |

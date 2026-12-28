@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
-import type { Measurement, SkillAdvice, SkillCoverage, SkillMetric } from "../contracts/advice.js";
+import type {
+  Measurement,
+  PassiveAdvice,
+  SkillAdvice,
+  SkillCoverage,
+  SkillMetric,
+} from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameState } from "../contracts/game-state.js";
 import { type ApiFailure, get } from "./api.js";
@@ -9,7 +15,7 @@ interface Loaded {
   measurements: Measurement[];
 }
 
-const NOTHING: SkillCoverage = { supported: [], unsupported: [] };
+const NOTHING: SkillCoverage = { supported: [], passive: [], unsupported: [] };
 
 export function useSkillCoverage(): SkillCoverage {
   const [coverage, setCoverage] = useState(NOTHING);
@@ -61,4 +67,31 @@ export function useSkillAdvice(state: GameState, skill: GameId | null, metric: S
     loaded: current ? loaded : null,
     failure: failure?.skill === skill ? failure.error : null,
   };
+}
+
+/** Přehled skillu, který roste na pozadí. Při změně intervalu sklizně zůstává vidět předchozí. */
+export function usePassiveAdvice(state: GameState, skill: GameId, visitHours: number | null) {
+  const [advice, setAdvice] = useState<PassiveAdvice | null>(null);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const { characterId, savedAt } = state;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: nový save znamená nový výpočet
+  useEffect(() => {
+    let active = true;
+    const query = {
+      character: characterId,
+      skill,
+      ...(visitHours && { visitHours: String(visitHours) }),
+    };
+    get<"GET /api/advice/passive">("/api/advice/passive", query).then((result) => {
+      if (!active) return;
+      setFailure(result.ok ? null : result.error);
+      if (result.ok) setAdvice(result.data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [characterId, savedAt, skill, visitHours]);
+
+  return { advice, failure };
 }

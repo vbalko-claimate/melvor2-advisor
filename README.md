@@ -2,7 +2,7 @@
 
 Lokální rádce pro **Melvor Idle 2**. Přečte aktuální stav postavy ze savu a navrhne, co trénovat, jaké vybavení si vzít a jak se dostat k cíli.
 
-> **Stav:** raný vývoj. V prohlížeči funguje živý přehled postavy a banky, doporučení pro nebojové skilly včetně výběru, který trénovat teď, výběr vybavení a nepřátel a plán k cíli (level, předmět, dungeon nebo quest). Hunting, Farming a Ranching zatím nemají výpočet a appka u nich říká proč.
+> **Stav:** raný vývoj. V prohlížeči funguje živý přehled postavy a banky, doporučení pro nebojové skilly včetně výběru, který trénovat teď, výběr vybavení a nepřátel a plán k cíli (level, předmět, dungeon nebo quest). Farming a Ranching mají vlastní přehled, protože rostou na pozadí. Rychlost, kterou appka naměří během hraní, výpočet postupně zpřesňuje.
 
 ## Vyzkoušení
 
@@ -14,6 +14,8 @@ pnpm start
 ```
 
 Pak otevři <http://127.0.0.1:4280>. Přehled se obnovuje sám, jakmile hra uloží postup. Port změníš přes `--port`, složku se savy přes `--user-data` a datový balík hry přes `--game`.
+
+Co se appka naučí z měření, ukládá do `~/Library/Application Support/melvor2-advisor/learning.json`. Jiné místo zvolíš přes `--learning`. Smazáním souboru začne znovu.
 
 Stav v terminálu vypíše `pnpm state`. Umí i jeden konkrétní save (`--save <soubor>`) a strojově čitelný výstup (`--json`). Kontroly projektu spustí `pnpm check`.
 

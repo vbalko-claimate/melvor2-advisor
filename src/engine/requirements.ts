@@ -147,6 +147,10 @@ function checkCondition(condition: GuildCondition, state: GameState): Requiremen
       const trained = state.techniques.filter(({ level }) => (level ?? 1) >= condition.level);
       return toStatus(trained.length >= condition.count);
     }
+    case "journalCount": {
+      const known = state.hunting.filter(({ journalLevel }) => journalLevel >= condition.level);
+      return toStatus(known.length >= condition.count);
+    }
     case "unsupported":
       return "unknown";
   }

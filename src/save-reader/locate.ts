@@ -11,9 +11,11 @@ export interface SaveLocation {
 }
 
 /** Výchozí složky na macOS. Jinde je potřeba zadat cestu ručně. */
-export function defaultPaths(home = homedir()): { userData: string; gameData: string } {
+export function defaultPaths(home = homedir()) {
   const support = join(home, "Library", "Application Support");
   return {
+    /** Co si appka pamatuje sama. Do složky hry nezapisuje nikdy. */
+    lessons: join(support, "melvor2-advisor", "learning.json"),
     userData: join(support, "Games By Malcs", "Melvor Idle 2"),
     gameData: join(
       support,

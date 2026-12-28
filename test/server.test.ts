@@ -6,13 +6,14 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GameDataResult, SaveReadResult, ServerEvent } from "../src/contracts/index.js";
 import { normalizeGameData } from "../src/game-data/normalize.js";
+import type { Lesson } from "../src/measurement/learning.js";
 import type { SaveLocation } from "../src/save-reader/index.js";
 import { parseSaveFile } from "../src/save-reader/parse-save.js";
 import { CombatService } from "../src/server/combat-service.js";
 import { type CombatRequest, CombatTasks } from "../src/server/combat-tasks.js";
 import { createAdvisorServer, HOST } from "../src/server/http-server.js";
 import { StateService } from "../src/server/state-service.js";
-import { sourceData } from "./support/game-data-source.js";
+import { id, sourceData } from "./support/game-data-source.js";
 import { CHARACTER_ID, writeSave } from "./support/save-writer.js";
 
 const GAME_DATA: GameDataResult = { ok: true, data: normalizeGameData(sourceData(), "test") };
@@ -41,6 +42,7 @@ function setup() {
     saves: [location(1)],
     result: parseSaveFile(writeSave()),
     gameData: GAME_DATA,
+    lessons: new Map<string, Lesson[]>(),
     reads: 0,
     touch: (time: number) => {
       world.saves = [location(time)];
@@ -53,6 +55,10 @@ function setup() {
       return world.result;
     },
     loadGameData: async () => world.gameData,
+    lessons: {
+      load: async () => world.lessons,
+      save: async () => {},
+    },
   });
   const events: ServerEvent["type"][] = [];
   service.subscribe((_, event) => events.push(event.type));
@@ -84,6 +90,17 @@ describe("StateService", () => {
     world.result = valid;
     await service.refresh();
     expect(events).toEqual(["state-changed", "state-stale", "state-changed"]);
+  });
+
+  it("předá výpočtu opravy naučené z měření", async () => {
+    const { world, service } = setup();
+    const lesson = { skill: id("Mining"), recipe: id("Gem"), completions: 800 };
+    world.lessons.set(CHARACTER_ID, [{ ...lesson, measuredXp: 1200, expectedXp: 1000 }]);
+    await service.refresh();
+    const found = service.lookup(null);
+    expect(found.status === "ready" && found.state.corrections).toEqual([
+      { ...lesson, factor: expect.closeTo(1.16) },
+    ]);
   });
 
   it("krátké zmizení souboru neohlásí, trvalé ano", async () => {
@@ -218,6 +235,19 @@ describe("HTTP server", () => {
     expect(await code("")).toBe("INVALID_REQUEST");
     expect(await code("skill=MelvorBase:Mining&metric=x")).toBe("INVALID_REQUEST");
     expect(await code("skill=MelvorBase:Nic")).toBe("UNKNOWN_ID");
+  });
+
+  it("vrátí přehled jen u skillů na pozadí", async () => {
+    const code = async (query: string) => (await json(`/api/advice/passive?${query}`)).error.code;
+    expect(await code("skill=MelvorBase:Mining")).toBe("UNSUPPORTED");
+    expect(await code("")).toBe("INVALID_REQUEST");
+    for (const hours of ["0", "-1", "x", "1000"]) {
+      expect(await code(`skill=MelvorBase:Farming&visitHours=${hours}`)).toBe("INVALID_REQUEST");
+    }
+    expect((await json("/api/advice/passive?skill=MelvorBase:Farming")).data).toMatchObject({
+      running: [],
+      runningXpPerHour: 0,
+    });
   });
 
   it("poradí s bojem a odmítne neznámého nepřítele", async () => {

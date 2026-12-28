@@ -4,6 +4,7 @@ import type {
   GoalPlan,
   Measurement,
   NextStep,
+  PassiveAdvice,
   SkillAdvice,
   SkillCoverage,
   UpgradeReport,
@@ -63,6 +64,7 @@ export interface ApiRoutes {
   "GET /api/advice/next": NextStep[];
   "GET /api/advice/skills": SkillCoverage;
   "GET /api/advice/skill": SkillAdvice;
+  "GET /api/advice/passive": PassiveAdvice;
   "GET /api/advice/gear": GearCheck;
   "GET /api/advice/upgrades": UpgradeReport;
   "GET /api/advice/enemies": EnemyReport;

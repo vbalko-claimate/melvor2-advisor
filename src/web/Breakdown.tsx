@@ -15,6 +15,7 @@ export function Breakdown({ action, metric, measurement, close }: BreakdownProps
   const explanation = action[metric];
   if (!explanation) return null;
   const { confidence, base, applied, notApplied, result } = explanation;
+  const correction = metric === "xpPerHour" ? action.correction : null;
   const unit = metric === "xpPerHour" ? "XP" : "GP";
   const perHour = 3_600_000 / action.msPerCompletion;
   return (
@@ -63,6 +64,19 @@ export function Breakdown({ action, metric, measurement, close }: BreakdownProps
           </dd>
         </div>
       </dl>
+      {correction && (
+        <>
+          <h3>Oprava podle měření</h3>
+          <p>
+            Samotný výpočet dává {formatNumber(correction.computed)} XP za hodinu. Rádce ho upravil
+            o {formatBonus("correction", correction.factor - 1)}, protože{" "}
+            {correction.recipe
+              ? "tahle akce ve skutečnosti běží jinak"
+              : "se stejným směrem liší víc akcí tohohle skillu"}
+            . Vychází to z {formatNumber(correction.completions)} dokončených akcí.
+          </p>
+        </>
+      )}
       <Bonuses applied={applied} notApplied={notApplied} />
       {metric === "xpPerHour" && (
         <>

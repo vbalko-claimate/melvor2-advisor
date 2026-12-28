@@ -13,7 +13,7 @@ export const level = (skill: string, value: number, isOr = false) => ({
   },
 });
 
-const item = (name: string, capabilities: object = {}) => ({
+export const item = (name: string, capabilities: object = {}) => ({
   Id: name,
   DisplayName: { Singular: name, Plural: `${name}s` },
   SellsFor: { Currency: id("GoldPieces"), Quantity: 5 },

@@ -32,6 +32,9 @@ const RECIPE_SCOPES: Record<string, (recipe: Recipe) => GameId | null> = {
   Category: ({ category }) => category,
   Subcategory: ({ subcategory }) => subcategory,
   Location: ({ location }) => location,
+  Animal: ({ id }) => id,
+  Tool: ({ hunt }) => hunt?.tool ?? null,
+  TrapType: ({ hunt }) => hunt?.trapType ?? null,
 };
 
 /** Posbírá všechny známé aktivní bonusy pro jeden skill. */

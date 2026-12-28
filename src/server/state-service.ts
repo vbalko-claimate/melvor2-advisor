@@ -1,11 +1,13 @@
-import type { Measurement } from "../contracts/advice.js";
+import type { ActionAdvice, Measurement } from "../contracts/advice.js";
 import type { CharacterSummary, ServerEvent } from "../contracts/api.js";
 import type { GameData, GameDataResult } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import type { SaveReadResult } from "../contracts/save.js";
 import { linkState } from "../engine/link-state.js";
 import { skillAdvice } from "../engine/skill-advice.js";
-import { SpeedMeter } from "../measurement/speed-meter.js";
+import { corrections, type Lesson, learn } from "../measurement/learning.js";
+import type { LessonStore } from "../measurement/lesson-store.js";
+import { SpeedMeter, type SpeedSample } from "../measurement/speed-meter.js";
 import { decodeState, type SaveLocation } from "../save-reader/index.js";
 
 /** Kolikrát po sobě musí save chybět, než to appka ohlásí. Hra ho při ukládání vyměňuje. */
@@ -15,6 +17,8 @@ export interface StateSources {
   findSaves(): Promise<SaveLocation[]>;
   readSave(path: string): Promise<SaveReadResult>;
   loadGameData(): Promise<GameDataResult>;
+  /** Bez úložiště si appka zkušenosti pamatuje jen do vypnutí. */
+  lessons?: LessonStore;
 }
 
 interface Character {
@@ -42,6 +46,9 @@ export class StateService {
   readonly #characters = new Map<string, Character>();
   readonly #listeners = new Set<Listener>();
   #gameData: GameDataResult | null = null;
+  /** Zkušenosti z měření podle postavy a otisk dat, ke kterým patří. */
+  #lessons = new Map<string, Lesson[]>();
+  #lessonsFor: string | null = null;
   #timer: NodeJS.Timeout | null = null;
   #running = false;
 
@@ -78,6 +85,7 @@ export class StateService {
 
   async refresh(): Promise<void> {
     this.#gameData = await this.#sources.loadGameData();
+    await this.#loadLessons();
     const found = new Set<string>();
     for (const location of await this.#sources.findSaves()) {
       if (found.has(location.characterId)) continue; // Stejná postava ve starším účtu.
@@ -112,7 +120,9 @@ export class StateService {
     if (!character.state) {
       return { status: "not-ready", reason: character.problem ?? "Save se ještě načítá." };
     }
-    return { status: "ready", state: this.#link(character.state) };
+    const state = this.#link(character.state);
+    const learned = corrections(this.#lessons.get(state.characterId) ?? []);
+    return { status: "ready", state: { ...state, corrections: learned } };
   }
 
   /** Naměřené rychlosti od spuštění serveru. */
@@ -125,14 +135,44 @@ export class StateService {
     return data ? linkState(state, data) : state;
   }
 
-  /** Spočtená rychlost běžící akce, se kterou se porovná měření. */
-  #expectedSpeed(state: GameState): number | null {
+  /** Aktualizace hry může změnit pravidla, takže se zkušenosti načtou jen ke stejným datům. */
+  async #loadLessons(): Promise<void> {
+    const fingerprint = this.gameData?.sourceFingerprint;
+    if (!fingerprint || fingerprint === this.#lessonsFor) return;
+    this.#lessonsFor = fingerprint;
+    this.#lessons = new Map();
+    try {
+      this.#lessons = (await this.#sources.lessons?.load(fingerprint)) ?? new Map();
+    } catch (error) {
+      reportStorage("načíst", error);
+    }
+  }
+
+  async #learn(characterId: string, sample: SpeedSample, msPerCompletion: number): Promise<void> {
+    const { skill, recipe, xp, durationMs, expected } = sample;
+    if (!expected || !this.#lessonsFor) return;
+    const lesson: Lesson = {
+      skill,
+      recipe,
+      measuredXp: xp,
+      expectedXp: (expected * durationMs) / 3_600_000,
+      completions: durationMs / msPerCompletion,
+    };
+    this.#lessons.set(characterId, learn(this.#lessons.get(characterId) ?? [], lesson));
+    try {
+      await this.#sources.lessons?.save(this.#lessonsFor, this.#lessons);
+    } catch (error) {
+      reportStorage("uložit", error);
+    }
+  }
+
+  /** Výpočet běžící akce bez oprav, se kterým se porovná měření. */
+  #expected(state: GameState): ActionAdvice | null {
     const data = this.gameData;
     const { entity, recipe } = state.activeAction ?? {};
     if (!data || !entity || !recipe) return null;
     const advice = skillAdvice(state, data, entity, "xpPerHour");
-    const action = advice?.actions.find((entry) => entry.recipe === recipe);
-    return action?.xpPerHour.result ?? null;
+    return advice?.actions.find((entry) => entry.recipe === recipe) ?? null;
   }
 
   /** Aktuální situace jako událost, aby ji nově připojený klient nezmeškal. */
@@ -166,7 +206,9 @@ export class StateService {
     character.state = decodeState(result.save, result.diagnostics);
     character.problem = null;
     const linked = this.#link(character.state);
-    character.meter.record(linked, this.#expectedSpeed(linked));
+    const expected = this.#expected(linked);
+    const sample = character.meter.record(linked, expected?.xpPerHour.result ?? null);
+    if (sample && expected) await this.#learn(characterId, sample, expected.msPerCompletion);
     this.#emit(characterId, character);
   }
 
@@ -180,6 +222,12 @@ export class StateService {
     const event = eventOf(character);
     if (event) for (const listener of this.#listeners) listener(characterId, event);
   }
+}
+
+/** Učení je navíc, takže kvůli disku nesmí spadnout sledování savů. */
+function reportStorage(action: string, error: unknown): void {
+  const code = (error as NodeJS.ErrnoException).code ?? "chyba";
+  console.error(`Zkušenosti z měření nejde ${action}:`, code);
 }
 
 function eventOf({ state, problem }: Character): ServerEvent | null {

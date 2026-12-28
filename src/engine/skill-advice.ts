@@ -5,10 +5,15 @@ import type { GameState } from "../contracts/game-state.js";
 import { actionAdvice } from "./action-advice.js";
 import { collectBonuses } from "./bonuses.js";
 import { paceModel } from "./pace.js";
+import { passiveSkills } from "./passive.js";
 
 const EVENTS = "dočasné události";
 const BONFIRE = "oheň z Firemakingu";
 const UNREAD_BY_SKILL: Record<GameId, string[]> = {
+  "MelvorBase:Hunting": [
+    "růst levelu v deníku zvířete během lovu",
+    "delší stopování prvního kusu zvířete, které ještě nemáš objevené",
+  ],
   "MelvorBase:Agility": ["zranění při pádu", "zkratky na trati"],
   "MelvorBase:Astrology": ["odměny a bonusy z událostí na obloze"],
   "MelvorBase:Beastcrafting": ["obětování výrobků (Astral Offerings)"],
@@ -19,18 +24,13 @@ const UNREAD_BY_SKILL: Record<GameId, string[]> = {
 const MIN_SUPPLIES_MS = 10 * 60_000;
 
 const COMBAT = "S bojem poradí obrazovka Vybavení.";
-const PASSIVE = "Roste na pozadí při jiné činnosti, takže nejde srovnat přes XP za hodinu.";
 /** Proč skill nemá model. */
 const WITHOUT_MODEL: Record<GameId, string> = {
   "MelvorBase:Attack": COMBAT,
   "MelvorBase:Defence": COMBAT,
-  "MelvorBase:Farming": PASSIVE,
   "MelvorBase:Hitpoints": COMBAT,
-  "MelvorBase:Hunting":
-    "Stopování a pasti mají náhodné kroky a opakované pokusy. Výpočet zatím není na čem ověřit.",
   "MelvorBase:Magic": COMBAT,
   "MelvorBase:Prayer": COMBAT,
-  "MelvorBase:Ranching": PASSIVE,
   "MelvorBase:Ranged": COMBAT,
   "MelvorBase:Slayer": "Roste za slayer úkoly. Ty se losují, takže čas odhadnout nejde.",
   "MelvorBase:Strength": COMBAT,
@@ -80,11 +80,13 @@ export function supportedSkills(data: GameData): GameId[] {
 /** Každý skill buď má model, nebo důvod, proč ho nemá. */
 export function skillCoverage(data: GameData): SkillCoverage {
   const supported = supportedSkills(data);
+  const passive = passiveSkills(data);
   const known = new Set([...data.recipes.keys(), ...data.guilds.keys()]);
   return {
     supported,
+    passive,
     unsupported: [...known]
-      .filter((skill) => !supported.includes(skill))
+      .filter((skill) => !supported.includes(skill) && !passive.includes(skill))
       .map((skill) => ({ skill, reason: unsupportedReason(skill) })),
   };
 }

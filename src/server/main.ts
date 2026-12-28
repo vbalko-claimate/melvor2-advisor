@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { GameDataLoader } from "../game-data/index.js";
+import { fileLessonStore } from "../measurement/lesson-store.js";
 import { defaultPaths, findSaves, readSave } from "../save-reader/index.js";
 import { CombatService } from "./combat-service.js";
 import { CombatThread } from "./combat-thread.js";
@@ -12,6 +13,7 @@ const { values } = parseArgs({
   options: {
     port: { type: "string", default: "4280" },
     game: { type: "string", default: paths.gameData },
+    learning: { type: "string", default: paths.lessons },
     "user-data": { type: "string", default: paths.userData },
   },
 });
@@ -21,6 +23,7 @@ const service = new StateService({
   findSaves: () => findSaves(values["user-data"]),
   readSave: (path) => readSave(path),
   loadGameData: () => loader.load(),
+  lessons: fileLessonStore(values.learning),
 });
 await service.start();
 

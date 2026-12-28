@@ -30,7 +30,7 @@ import {
   resistance,
   spellMaxHit,
 } from "./combat.js";
-import { clamp } from "./pace.js";
+import { clamp } from "./numbers.js";
 import { statLabel } from "./stat-labels.js";
 
 export const COMBAT = "MelvorBase:Combat" as GameId;

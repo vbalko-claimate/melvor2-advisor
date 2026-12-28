@@ -3,8 +3,11 @@ import type { Diagnostic, GameId, Quantity } from "../contracts/common.js";
 import type {
   BankItem,
   EquippedItem,
+  FarmPlot,
   GameState,
+  HuntedAnimal,
   Loadout,
+  OwnedAnimal,
   QuestProgress,
   SkillState,
   SkillStatistics,
@@ -13,7 +16,11 @@ import type {
   ToolbeltSlot,
 } from "../contracts/game-state.js";
 import type { RawSave } from "../contracts/save.js";
-import { levelForExperience, techniqueLevelForExperience } from "./experience.js";
+import {
+  journalLevelForExperience,
+  levelForExperience,
+  techniqueLevelForExperience,
+} from "./experience.js";
 
 const BANK = "MelvorBase:Bank";
 const COMBAT = "MelvorBase:Combat";
@@ -24,6 +31,11 @@ const FIREMAKING = "MelvorBase:Firemaking";
 const AGILITY = "MelvorBase:Agility";
 const SLAYER = "MelvorBase:Slayer";
 const QUESTS = "MelvorBase:Quests";
+const HUNTING = "MelvorBase:Hunting";
+const FARMING = "MelvorBase:Farming";
+const RANCHING = "MelvorBase:Ranching";
+/** Hra na pozadí počítá čas v tikách. */
+const TICKS_PER_SECOND = 60;
 
 /** Převede surový save na stav postavy. Chyba jedné komponenty nezastaví ostatní. */
 export function decodeState(save: RawSave, readDiagnostics: readonly Diagnostic[] = []): GameState {
@@ -92,6 +104,8 @@ export function decodeState(save: RawSave, readDiagnostics: readonly Diagnostic[
     completedGuildTasks.push(...decodeOptional(name, "MasteryGuild", readGuildTasks, []));
   }
 
+  const journal = decodeOptional(HUNTING, "Journal", readJournal, []);
+  const hunts = decodeOptional(HUNTING, "Action", readHunts, []);
   const gear = decode(COMBAT, "Equipment", readEquipment, { equipment: [], loadouts: [] });
 
   return {
@@ -119,6 +133,18 @@ export function decodeState(save: RawSave, readDiagnostics: readonly Diagnostic[
     quests: decodeOptional(QUESTS, "Quests", readQuests, []),
     bonfireLit: decodeOptional(FIREMAKING, "Bonfire", readBonfire, null),
     statistics,
+    hunting: journal.map(({ animal, journalLevel }) => {
+      const hunt = hunts.find((entry) => entry.animal === animal);
+      return {
+        animal,
+        journalLevel,
+        trap: hunt?.trap ?? null,
+        usesBait: hunt?.usesBait ?? false,
+      };
+    }),
+    farmPlots: decodeOptional(FARMING, "Passive", (r) => readPlots(r, save.header.savedAt), []),
+    ranchAnimals: decodeOptional(RANCHING, "Passive", readRanch, []),
+    corrections: [],
     activeAction: save.active
       ? { entity: gameId(save.active.entity), name: save.header.actionName, recipe: null }
       : null,
@@ -371,6 +397,82 @@ function readBonfire(reader: BinaryReader): boolean | null {
   if (reader.uint8() !== 0) reader.string(); // Vybraný oheň.
   const unlit = [...flags, ...reader.rest()].every((byte) => byte === 0);
   return unlit ? false : null;
+}
+
+function readJournal(reader: BinaryReader): Pick<HuntedAnimal, "animal" | "journalLevel">[] {
+  const journal = repeat(reader.count(), () => {
+    const animal = gameId(reader.string());
+    const data = new BinaryReader(reader.bytes(reader.count()));
+    data.uint8(); // Objevené zvíře.
+    return { animal, journalLevel: journalLevelForExperience(data.float64()) };
+  });
+  reader.rest(); // Nalezené vzácné druhy.
+  return journal;
+}
+
+function readHunts(reader: BinaryReader): Omit<HuntedAnimal, "journalLevel">[] {
+  reader.bytes(14); // Stav akce a časovač.
+  const hunts = repeat(reader.count(), () => {
+    const animal = gameId(reader.string());
+    const data = new BinaryReader(reader.bytes(reader.count()));
+    data.bytes(12); // Fáze, hotové kroky a potřebné kroky.
+    const trap = data.uint8() !== 0 ? gameId(data.string()) : null;
+    data.bytes(2); // Příznaky rozběhnutého lovu.
+    data.int32(); // Nezdary v rozběhnutém lovu.
+    return { animal, trap, usesBait: data.uint8() !== 0 };
+  });
+  reader.rest(); // Vybrané zvíře a lokace.
+  return hunts;
+}
+
+const PLOT_STATUS: Record<number, FarmPlot["status"]> = { 1: "empty", 2: "growing", 3: "ready" };
+
+function readPlots(reader: BinaryReader, savedAt: string): FarmPlot[] {
+  if (reader.uint8() !== 0) reader.string(); // Vybraná kategorie.
+  const now = reader.int64AsNumber();
+  return repeat(reader.count(), () => {
+    const plot = gameId(reader.string());
+    const data = new BinaryReader(reader.bytes(reader.count()));
+    data.bytes(5); // Zálivka a nevyužité číslo.
+    const optionalId = () => (data.uint8() !== 0 ? gameId(data.string()) : null);
+    const selected = optionalId();
+    optionalId(); // Hnojivo a hnojivo pro další setbu.
+    optionalId();
+    const state = data.int32();
+    if (state === 0) return []; // Nekoupený záhon.
+    const status = PLOT_STATUS[state];
+    if (!status) throw new BinaryReadError("Záhon má neznámý stav.");
+    const crop = status === "empty" ? selected : gameId(data.string());
+    if (status !== "growing") return [{ plot, crop, status, readyAt: null }];
+    data.bytes(9); // Časovač a jeho celková délka.
+    const left = Math.max(0, data.int64AsNumber() - now) / TICKS_PER_SECOND;
+    return [{ plot, crop, status, readyAt: later(savedAt, left * 1000) }];
+  }).flat();
+}
+
+const later = (time: string, ms: number): string =>
+  new Date(Date.parse(time) + Math.round(ms)).toISOString();
+
+function readRanch(reader: BinaryReader): OwnedAnimal[] {
+  reader.bytes(61); // Časovače krmení a údržby a nastavení.
+  reader.int64AsNumber(); // Herní čas.
+  const animals = repeat(reader.count(), () => {
+    reader.string(); // Pozemek.
+    const land = new BinaryReader(reader.bytes(reader.count()));
+    land.uint8(); // Koupený pozemek.
+    if (land.uint8() === 0) return [];
+    land.string(); // Ohrada.
+    const enclosure = new BinaryReader(land.bytes(land.count()));
+    enclosure.bytes(29); // Časovač údržby a její stav.
+    return repeat(enclosure.count(), () => {
+      const animal = gameId(enclosure.string());
+      const data = new BinaryReader(enclosure.bytes(enclosure.count()));
+      data.bytes(30); // Spokojenost a její násobky.
+      return { animal, variant: gameId(data.string()) };
+    });
+  });
+  reader.rest(); // Odemčené druhy a poslední ohrady.
+  return animals.flat();
 }
 
 function readBait(reader: BinaryReader): GameId | null {

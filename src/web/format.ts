@@ -13,13 +13,21 @@ const signed = new Intl.NumberFormat("cs-CZ", {
 export const formatNumber = (value: number): string => number.format(value);
 export const formatDecimal = (value: number): string => decimal.format(value);
 
-const PLAIN_STATS = new Set(["FlatDifficulty", "FlatPerception", "FlatProficiency", "FlatStealth"]);
+const PLAIN_STATS = new Set([
+  "FlatDifficulty",
+  "FlatPerception",
+  "FlatProficiency",
+  "FlatStealth",
+  "FlatTrackingSteps",
+]);
+/** Procentní body, které hra ukládá jako celé číslo. */
+const POINT_STATS = new Set(["FlatDiseaseProtection", "FlatPestProtection"]);
 
 /** Bonus se znaménkem v jednotce, kterou stat má. */
 export function formatBonus(stat: string, value: number): string {
-  if (stat === "FlatInterval" || stat === "FlatMaxInterval")
-    return `${signed.format(value / 1000)} s`;
+  if (/^Flat.*Interval$/.test(stat)) return `${signed.format(value / 1000)} s`;
   if (stat === "IngredientValue") return `${signed.format(value)} GP`;
+  if (POINT_STATS.has(stat)) return `${signed.format(value)} %`;
   if (PLAIN_STATS.has(stat)) return signed.format(value);
   if (stat === "FlatMaxHealth" || stat.endsWith("Quantity")) return signed.format(value);
   return `${signed.format(value * 100)} %`;

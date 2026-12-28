@@ -9,16 +9,19 @@ import type {
   CombatArea,
   CombatRules,
   CombatStyleRules,
+  Crop,
   CurrencyReward,
   DamageRatings,
   Distraction,
   Dungeon,
   Enemy,
   EquipmentInfo,
+  FarmingRules,
   GameData,
   Guild,
   GuildCondition,
   GuildTask,
+  Hunt,
   Item,
   ItemOffer,
   ItemOrigin,
@@ -30,6 +33,8 @@ import type {
   ProductGroup,
   Quest,
   QuestGoal,
+  RanchAnimal,
+  RanchingRules,
   Recipe,
   RecipeKind,
   Requirement,
@@ -54,7 +59,17 @@ const SKILLS: readonly { skill: string; type: string; kind: RecipeKind }[] = [
   { skill: "Firemaking", type: "FiremakingRecipe", kind: "firemaking" },
   { skill: "Thieving", type: "ThievingRecipe", kind: "thieving" },
   { skill: "Astrology", type: "AstrologyConstellation", kind: "astrology" },
+  { skill: "Hunting", type: "HuntingAnimal", kind: "hunting" },
 ];
+
+/** Zástup ve zdrojových datech za konkrétní zvíře nebo záhon. */
+const PLACEHOLDER = "Placeholder:Placeholder";
+
+/** Kde má skill seznam svých akcí, když ne v `Recipes`. */
+const RECIPE_LISTS: Partial<Record<RecipeKind, string>> = {
+  astrology: "Constellations",
+  hunting: "Animals",
+};
 
 /** Kolik lahviček dá jeden uvařený kotlík. */
 const BOTTLES_PER_BREW = 10;
@@ -90,17 +105,20 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
     return result;
   }
 
+  let huntingLocations: Map<GameId, { surveyMs: number; requirements: Requirement[] }> | undefined;
+  let species: Map<GameId, Source> | undefined;
   const recipes = new Map<GameId, ReadonlyMap<GameId, Recipe>>();
   for (const { skill: name, type, kind } of SKILLS) {
     const skill = gameId(`${namespace}:${name}`);
     const entity = config.optional(skill);
     if (!entity) continue;
-    const listed = entity.objects(kind === "astrology" ? "Constellations" : "Recipes");
+    const listed = entity.objects(RECIPE_LISTS[kind] ?? "Recipes");
     const allowed = new Set(listed.map((entry) => entry.string("Id")));
     const own = new Map<GameId, Recipe>();
+    const readOwn = kind === "hunting" ? readAnimal : readRecipe;
     for (const source of objects.objects(type)) {
       if (!allowed.has(`${namespace}:${source.string("Id")}`)) continue;
-      const recipe = convert(type, source, (id) => readRecipe(source, id, skill, kind));
+      const recipe = convert(type, source, (id) => readOwn(source, id, skill, kind));
       if (!recipe) continue;
       own.set(recipe.id, recipe);
       if (source.objects("Products").some((product) => product.number("Chance") > 1)) {
@@ -139,6 +157,92 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
     recipes.set(agility, own);
   }
 
+  function readAnimal(source: Source, id: GameId, skill: GameId): Recipe {
+    huntingLocations ??= collect("HuntingLocation", (location) => ({
+      surveyMs: location.number("BaseSurveyInterval"),
+      requirements: [
+        ...readRequirements(location),
+        ...readRequirements(location, "DisplayRequirements"),
+      ],
+    }));
+    const place = huntingLocations.get(ref(source, "Location"));
+    if (!place) throw new SourceShapeError("Location: neznámá lokace");
+    species ??= collect("HuntingAnimalSpecies", (entry) => entry);
+    const recipe = readRecipe(source, id, skill, "hunting");
+    return {
+      ...recipe,
+      hunt: readHunt(source, place.surveyMs),
+      products: [...recipe.products, ...readSpeciesProducts(source, species)],
+      requirements: [...recipe.requirements, ...place.requirements],
+    };
+  }
+
+  function readFarming(): FarmingRules {
+    const skill = gameId(`${namespace}:Farming`);
+    const categories = collect("FarmingCategory", (source, id) => ({
+      id,
+      name: source.string("DisplayName"),
+      watering: source.isTrue("CanWater") ? readTemplate(source, "WateringModifierTemplate") : [],
+    }));
+    const categorySources = collect("FarmingCategory", (source) => source);
+    return {
+      categories,
+      plots: collect("FarmingPlot", (source, id) => ({
+        id,
+        name: source.string("DisplayName"),
+        category: ref(source, "Category"),
+      })),
+      crops: collect("FarmingRecipe", (source, id): Crop => {
+        const category = categorySources.get(ref(source, "Category"));
+        if (!category) throw new SourceShapeError("Category: neznámá kategorie");
+        const loss = (name: string, attracts: string) => {
+          const applies = source.has(attracts) ? source : category;
+          if (!applies.isTrue(attracts)) return 0;
+          return source.number(name) + category.number(name);
+        };
+        return {
+          recipe: readRecipe(source, id, skill, "farming"),
+          regrows: source.number("Regrows"),
+          regrowMs: source.number("RegrowInterval"),
+          disease: loss("DiseaseValueAdjuster", "AttractsDisease"),
+          pests: loss("PestValueAdjuster", "AttractsPests"),
+        };
+      }),
+    };
+  }
+
+  function readRanching(): RanchingRules {
+    const skill = gameId(`${namespace}:Ranching`);
+    return {
+      animals: collect("RanchingAnimal", (source, id): RanchAnimal => {
+        const price = source.optional("PurchaseCosts");
+        return {
+          recipe: readRecipe(source, id, skill, "ranching"),
+          child: ref(source, "BaseVariant"),
+          matureMs: source.number("BaseVariantInterval"),
+          lifespanMs: source.number("LifespanInterval"),
+          price: price ? readQuantities(price) : [],
+        };
+      }),
+      variants: collect("RanchingAnimalVariant", (source, id) => ({
+        id,
+        name: source.string("DisplayName"),
+        modifiers: readTemplate(source, "SelfBonuses"),
+      })),
+      enclosures: [
+        ...collect("RanchingEnclosure", (source, id) => ({
+          id,
+          animals: source.strings("Animals").map(gameId),
+          limit: source.number("AnimalLimit"),
+          requirements: [
+            ...readRequirements(source),
+            ...readRequirements(source, "DisplayRequirements"),
+          ],
+        })).values(),
+      ],
+    };
+  }
+
   /** Vzácný druh se občas chytí místo běžného zvířete a dá něco navíc. */
   function readRareSpecies(): ItemOrigin[] {
     const species = collect("HuntingAnimalSpecies", (source) => source);
@@ -149,7 +253,8 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
       return options.flatMap((entry) => {
         const id = ref(entry, "Species");
         const own = species.get(id);
-        if (!own) return [];
+        // Druhy bez vlastních podmínek už jsou mezi produkty zvířete.
+        if (!own || readRequirements(own).length === 0) return [];
         const share = (chance * entry.number("Weight")) / total;
         return {
           type: "gather",
@@ -315,6 +420,14 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
     })),
     distractions: readDistractions(),
     guilds: readGuilds(),
+    journalBonuses: [
+      ...collect("HuntingJournalBonus", (source) => ({
+        level: source.number("UnlockLevel"),
+        modifiers: readTemplate(source, "JournalModifierTemplate"),
+      })).values(),
+    ],
+    farming: readFarming(),
+    ranching: readRanching(),
     diagnostics,
   };
 }
@@ -327,6 +440,7 @@ function readItem(source: Source, id: GameId): Item {
   const bait = capabilities?.optional("MelvorBase:FishingBait");
   const edible = capabilities?.optional("MelvorBase:Food");
   const food = edible?.optional("Bonuses");
+  const trap = capabilities?.optional("MelvorBase:HuntingTrap");
   const price = source.optional("SellsFor");
   return {
     id,
@@ -344,6 +458,13 @@ function readItem(source: Source, id: GameId): Item {
     bait: bait ? readBonuses(bait.optional("Bonuses")) : null,
     food: food ? readBonuses(food.optional("Modifiers")) : null,
     healing: edible?.number("BaseHealing") ?? null,
+    trap: trap
+      ? {
+          type: ref(trap, "TrapType"),
+          bonuses: readTemplate(trap, "TrapBonuses"),
+          failBonuses: readTemplate(trap, "FailBonuses"),
+        }
+      : null,
   };
 }
 
@@ -428,6 +549,12 @@ function readGuildCondition(
         skill: ref(data.object("Component"), "Entity"),
         level: data.number("Level"),
       };
+    case "MelvorBase:HuntingMaxLevelAnimals":
+      return {
+        type: "journalCount",
+        count: data.number("Count"),
+        level: data.number("Level"),
+      };
     case "MelvorBase:PetUnlocked":
       return { type: "pet", skill: ref(data.object("Component"), "Entity") };
     default:
@@ -469,7 +596,11 @@ function readRecipe(source: Source, id: GameId, skill: GameId, kind: RecipeKind)
   const steps = source.has(stepsKey) ? source.number(stepsKey) : 0;
   return {
     id,
-    name: source.string("DisplayName"),
+    // Jen zvířata v Ranchingu mají jednotné a množné číslo.
+    name:
+      kind === "ranching"
+        ? source.object("DisplayName").string("Singular")
+        : source.string("DisplayName"),
     skill,
     kind,
     category: optionalRef(source, "Category"),
@@ -492,7 +623,66 @@ function readRecipe(source: Source, id: GameId, skill: GameId, kind: RecipeKind)
     nodeHealth: kind === "woodcutting" ? source.number("BaseMaxHealth") : null,
     difficulty: readDifficulty(source, kind),
     obstacles: [],
+    hunt: null,
   };
+}
+
+/** Bonusy zapsané přímo jako seznam. Zástupný cíl v nich znamená „tohle zvíře nebo záhon“. */
+function readTemplate(source: Source, key: string): Modifier[] {
+  return source.objects(key).map((entry) => {
+    const modifier = readComponentModifier(entry);
+    const origin = entry.optional("FromContext")?.optional("Data");
+    const narrowed = origin?.keys().some((key) => key !== "Component" && origin.has(key));
+    // Původ „z téhle akce“ bez dalšího omezení platí u vlastních bonusů vždy.
+    const plain = origin && !narrowed && !entry.has("Condition") && !entry.has("Scaling");
+    return {
+      ...modifier,
+      ...(plain && { unsupportedCondition: false }),
+      scope: modifier.scope.filter(({ id }) => id !== PLACEHOLDER),
+    };
+  });
+}
+
+function readHunt(source: Source, surveyMs: number): Hunt {
+  const range = (name: string) => ({
+    min: source.number(`BaseMin${name}`),
+    max: source.number(`BaseMax${name}`),
+  });
+  const bait = optionalRef(source, "PreferredBait");
+  return {
+    surveyMs,
+    trackChance: source.number("BaseTrackSuccessChance"),
+    steps: range("TrackingSteps"),
+    trackMs: range("TrackInterval"),
+    trapMs: range("TrapInterval"),
+    trapChance: source.number("BaseTrapSuccessChance"),
+    rareChance: source.number("BaseRareSpeciesChance"),
+    tool: optionalRef(source, "Tool"),
+    trapType: ref(source, "TrapType"),
+    bait: bait && { item: bait, modifiers: readTemplate(source, "BaitModifierTemplate") },
+    trapless: source.isTrue("EnableTrapless")
+      ? {
+          requirements: readRequirements(source, "TraplessRequirements"),
+          modifiers: readTemplate(source, "TraplessBonuses"),
+        }
+      : null,
+    hasJournal: source.isTrue("LogToJournal"),
+  };
+}
+
+/** Šance je už za celý lov, tedy včetně toho, že se vzácný druh objeví. */
+function readSpeciesProducts(source: Source, species: ReadonlyMap<GameId, Source>): Product[] {
+  const options = source.objects("RareSpecies");
+  const total = options.reduce((sum, entry) => sum + entry.number("Weight"), 0);
+  return options.flatMap((entry) => {
+    const own = species.get(ref(entry, "Species"));
+    if (!own || readRequirements(own).length > 0) return [];
+    const share = (source.number("BaseRareSpeciesChance") * entry.number("Weight")) / total;
+    return own.objects("ExtraProducts").map((product) => {
+      const { chance, ...rest } = chanceProduct(product, "completion", "species");
+      return { ...rest, chance: chance * share };
+    });
+  });
 }
 
 function readDifficulty(source: Source, kind: RecipeKind): number | null {
@@ -544,12 +734,18 @@ function readCourse(
     nodeHealth: null,
     difficulty: null,
     obstacles: own,
+    hunt: null,
   };
 }
 
 function readInterval(source: Source, kind: RecipeKind): Recipe["intervalMs"] {
   if (kind === "fishing") {
     return { min: source.number("BaseMinInterval"), max: source.number("BaseMaxInterval") };
+  }
+  if (kind === "hunting") return { min: 0, max: 0 }; // Délku fází drží `hunt`.
+  if (kind === "ranching") {
+    const interval = source.number("ProductInterval");
+    return { min: interval, max: interval };
   }
   const phases = readBrewing(source, kind);
   const interval = phases
@@ -570,6 +766,8 @@ function readBrewing(source: Source, kind: RecipeKind): Recipe["brewing"] {
 }
 
 function readIngredients(source: Source): Quantity[] {
+  // Zvíře v Ranchingu místo surovin žere.
+  if (source.has("ProductInterval")) return source.objects("Eats").map((e) => quantity(e, "Item"));
   const ingredients = source.optional("Ingredients");
   return ingredients ? readQuantities(ingredients) : [];
 }
@@ -620,6 +818,17 @@ function readProducts(source: Source, kind: RecipeKind): Product[] {
         ...dropTable(source.objects("RareDropTable"), source.number("BaseRareLootChance"), "rare"),
         ...dropTable(source.objects("CompletionDropTable"), 1),
       ];
+    case "farming": {
+      const product = source.optional("Product");
+      return product ? [fixedProduct(product, 1, "completion", "main")] : [];
+    }
+    case "ranching":
+      return source.objects("Products").map((p) => fixedProduct(p, 1, "completion", "main"));
+    case "hunting":
+      return [
+        ...source.objects("Products").map((p) => chanceProduct(p, "completion", "main")),
+        ...source.objects("SurveyingProducts").map((p) => chanceProduct(p, "completion", "survey")),
+      ];
     default:
       return source.objects("Products").map((p) => chanceProduct(p, "completion", "main"));
   }
@@ -638,7 +847,6 @@ const ORIGINS = [
   { type: "FarmingRecipe", skill: "Farming" },
   { type: "GrainMillRecipe", skill: "Farming" },
   { type: "RanchingAnimal", skill: "Ranching" },
-  { type: "HuntingAnimal", skill: "Hunting" },
 ] as const;
 
 function readOrigin(source: Source, id: GameId, skill: GameId): ItemOrigin {

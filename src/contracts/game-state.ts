@@ -44,6 +44,13 @@ export interface GameState {
   /** Oheň z Firemakingu. Null, pokud to ze savu nejde určit. */
   bonfireLit: boolean | null;
   statistics: SkillStatistics[];
+  /** Deník a výbava ke každému zvířeti v Huntingu. */
+  hunting: HuntedAnimal[];
+  /** Vlastní záhony. */
+  farmPlots: FarmPlot[];
+  ranchAnimals: OwnedAnimal[];
+  /** Opravy výpočtu naučené z měření. Ze savu nepocházejí, doplní je server. */
+  corrections: Correction[];
   /** Null, pokud nic neběží nebo se akci nepodařilo určit. */
   activeAction: ActiveAction | null;
   /** Části, které se nepodařilo přečíst. Prázdné pole znamená úplné čtení. */
@@ -125,4 +132,37 @@ export interface ActiveAction {
   name: string;
   /** Null, dokud se název nedohledá v herních datech. */
   recipe: GameId | null;
+}
+
+export interface HuntedAnimal {
+  animal: GameId;
+  /** Level v deníku zvířete. */
+  journalLevel: number;
+  /** Vybraná past. */
+  trap: GameId | null;
+  usesBait: boolean;
+}
+
+export interface FarmPlot {
+  plot: GameId;
+  /** Co na záhonu roste nebo dozrálo. U prázdného naposledy vybraná plodina. */
+  crop: GameId | null;
+  status: "empty" | "growing" | "ready";
+  /** Kdy plodina dozraje. Jen u rostoucí. */
+  readyAt: IsoDateTime | null;
+}
+
+export interface OwnedAnimal {
+  animal: GameId;
+  variant: GameId;
+}
+
+/** O kolik se skutečné XP za hodinu liší od výpočtu. */
+export interface Correction {
+  skill: GameId;
+  /** Null platí pro všechny akce skillu bez vlastní opravy. */
+  recipe: GameId | null;
+  factor: number;
+  /** Z kolika dokončených akcí oprava vychází. */
+  completions: number;
 }

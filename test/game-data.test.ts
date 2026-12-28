@@ -135,13 +135,13 @@ describe("normalizeGameData", () => {
           Products: [{ Item: id("Junk"), Quantity: 2, Chance: 0.5 }],
           RareSpecies: [{ Species: id("Dream"), Weight: 1 }],
           BaseRareSpeciesChance: 0.1,
-          Requirements: [level("Hunting", 5)],
         },
       ],
       HuntingAnimalSpecies: [
         {
           Id: "Dream",
           DisplayName: "Dream",
+          Requirements: [level("Hunting", 5)],
           ExtraProducts: [{ Item: id("Fish"), Quantity: 2, Chance: 1 }],
         },
       ],
@@ -204,7 +204,6 @@ describe("normalizeGameData", () => {
     };
     const read = normalizeGameData({ ...source, Objects: objects }, "test");
     expect(read.origins.map(({ id: own, products }) => [own, products])).toEqual([
-      [id("Bird"), [{ id: id("Junk"), quantity: 1 }]],
       [id("Dream"), [{ id: id("Fish"), quantity: 0.2 }]],
       [
         id("Chest"),

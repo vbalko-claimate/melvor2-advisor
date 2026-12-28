@@ -1,6 +1,8 @@
 import type { GameId } from "../contracts/common.js";
 import type { BonusSource, Recipe, RecipeKind } from "../contracts/game-data.js";
 import type { RecipeBonuses } from "./bonuses.js";
+import { type HuntSetup, huntingPace } from "./hunting.js";
+import { clamp, floor } from "./numbers.js";
 
 export interface Pace {
   msPerCompletion: number;
@@ -9,6 +11,8 @@ export interface Pace {
   successChance: number;
   /** Násobek XP, např. za roztříštěný kámen. */
   experienceFactor?: number;
+  /** Kolikrát se průměrně hledají stopy. Jen v Huntingu. */
+  surveysPerCompletion?: number;
 }
 
 export interface PaceContext {
@@ -16,6 +20,8 @@ export interface PaceContext {
   level: number;
   techniqueLevel: (technique: GameId) => number;
   techniques: ReadonlyMap<GameId, BonusSource>;
+  /** Past, návnada a deník. Null mimo Hunting. */
+  hunt: HuntSetup | null;
 }
 
 type PaceModel = (recipe: Recipe, bonuses: RecipeBonuses, context: PaceContext) => Pace;
@@ -40,6 +46,7 @@ const MODELS: Partial<Record<RecipeKind, PaceModel>> = {
   astrology: fixedPace,
   agility: agilityPace,
   herblore: herblorePace,
+  hunting: huntPace,
 };
 
 /** Model rychlosti, nebo undefined pro akce, které appka spočítat neumí. */
@@ -109,12 +116,15 @@ function fishingPace(recipe: Recipe, bonuses: RecipeBonuses): Pace {
 function artisanPace(recipe: Recipe, bonuses: RecipeBonuses): Pace {
   const skip = clamp(bonuses.sum("SkipStepChance"));
   const steps = Math.max(1, (recipe.steps ?? 1) + bonuses.sum("FlatSteps"));
-  const outcomes: Outcome[] = [
+  return craftingPace(stepsWithSkip(steps, skip), recipe, bonuses);
+}
+
+/** Průměrný počet kroků, když krok může další přeskočit. */
+const stepsWithSkip = (steps: number, skip: number): number =>
+  expectedHits(steps, [
     [skip, 2],
     [1 - skip, 1],
-  ];
-  return craftingPace(expectedHits(steps, outcomes), recipe, bonuses);
-}
+  ]);
 
 /** Pokus trvá vždy stejně, spálené jídlo nedá nic. */
 function cookingPace(recipe: Recipe, bonuses: RecipeBonuses, { level }: PaceContext): Pace {
@@ -193,6 +203,11 @@ function agilityPace(recipe: Recipe, bonuses: RecipeBonuses, context: PaceContex
   return { hitsPerCompletion: 1, msPerCompletion, successChance: 1 };
 }
 
+function huntPace(_recipe: Recipe, bonuses: RecipeBonuses, { hunt }: PaceContext): Pace {
+  if (!hunt) throw new Error("Lovu chybí výbava.");
+  return huntingPace(hunt, bonuses, stepsWithSkip);
+}
+
 /** Pevné zkrácení se přičítá před procenty. */
 function paceOf(hits: number, recipe: Recipe, bonuses: RecipeBonuses): Pace {
   const flat = recipe.intervalMs.min + bonuses.sum("FlatInterval");
@@ -210,9 +225,6 @@ function paceFor(hits: number, intervalMs: number): Pace {
   return { hitsPerCompletion: hits, msPerCompletion: hits * interval, successChance: 1 };
 }
 
-/** Hra zaokrouhluje dolů. Tolerance chrání před nepřesností součtu zlomků. */
-const floor = (value: number): number => Math.max(0, Math.floor(value + 1e-9));
-
 /** Šance a kolik dílů při ní zásah ubere. */
 type Outcome = [chance: number, damage: number];
 
@@ -228,5 +240,3 @@ function expectedHits(amount: number, outcomes: readonly Outcome[]): number {
   }
   return hits[amount] ?? 1;
 }
-
-export const clamp = (chance: number): number => Math.min(1, Math.max(0, chance));

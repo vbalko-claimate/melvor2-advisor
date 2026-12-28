@@ -4,7 +4,7 @@ import type { Attack, CombatArea, GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import type { BonusPool } from "./bonuses.js";
 import { type Matched, matchFighters, type ReadyFighter } from "./fighters.js";
-import { clamp } from "./pace.js";
+import { clamp } from "./numbers.js";
 
 /** Víc soubojů už průměr skoro nezpřesní. */
 const MAX_FIGHTS = 4000;

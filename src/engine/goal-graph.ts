@@ -12,13 +12,14 @@ import type {
   StatisticCondition,
 } from "../contracts/game-data.js";
 import type { GameState, QuestProgress } from "../contracts/game-state.js";
-import { MAX_LEVEL } from "../save-reader/experience.js";
+import { experienceForLevel, MAX_LEVEL } from "../save-reader/experience.js";
 import { Acquirer } from "./acquisition.js";
 import { production } from "./action-advice.js";
 import { type BonusPool, collectBonuses } from "./bonuses.js";
 import type { Scout } from "./enemies.js";
 import { findArea } from "./fight.js";
 import { enemyName, itemName, plainName } from "./names.js";
+import { passiveAdvice } from "./passive.js";
 import { checkRequirements, statisticValue } from "./requirements.js";
 import { canSustain, skillAdvice, supportedSkills, unsupportedReason } from "./skill-advice.js";
 import { Trainer } from "./training.js";
@@ -29,6 +30,7 @@ const ENEMY_LIMIT = 4;
 const HITPOINTS: GameId = "MelvorBase:Hitpoints";
 const GOLD: GameId = "MelvorBase:GoldPieces";
 const SLAYER_COINS: GameId = "MelvorBase:SlayerCoins";
+const FARMING: GameId = "MelvorBase:Farming";
 const COMBAT_SKILL: GameId = "MelvorBase:Combat";
 const HERBLORE: GameId = "MelvorBase:Herblore";
 const ENEMY_KILLED: GameId = "MelvorBase:CombatEnemyKilled";
@@ -117,6 +119,7 @@ export class GoalGraph {
   readonly #builders = new Map<string, () => GoalNode>();
   readonly #recipes = new Map<GameId, Recipe[]>();
   readonly #pools = new Map<GameId, BonusPool>();
+  #crops: ReadonlyMap<GameId, number> | null = null;
   readonly #made = new Map<Recipe, Omit<Route, "yields"> & { products: Quantity[] }>();
   readonly #quests = new Set<GameId>();
   /** Nasazení předmětu a co je k němu potřeba. */
@@ -347,11 +350,35 @@ export class GoalGraph {
 
   #training(skill: GameId, level: number): Route {
     const training = this.#trainer.train(skill, level);
-    if (!training) return route({ note: () => unsupportedReason(skill) });
+    if (!training) return route({ note: () => this.#background(skill, level) });
     const phases = training.phases.map(({ action, from }, index) =>
       index === 0 ? action : `od levelu ${from} ${action}`,
     );
     return route({ ms: training.ms, note: () => `Nejrychleji: ${phases.join(", ")}.` });
+  }
+
+  /** Farming a Ranching rostou samy, takže do času cíle nepatří. Stačí říct, kdy to asi bude. */
+  #background(skill: GameId, level: number): string {
+    const passive = passiveAdvice(this.#state, this.#data, skill);
+    if (!passive) return unsupportedReason(skill);
+    const experience = this.#state.skills.find(({ id }) => id === skill)?.experience ?? 0;
+    const missing = Math.max(0, experienceForLevel(level) - experience);
+    const { runningXpPerHour: speed } = passive;
+    if (speed <= 0) return "Roste na pozadí, ale teď tam nic neběží.";
+    const hours = Math.ceil(missing / speed);
+    return `Roste na pozadí. Tím, co tam běží teď, to potrvá asi ${count(hours)} h.`;
+  }
+
+  /** Jak dlouho na pozadí roste jedna úroda. */
+  #growth(id: GameId, skill: GameId | null): string {
+    if (skill !== FARMING) return "";
+    this.#crops ??= new Map(
+      passiveAdvice(this.#state, this.#data, skill)?.groups.flatMap(({ options }) =>
+        options.map((option) => [option.id, option.growMs] as const),
+      ),
+    );
+    const ms = this.#crops.get(id);
+    return ms ? ` Jedna úroda roste na pozadí ${count(ms / HOUR)} h.` : "";
   }
 
   #equip(
@@ -595,7 +622,7 @@ export class GoalGraph {
           note: (runs) =>
             chest
               ? `Otevři truhlu ${origin.name}, v průměru ${count(runs)}×.`
-              : `${plainName(origin.skill ?? COMBAT_SKILL)}: ${origin.name}.`,
+              : `${plainName(origin.skill ?? COMBAT_SKILL)}: ${origin.name}.${this.#growth(origin.id, origin.skill)}`,
         }),
       ];
     });

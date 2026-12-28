@@ -47,6 +47,7 @@ export const gear = (
   bait: null,
   food: null,
   healing: null,
+  trap: null,
   equipment: {
     type: id(type),
     occupiesSlots: [],

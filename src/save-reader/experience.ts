@@ -16,6 +16,21 @@ function buildThresholds(): number[] {
 /** Techniky v Agility mají vlastní, strmější křivku a nižší strop. */
 export const MAX_TECHNIQUE_LEVEL = 40;
 
+/** Deník zvířete v Huntingu má vlastní křivku. */
+const MAX_JOURNAL_LEVEL = 25;
+
+function experienceForJournalLevel(level: number): number {
+  const first = 2 ** (1 / 7);
+  const growth = (100 * (2 ** (level / 3.5) - first)) / (first - 1);
+  return Math.floor((level * level - level + growth) / 12);
+}
+
+export function journalLevelForExperience(experience: number): number {
+  let level = 1;
+  while (level < MAX_JOURNAL_LEVEL && experience >= experienceForJournalLevel(level + 1)) level++;
+  return level;
+}
+
 /** Souhlasí s hodností v guildě v historii savů, viz docs/03-design-plan.md. */
 export function experienceForTechniqueLevel(level: number): number {
   const first = 2 ** (4 / 13);

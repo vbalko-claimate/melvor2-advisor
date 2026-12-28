@@ -57,6 +57,7 @@ const recipe = (kind: Recipe["kind"], name: string, changes: Partial<Recipe> = {
   difficulty: null,
   brewing: null,
   obstacles: [],
+  hunt: null,
   ...changes,
 });
 
