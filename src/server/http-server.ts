@@ -5,8 +5,9 @@ import type { SkillMetric } from "../contracts/advice.js";
 import type { ApiErrorCode, ApiResponse, ApiRoutes, ItemSummary } from "../contracts/api.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
+import { nextSteps } from "../engine/next-steps.js";
 import { skillAdvice, supportedSkills } from "../engine/skill-advice.js";
-import { applyMeasurements } from "../measurement/apply-measurements.js";
+import { applyMeasurements, checkAction } from "../measurement/apply-measurements.js";
 import type { StateLookup, StateService } from "./state-service.js";
 
 export const HOST = "127.0.0.1";
@@ -84,6 +85,18 @@ async function handle(
     }
     case "/api/items":
       return sendData(response, itemSummaries(service), null);
+    case "/api/advice/next": {
+      const state = readyState(service.lookup(character));
+      const excludedSkills = url.searchParams.getAll("exclude");
+      if (!excludedSkills.every(isGameId)) {
+        throw new ApiError("INVALID_REQUEST", "Vyřazený skill nemá platné ID.");
+      }
+      const measurements = service.measurements(state.characterId);
+      const steps: ApiRoutes["GET /api/advice/next"] = nextSteps(state, readyGameData(service), {
+        excludedSkills,
+      }).map((step) => ({ ...step, action: checkAction(step.action, measurements) }));
+      return sendData(response, steps, state.savedAt);
+    }
     case "/api/advice/skills": {
       const skills: ApiRoutes["GET /api/advice/skills"] = supportedSkills(readyGameData(service));
       return sendData(response, skills, null);

@@ -121,6 +121,8 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - `consumedTool` označí akci, která spotřebovává nasazený nástroj, např. Fallen Star. Hlavní radou být nemůže.
 - Měření bere čas z počítadla hry, ne z hodin. Úseky delší než 60 s, se změnou akce nebo se změnou bonusů vynechá. Žije jen v paměti serveru.
 - Odchylka nad 10 % při aspoň 200 dokončeních změní `confidence` na `estimate`, spočtené číslo ale ne.
+- `NextStep.estimatedMs` je čas do `targetLevel`. Když je `targetLevel` `null`, je to doba, na kterou vystačí suroviny.
+- Vyřazené skilly si pamatuje prohlížeč a posílá je v parametru `exclude`. Server ani save se nemění.
 - Při shodě rozhoduje `skill`, potom `recipe`, abecedně.
 
 ## C-05 HTTP API

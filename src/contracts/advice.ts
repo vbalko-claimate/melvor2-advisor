@@ -63,10 +63,12 @@ export interface SkillAdvice {
 
 export interface NextStep {
   action: ActionAdvice;
-  reason: "unlock" | "goal" | "supplies" | "lagging";
+  reason: "unlock" | "supplies" | "lagging";
   reasonText: string;
-  /** Null, pokud čas nejde odhadnout. */
-  estimatedMs: DurationMs | null;
+  /** Čas do `targetLevel`, nebo do spotřebování surovin. */
+  estimatedMs: DurationMs;
+  /** Null, pokud suroviny dojdou dřív, než by hráč dosáhl dalšího levelu, nebo o level nejde. */
+  targetLevel: number | null;
   /** Skóre 0–1 podle design plánu. */
   score: number;
 }
@@ -140,8 +142,7 @@ export interface GoalStep {
 }
 
 export interface NextStepOptions {
-  excludedSkills: GameId[];
-  goal: Goal | null;
+  excludedSkills: readonly GameId[];
 }
 
 /** Čisté funkce: stejné vstupy dají vždy stejný výsledek. */

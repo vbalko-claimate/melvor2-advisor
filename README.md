@@ -2,7 +2,7 @@
 
 Lokální rádce pro **Melvor Idle 2**. Přečte aktuální stav postavy ze savu a navrhne, co trénovat, jaké vybavení si vzít a jak se dostat k cíli.
 
-> **Stav:** raný vývoj. V prohlížeči funguje živý přehled postavy a banky a doporučení, co dělat ve sběrných a výrobních skillech a v Cookingu. Ostatní skilly, vybavení a cíle zatím existují jen jako návrh.
+> **Stav:** raný vývoj. V prohlížeči funguje živý přehled postavy a banky a doporučení, co dělat ve sběrných a výrobních skillech a v Cookingu, včetně výběru, který z nich trénovat teď. Ostatní skilly, vybavení a cíle zatím existují jen jako návrh.
 
 ## Vyzkoušení
 

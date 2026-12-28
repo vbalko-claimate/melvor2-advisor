@@ -9,6 +9,7 @@ import type {
 import type { GameId } from "../contracts/common.js";
 import type { Requirement } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
+import { actionTitle } from "./action-title.js";
 import { Breakdown } from "./Breakdown.js";
 import { formatDuration, formatNumber, levelProgress, nameFromId } from "./format.js";
 import { sceneFor } from "./scenes.js";
@@ -19,17 +20,6 @@ import { useSkillAdvice, useSupportedSkills } from "./use-skill-advice.js";
 const UPCOMING_LIMIT = 8;
 
 const METRICS: Record<SkillMetric, string> = { xpPerHour: "XP", gpPerHour: "GP" };
-const VERBS: Record<GameId, string> = {
-  "MelvorBase:Beastcrafting": "Vyráběj",
-  "MelvorBase:Cooking": "Vař",
-  "MelvorBase:Crafting": "Vyráběj",
-  "MelvorBase:Fishing": "Rybař na místě",
-  "MelvorBase:Fletching": "Vyráběj",
-  "MelvorBase:Mining": "Těž",
-  "MelvorBase:Runecrafting": "Vyráběj",
-  "MelvorBase:Smithing": "Kovej",
-  "MelvorBase:Woodcutting": "Kácej",
-};
 
 interface SkillsProps {
   state: GameState;
@@ -163,9 +153,7 @@ function Recommendation({
   return (
     <div className="hero">
       <div>
-        <h1>
-          {VERBS[skill] ?? nameFromId(skill)} {best.name}
-        </h1>
+        <h1>{actionTitle(best)}</h1>
         <p>{reasonFor(best, running, metric)}</p>
         <div className="figures">
           <div>

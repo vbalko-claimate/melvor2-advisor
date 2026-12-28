@@ -51,8 +51,12 @@ export function supportedSkills(data: GameData): GameId[] {
     .map(([skill]) => skill);
 }
 
-function isSustainable({ availability, consumedTool, supplies }: ActionAdvice): boolean {
-  if (availability !== "met" || consumedTool) return false;
+const isSustainable = (action: ActionAdvice): boolean =>
+  action.availability === "met" && canSustain(action);
+
+/** Akce by šla dělat delší dobu, kdyby ji hráč měl odemčenou. */
+export function canSustain({ consumedTool, supplies }: ActionAdvice): boolean {
+  if (consumedTool) return false;
   return !supplies || supplies.lastsForMs >= MIN_SUPPLIES_MS;
 }
 

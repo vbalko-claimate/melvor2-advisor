@@ -78,7 +78,19 @@ Vzorce jsou porovnané s přírůstky XP a herního času mezi zálohami savu. V
 Model přejde na `verified`, až když se od měření liší nejvýše o 10 % ve třech nezávislých úsecích.
 
 ### Výběr skillu (UC-04)
-Skóre skládá čtyři složky v rozsahu 0–1: blízkost odemknutí (0,35), potřeba pro cíl (0,30), zásoby surovin (0,20) a zaostávání (0,15). Váhy jsou výchozí odhad a leží v konfiguraci. Bez cíle se zbylé váhy přepočtou na součet 1. Shodu rozhodne ID skillu.
+Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP. Skóre skládá tři složky v rozsahu 0–1:
+
+| Složka | Váha | Hodnota |
+|---|---|---|
+| Blízké odemknutí | 0,5 | Klesá k nule, když je level 4 hodiny daleko |
+| Zásoby surovin | 0,3 | Plná při zásobách na hodinu a víc |
+| Zaostávání | 0,2 | O kolik je level pod průměrem všech skillů |
+
+- Odemknutí se počítá, jen když akci chybí pouze level, dá aspoň o 10 % víc XP, jsou na ni suroviny a zásoby na současnou akci do toho levelu vystačí.
+- Důvodem je složka, která ke skóre přispěla nejvíc. Skill bez důvodu se nenavrhne.
+- Shodu rozhodne ID skillu. Skill na nejvyšším levelu se vynechá.
+- Váhy jsou výchozí odhad a leží na začátku `src/engine/next-steps.ts`.
+- Potřebu pro cíl přidá T-27.
 
 ### Vybavení (UC-07)
 1. Vyřadit kusy s nesplněnými požadavky.

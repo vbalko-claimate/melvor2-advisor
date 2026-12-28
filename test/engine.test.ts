@@ -10,6 +10,7 @@ import type {
   Requirement,
 } from "../src/contracts/game-data.js";
 import type { GameState } from "../src/contracts/game-state.js";
+import { nextSteps } from "../src/engine/next-steps.js";
 import { checkRequirements, combineStatuses } from "../src/engine/requirements.js";
 import { skillAdvice } from "../src/engine/skill-advice.js";
 import { normalizeGameData } from "../src/game-data/normalize.js";
@@ -368,5 +369,85 @@ describe("skillAdvice", () => {
 
   it("pro skill bez modelu nevrátí nic", () => {
     expect(skillAdvice(stateWith({}), data, id("Agility"), "xpPerHour")).toBeNull();
+  });
+});
+
+describe("nextSteps", () => {
+  const CRAFT = id("Crafting");
+  const COOK = id("Cooking");
+  const needs = (name: GameId, level: number): Requirement => ({
+    type: "level",
+    skill: name,
+    level,
+  });
+  // Základ dá 36 000 XP za hodinu.
+  const ore = recipe("mining", "Ore");
+  const craft = recipe("artisan", "Bow", {
+    skill: CRAFT,
+    steps: 1,
+    ingredients: [{ id: id("RawGem"), quantity: 1 }],
+  });
+  const levels = (mining: number, crafting: number, others = 50) => ({
+    skills: [
+      skill(MINING, mining),
+      skill(CRAFT, crafting),
+      skill(FISHING, others),
+      skill(COOK, others),
+    ],
+  });
+  const bank = (quantity: number) => ({ bank: [{ id: id("RawGem"), quantity, tab: 0 }] });
+  const suggest = (state: Partial<GameState>, recipes: Recipe[], excludedSkills: GameId[] = []) =>
+    nextSteps(stateWith(state), dataWith(recipes), { excludedSkills });
+
+  it("navrhne blízké odemknutí výrazně lepší akce", () => {
+    const better = (name: string, level: number, baseExperience: number) =>
+      recipe("mining", name, { baseExperience, requirements: [needs(MINING, level)] });
+    const state = levels(20, 20, 20);
+    const [step] = suggest(state, [ore, better("Slabá", 21, 10.5), better("Lepší", 22, 20)]);
+    expect(step).toMatchObject({ reason: "unlock", targetLevel: 22 });
+    expect(step?.action.name).toBe("Ore");
+    expect(step?.reasonText).toContain("Lepší: o 100 % víc");
+    const hours = (experienceForLevel(22) - experienceForLevel(20)) / 36_000;
+    expect(step?.estimatedMs).toBeCloseTo(hours * 3_600_000);
+  });
+
+  it("nenavrhne odemknutí, ke kterému chybí víc než level nebo je daleko", () => {
+    const locked = (...requirements: Requirement[]) =>
+      recipe("mining", "Lepší", { baseExperience: 20, requirements });
+    const state = levels(20, 20, 20);
+    const quest: Requirement = { type: "unsupported", sourceType: "x" };
+    expect(suggest(state, [ore, locked(needs(MINING, 21), quest)])).toEqual([]);
+    expect(suggest(state, [ore, locked(needs(MINING, 90))])).toEqual([]);
+  });
+
+  it("navrhne využití surovin a zaostávající skill", () => {
+    const [supplies] = suggest({ ...levels(50, 50), ...bank(3600) }, [craft]);
+    expect(supplies).toMatchObject({
+      reason: "supplies",
+      targetLevel: null,
+      estimatedMs: 3_600_000,
+    });
+    const [lagging] = suggest(levels(10, 50), [ore]);
+    expect(lagging).toMatchObject({ reason: "lagging", targetLevel: 11 });
+  });
+
+  it("neslíbí level, na který nevystačí suroviny", () => {
+    const [step] = suggest({ ...levels(90, 60, 90), ...bank(600) }, [craft]);
+    expect(step?.targetLevel).toBeNull();
+    expect(step?.estimatedMs).toBe(600_000);
+  });
+
+  it("vrátí nejvýše tři návrhy, při shodě podle ID, a vynechá vyřazené", () => {
+    const names = ["D", "B", "C", "A"].map(id);
+    const state = { skills: [...names.map((name) => skill(name, 10)), skill(MINING, 90)] };
+    const recipes = names.map((name) => ({ ...ore, skill: name }));
+    const skills = (excluded: GameId[]) =>
+      suggest(state, recipes, excluded).map(({ action }) => action.skill);
+    expect(skills([])).toEqual(["A", "B", "C"].map(id));
+    expect(skills([id("A")])).toEqual(["B", "C", "D"].map(id));
+  });
+
+  it("skill na nejvyšším levelu nenavrhne", () => {
+    expect(suggest({ ...levels(50, 99), ...bank(3600) }, [craft])).toEqual([]);
   });
 });

@@ -187,6 +187,10 @@ describe("HTTP server", () => {
     const advice = await json("/api/advice/skill?skill=MelvorBase:Mining");
     expect(advice.data).toMatchObject({ metric: "xpPerHour", upcoming: [{ name: "Gem Vein" }] });
     expect((await json("/api/measurements")).data).toEqual([]);
+    expect(Array.isArray((await json("/api/advice/next?exclude=MelvorBase:Mining")).data)).toBe(
+      true,
+    );
+    expect((await json("/api/advice/next?exclude=x")).error.code).toBe("INVALID_REQUEST");
     const code = async (query: string) => (await json(`/api/advice/skill?${query}`)).error.code;
     expect(await code("")).toBe("INVALID_REQUEST");
     expect(await code("skill=MelvorBase:Mining&metric=x")).toBe("INVALID_REQUEST");

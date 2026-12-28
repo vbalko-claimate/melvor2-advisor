@@ -158,6 +158,14 @@ section {
   font-weight: 700;
   line-height: 1.1;
 }
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.note {
+  margin-top: 34px;
+}
 .skills {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
@@ -303,6 +311,52 @@ small {
   margin: 0;
   accent-color: var(--hot);
 }
+.picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  margin: 0 -28px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+.pick {
+  display: grid;
+  align-content: start;
+  padding: 14px 28px;
+  border: 0;
+  border-top: 4px solid transparent;
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+.pick:hover,
+.pick[aria-pressed="true"] {
+  background: var(--zone);
+}
+.pick[aria-pressed="true"] {
+  border-top-color: var(--hot);
+}
+.pick:focus-visible {
+  outline-offset: -3px;
+}
+.pick span {
+  color: var(--soft);
+}
+.pick strong {
+  font-size: 19px;
+}
+.excluded {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.excluded .link {
+  min-height: 44px;
+  margin-inline-start: 8px;
+}
 .hero .outline:hover {
   background: #ffffff1c;
 }
@@ -397,6 +451,12 @@ dd {
   .hero {
     grid-template-columns: minmax(0, 1fr);
     margin-inline: -16px;
+  }
+  .picks {
+    margin-inline: -16px;
+  }
+  .pick {
+    padding-inline: 16px;
   }
   .hero > div {
     padding: 22px 16px;
