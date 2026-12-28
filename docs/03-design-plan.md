@@ -1,0 +1,126 @@
+# Design plán
+
+Navazuje na [plán](02-plan.md). Přesné tvary dat jsou v [kontraktech](04-contracts.md).
+
+## Architektura
+
+```mermaid
+flowchart LR
+  S[Save hry] -->|jen čtení| R[save-reader]
+  P[Melvor2.pck] -->|jen čtení| D[game-data]
+  R --> G[GameState]
+  D --> E[engine]
+  G --> E
+  G --> M[measurement]
+  M --> E
+  E --> A[HTTP API]
+  G --> A
+  A --> U[Web UI]
+```
+
+| Modul | Odpovědnost | Nesmí |
+|---|---|---|
+| `contracts` | Sdílené typy | Obsahovat logiku |
+| `save-reader` | Najít, rozbalit a dekódovat save | Znát herní pravidla |
+| `game-data` | Vytáhnout a normalizovat herní data | Znát stav hráče |
+| `engine` | Požadavky, bonusy, rychlosti, pořadí | Číst soubory, síť nebo čas |
+| `measurement` | Skutečné rychlosti z historie stavů | Měnit výpočet potichu |
+| `server` | Sledování savu, API, cache | Naslouchat mimo `127.0.0.1` |
+| `web` | Zobrazení | Počítat doporučení |
+
+`engine` jsou čisté funkce `(GameState, GameData, volby) → výsledek`. Díky tomu jde testovat bez hry.
+
+## Čtení savu
+1. Načíst celý soubor do paměti. Originál se neotevírá pro zápis.
+2. Rozbalit Brotli tolerantně k chybějícímu konci streamu.
+3. Přečíst hlavičku a ověřit verzi.
+4. Projít entity a komponenty podle délek.
+5. Dekódovat známé komponenty, každou samostatně. Chyba jedné se zapíše do `diagnostics`.
+6. Pokud nesedí struktura entit, zkusit to po 250 ms znovu, nejvýše třikrát. Potom ponechat poslední platný stav.
+
+Prázdná komponenta (délka 0) je platná: hra její hodnoty dopočítává za běhu.
+
+## Herní data
+- Adresář `.pck` určí polohu `Data/Packages/MelvorBase.json`. Pevné offsety se nepoužívají.
+- Normalizovaná data se uloží do lokální cache s klíčem podle velikosti a času změny `.pck`.
+- Neznámé typy požadavků a bonusů se zachovají jako `unsupported`.
+
+## Výpočty
+
+### Požadavky
+Výsledek je `met`, `unmet` nebo `unknown`. `unknown` se nikdy nepočítá jako splněno.
+
+### Bonusy
+Zdroje: vybavení, sety, toolbelt, peti, mastery guild, obchod, astrologie, agility, modlitby, lektvary. Každý započtený bonus si nese zdroj. Pořadí skládání je hypotéza, dokud ji nepotvrdí měření:
+
+`výsledek = (základ + součet flat) × (1 + součet percent)`
+
+### Rychlosti
+
+| Typ akce | Výchozí model | Stav |
+|---|---|---|
+| Artisan | XP akce ÷ (kroky × interval) | hypotéza |
+| Mining | šance na produkt × XP ÷ interval | hypotéza |
+| Woodcutting | XP stromu ÷ (počet zásahů × interval) | hypotéza |
+| Fishing | XP ÷ průměrný interval | hypotéza |
+
+Model přejde na `verified`, až když se od měření liší nejvýše o 10 % ve třech nezávislých úsecích.
+
+### Výběr skillu (UC-04)
+Skóre skládá čtyři složky v rozsahu 0–1: blízkost odemknutí (0,35), potřeba pro cíl (0,30), zásoby surovin (0,20) a zaostávání (0,15). Váhy jsou výchozí odhad a leží v konfiguraci. Bez cíle se zbylé váhy přepočtou na součet 1. Shodu rozhodne ID skillu.
+
+### Vybavení (UC-07)
+1. Vyřadit kusy s nesplněnými požadavky.
+2. V každém slotu vyřadit kusy, které jiný překonává ve všech relevantních statech. Kusy ze setů a s podmíněným bonusem zůstávají.
+3. Prohledat kombinace po stylech boje s limitem 2 sekundy.
+4. Pokud limit vyprší, vrátit nejlepší nalezenou sestavu a označit ji `exhaustive: false`.
+
+## Obrazovky
+
+```text
+┌──────────────────────────────────────────────────────┐
+│ Postava ▾     GP · Slayer Coins      data stará 3 s  │
+├──────────┬───────────────────────────────────────────┤
+│ Teď      │  CO DĚLAT TEĎ                             │
+│ Skilly   │  1  Akce · důvod · odhad času          >  │
+│ Vybavení │  2  Akce · důvod · odhad času          >  │
+│ Cíle     │  3  Akce · důvod · odhad času          >  │
+│          ├───────────────────────────────────────────┤
+│          │  PRÁVĚ BĚŽÍ   akce · naměřeno / spočteno  │
+└──────────┴───────────────────────────────────────────┘
+```
+
+- **Teď** (UC-02, 04, 05): úvodní stránka, nejvýše tři návrhy a běžící akce.
+- **Skilly** (UC-03): seznam skillů, po otevření tabulka akcí s přepínačem XP/h a GP/h.
+- **Vybavení** (UC-07 až 09): výběr nepřítele, porovnání sestav po slotech, další vylepšení.
+- **Cíle** (UC-10): cíl a kroky k němu.
+- **Detail výpočtu** (UC-06): boční panel dostupný z každého čísla.
+
+### Pravidla UI
+- Nejistota je napsaná slovem (`ověřeno`, `odhad`, `nepodporováno`), ne jen barvou.
+- Čísla v tabulkách jsou zarovnaná doprava a používají české formátování.
+- Celé UI jde ovládat klávesnicí a funguje ve světlém i tmavém režimu.
+- Použitelné od šířky 480 px, aby se vešlo vedle okna hry.
+- Názvy předmětů zůstávají anglicky jako ve hře, ovládání je česky.
+
+### Stavy obrazovky
+
+| Stav | Co hráč vidí |
+|---|---|
+| Hra nenalezena | Kde appka hledala a pole pro vlastní cestu |
+| První načítání | Obrys stránky, ne prázdno |
+| Zastaralá data | Poslední stav a jeho stáří |
+| Neznámá verze savu | Varování a seznam nepřečtených částí |
+| Žádné doporučení | Důvod a nejbližší odemknutí |
+
+## Bezpečnost a soukromí
+- Server naslouchá jen na `127.0.0.1` a kontroluje hlavičky `Host` a `Origin`.
+- `data/jwt.dat` se nikdy neotevírá.
+- Logy neobsahují jméno postavy, Steam ID ani celé cesty.
+- Appka sama neposílá žádná data ven.
+
+## Testování
+- **Dekodér:** syntetické savy sestavené testovacím zapisovačem, včetně uříznutých a poškozených.
+- **Engine:** malá ručně psaná herní data a kontrolní výpočty.
+- **Kontrakt API:** odpovědi proti typům z `contracts`.
+- **Lokální kontrola:** volitelný test proti skutečnému savu, spouštěný jen ručně a bez uložení výstupu.
