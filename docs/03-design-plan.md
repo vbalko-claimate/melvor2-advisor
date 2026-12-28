@@ -76,6 +76,7 @@ Skóre skládá čtyři složky v rozsahu 0–1: blízkost odemknutí (0,35), po
 4. Pokud limit vyprší, vrátit nejlepší nalezenou sestavu a označit ji `exhaustive: false`.
 
 ## Obrazovky
+Podrobný návrh a klikací prototyp jsou v [UI návrhu](06-ui-design.md).
 
 ```text
 ┌──────────────────────────────────────────────────────┐

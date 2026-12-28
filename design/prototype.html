@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="cs"><head><meta charset="utf-8">
+<title>Rádce pro Melvor</title>
+<meta name="claude:search" content="Klikací prototyp lokálního rádce pro hru Melvor Idle 2. Ukazuje, co trénovat, jaké vybavení si vzít a kroky k cíli, včetně rozpisu výpočtů a chybových stavů. Tmavě petrolejové menu, ilustrované scény skillů a rumělkový akcent. Game companion, idle game planner, UI mockup.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=Grenze:wght@600;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0e2024);--ink:light-dark(#10272b,#eaf3f1);--soft:light-dark(#4b6266,#a5bdbd);
+--line:light-dark(#c9d8d6,#2b474c);--zone:light-dark(#e2efec,#17323a);--rail:light-dark(#143c42,#09171a);
+--hot:light-dark(#c8380f,#ff8a62);--btn:#c8380f;--good:light-dark(#0f6b57,#7fd6bd)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 "Alegreya Sans",system-ui,sans-serif;font-variant-numeric:lining-nums tabular-nums;overflow-x:clip}
+h1,h2,h3{font-family:Grenze,Georgia,serif;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,48px)}h2{font-size:27px}h3{font-size:21px}p{margin:0}
+button,select,input{font:inherit;color:inherit;min-height:44px}
+button{cursor:pointer;background:none;border:0;text-align:start}
+select,input{background:var(--bg);border:1.5px solid var(--soft);border-radius:6px;padding:0 12px;font-size:16px;max-width:100%}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.demo{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:6px 20px;background:var(--zone);font-size:15px}
+.demo select{min-height:36px;padding:0 8px}
+.app{display:grid;grid-template-columns:216px minmax(0,1fr);min-height:calc(100% - 48px)}
+nav{background:var(--rail);color:#eaf3f1;padding:22px 12px;display:flex;flex-direction:column;gap:4px}
+nav b{font:700 25px/1 Grenze,Georgia,serif;padding:0 12px 18px}
+nav button{padding:0 12px;border-radius:6px;font-size:18px;font-weight:500}
+nav button:hover{background:#ffffff1c}nav button[aria-current]{background:#eaf3f1;color:#10272b;font-weight:700}
+header{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:center;padding:10px 28px;border-bottom:1px solid var(--line);font-size:16px}
+header strong{font-size:18px}header span:last-child{margin-inline-start:auto;color:var(--soft)}
+main{padding:26px 28px 56px;max-width:1240px}
+.msg{padding:12px 28px;background:var(--zone);border-bottom:1px solid var(--line)}
+.msg details{margin-top:4px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);background:var(--rail);color:#f3f8f6;margin:-26px -28px 0;min-height:390px}
+.hero>div{padding:32px 28px;display:flex;flex-direction:column;gap:14px;justify-content:center;align-items:flex-start}
+.hero svg{width:100%;height:100%;display:block;min-height:220px;max-height:460px}
+.hero p{font-size:18px;max-width:42ch}.big{display:flex;flex-wrap:wrap;gap:6px 28px}
+.big b{display:block;font:700 32px/1.1 Grenze,Georgia,serif}.big span{font-size:15px}
+.cta{background:var(--btn);color:#fff;font-weight:700;border-radius:6px;padding:0 18px}.cta:hover{background:#a92c08}
+.pick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0 -28px;border-bottom:1px solid var(--line)}
+.pick button{padding:16px 20px;border-inline-end:1px solid var(--line);display:grid;gap:2px;align-content:start}
+.pick button:last-child{border:0}.pick button:hover{background:var(--zone)}
+.pick [aria-pressed=true]{background:var(--zone);box-shadow:inset 0 4px var(--hot)}
+.pick strong{font-size:19px}.pick span{color:var(--soft)}
+section{margin-top:34px}.row{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:end;margin-bottom:14px}
+.row label{display:grid;gap:3px;font-size:15px;color:var(--soft)}.row label>*{color:var(--ink)}
+.sp{margin-inline-start:auto!important}
+.cmp{display:grid;grid-template-columns:9em minmax(0,1fr) 7em;gap:8px 12px;align-items:center;max-width:720px}
+.cmp i{display:block;height:20px;background:var(--rail);border-radius:0 3px 3px 0}.cmp i.m{background:var(--hot)}
+.cmp b{text-align:end}
+table{width:100%;border-collapse:collapse}th{font-size:15px;font-weight:500;color:var(--soft);text-align:start;padding:6px 10px}
+td{padding:9px 10px;border-top:1px solid var(--line)}.n{text-align:end}
+td .lnk,.lnk{min-height:32px;padding:0;text-decoration:underline;text-underline-offset:3px;font-weight:700}
+.lnk:hover{color:var(--hot)}tr.top td{background:var(--zone);font-weight:700}
+.tag{font-size:15px;color:var(--soft);font-weight:500;white-space:nowrap}.tag.ok{color:var(--good);font-weight:700}.tag.no{color:var(--hot);font-weight:700}
+.seg{display:inline-flex;border:1.5px solid var(--soft);border-radius:6px;overflow:hidden}
+.seg button{padding:0 14px}.seg [aria-pressed=true]{background:var(--rail);color:#fff;font-weight:700}
+.split{display:grid;grid-template-columns:200px minmax(0,1fr);gap:28px}
+.list{display:grid;align-content:start}.list button{display:flex;justify-content:space-between;gap:8px;padding:0 10px;align-items:center;border-radius:6px}
+.list button:hover{background:var(--zone)}.list [aria-pressed=true]{background:var(--zone);font-weight:700;box-shadow:inset 4px 0 var(--hot)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--zone);margin-block:14px 20px}
+.stats div{padding:16px 18px}.stats b{display:block;font:700 32px/1.1 Grenze,Georgia,serif}.stats s{color:var(--soft);font-size:16px}
+ol.steps{list-style:none;margin:18px 0 0;padding:0;max-width:820px}
+.steps li{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:4px 14px;padding:14px 0;border-top:1px solid var(--line);align-items:start}
+.steps svg{width:30px;height:30px}.steps small{display:block;font-size:16px;color:var(--soft)}.steps .now{background:var(--zone);padding-inline:12px;margin-inline:-12px}
+.steps .done strong{font-weight:500;color:var(--soft)}
+dialog{border:0;margin:0 0 0 auto;height:100%;max-height:100%;width:min(440px,100%);max-width:100%;padding:24px;background:var(--bg);color:var(--ink);box-shadow:-8px 0 40px #0006}
+dialog::backdrop{background:#04101299}dialog table{margin:14px 0}dialog .sum td{font-weight:800;font-size:20px;border-top:2px solid var(--ink)}
+dialog ul{padding-inline-start:20px;margin:6px 0 18px}
+.empty{max-width:560px;padding:30px 0;display:grid;gap:14px;justify-items:start}.empty code{font-size:15px;overflow-wrap:anywhere}
+.sk{background:var(--zone);border-radius:6px;height:22px;margin-top:14px}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr);align-content:start}nav{flex-direction:row;padding:8px;overflow-x:auto;position:sticky;top:0;z-index:2}nav b{display:none}nav button{flex:1 0 auto;text-align:center;padding:0 10px}
+.hero{grid-template-columns:minmax(0,1fr)}.hero svg{height:210px;order:-1}.hero>div{padding:22px 20px}
+header,.msg{padding-inline:16px}main{padding-inline:16px}.hero,.pick{margin-inline:-16px}.stats{grid-template-columns:1fr 1fr}
+.split{grid-template-columns:minmax(0,1fr);gap:16px}.list{display:flex;overflow-x:auto}.list button{flex:none}.list [aria-pressed=true]{box-shadow:inset 0 -4px var(--hot)}}
+@media(max-width:600px){.pick{grid-template-columns:minmax(0,1fr)}.pick button{border-inline-end:0;border-bottom:1px solid var(--line)}.pick [aria-pressed=true]{box-shadow:inset 4px 0 var(--hot)}
+header span:last-child{margin:0}.hide{display:none}td,th{padding-inline:5px}.cmp{grid-template-columns:5.5em minmax(0,1fr) 4.5em}}
+</style></head><body>
+<div class="demo"><label for="st">Stav ukázky</label><select id="st">
+<option value="ok">Běžný provoz</option><option value="stale">Zastaralá data</option><option value="ver">Neznámá verze savu</option><option value="none">Žádné doporučení</option><option value="load">První načítání</option><option value="miss">Hra nenalezena</option></select>
+<span>Postava a její hodnoty jsou vymyšlené, tato lišta do appky nepatří.</span></div>
+<div class="app"><nav aria-label="Hlavní" id="nav"></nav><div><header id="head"></header><div id="msg" role="status"></div><main id="main" tabindex="-1"></main></div></div>
+<dialog id="dlg" aria-labelledby="dt"></dialog>
+<script>{
+const $=i=>document.getElementById(i),nf=new Intl.NumberFormat('cs-CZ',{maximumFractionDigits:0}),f=x=>nf.format(x);
+const dur=h=>{const m=Math.max(1,Math.round(h*60));return m<60?m+' min':Math.floor(m/60)+' h '+(m%60?m%60+' min':'')};
+const pct=x=>(x>0?'+':'−')+Math.abs(x*100).toLocaleString('cs-CZ',{maximumFractionDigits:1})+' %';
+// Základní hodnoty akcí: [název, level, XP, sekundy na dokončení, cena produktu, potřebné bary]
+const S={
+Mining:{lv:44,bonus:.1,ok:1,rule:'šance na produkt × XP ÷ interval',a:[['Gold Ore',38,20,1.5/.18,16],['Mithril Ore',35,22,1.5/.15,18],['Sapphire Vein',32,46,1.5/.07,36],['Iron Ore',10,10,1.5/.24,6],['Coal',25,10,1.5/.33,5],['Adamantite Ore',45,34,12,22],['Ruby Vein',47,92,30,60],['Runite Ore',55,50,15,30]]},
+Smithing:{lv:42,bonus:0,ok:0,rule:'XP ÷ (kroky × interval)',have:620,a:[['Mithril 2H Sword',41,97,14,318,4],['Mithril Shield',39,78,12,236,3],['Mithril Scimitar',37,59,10,161,2],['Mithril Dagger',35,40,8,94,1],['Mithril Platelegs',43,97,14,318,4],['Mithril Platebody',45,116,16,407,5]]},
+Woodcutting:{lv:33,bonus:.05,ok:1,rule:'XP stromu ÷ (počet zásahů × interval)',a:[['Willow Tree',25,17,5,17],['Oak Tree',10,8,4,6],['Normal Tree',1,3,3,3],['Teak Tree',35,22,6,25],['Maple Tree',45,35,8,33],['Mahogany Tree',55,51,10,46]]},
+Farming:{lv:29,no:1}};
+const act=(s,n)=>S[s].a.find(a=>a[0]===n),xp=(s,a)=>a[2]/a[3]*3600*(1+S[s].bonus),gp=(s,a)=>a[4]/a[3]*3600;
+const R=(s,n)=>xp(s,act(s,n));
+const N=[
+{s:'Mining',a:'Gold Ore',t:'Těž Gold Ore',why:'Do Adamantite Ore chybí jediný level.',tag:'Brzy odemkneš',need:4180,to:'level 45'},
+{s:'Smithing',a:'Mithril 2H Sword',t:'Vyráběj Mithril 2H Sword',why:'Posune tě k Mithril Platebody a využije bary, které už máš v bance.',tag:'Vede k cíli',need:155*97,to:'spotřebování barů'},
+{s:'Woodcutting',a:'Willow Tree',t:'Kácej Willow Tree',why:'Woodcutting zaostává za ostatními skilly a Teak Tree je dva levely daleko.',tag:'Zaostává',need:7300,to:'level 35'}];
+const art={
+Mining:`<rect width="600" height="420" fill="#1d3035"/><path d="M0 0H600V120Q520 70 450 118T290 96T130 128T0 90Z" fill="#0f2024"/><path d="M120 420Q90 250 210 190T420 150Q560 190 560 420Z" fill="#54686a"/><path d="M420 150Q560 190 560 420H400Q470 280 420 150Z" fill="#3a4d50"/><path d="M210 190Q300 150 420 150L380 200Q290 196 200 246Z" fill="#7f9492"/><g fill="#e9b32c"><path d="M190 300l34-26 40 14-8 34-42 8z"/><path d="M300 236l28-20 34 16-12 28-36 2z"/><path d="M350 330l36-22 44 18-14 36-48 4z"/><path d="M262 372l24-14 26 12-8 24-30 2z"/></g><g fill="#fbe08a"><path d="M224 274l40 14-30 8z"/><path d="M328 216l34 16-28 6z"/><path d="M386 308l44 18-34 8z"/></g><g transform="rotate(-28 150 250)"><rect x="142" y="130" width="16" height="230" rx="7" fill="#8d5a35"/><rect x="142" y="130" width="6" height="230" rx="3" fill="#b97d4e"/><path d="M50 160Q150 88 250 160Q150 124 50 160Z" fill="#c9d6d6"/><path d="M50 160Q150 124 250 160Q150 138 50 160Z" fill="#8ba0a2"/></g><path d="M0 420V384Q150 352 300 386T600 374V420Z" fill="#0f2024"/>`,
+Smithing:`<rect width="600" height="420" fill="#3a1f1c"/><path d="M330 420V150Q330 60 450 60T570 150V420Z" fill="#5d3a33"/><path d="M365 420V180Q365 110 450 110T535 180V420Z" fill="#1c0f0e"/><path d="M380 420Q360 320 410 270Q412 310 436 300Q420 230 470 180Q464 250 500 280Q540 330 520 420Z" fill="#e2511c"/><path d="M412 420Q402 350 440 330Q446 350 460 340Q456 300 480 280Q500 350 492 420Z" fill="#ffc34d"/><path d="M60 230H350Q344 280 270 286V326L310 372H120L160 326V290Q90 286 60 230Z" fill="#6f8084"/><path d="M60 230H350L346 248H72Z" fill="#b4c4c6"/><path d="M270 286V326L310 372H240L226 326V288Z" fill="#46565a"/><rect x="100" y="372" width="230" height="48" fill="#6b4330"/><path d="M120 214H330L356 222L330 230H120Z" fill="#ff9b45"/><g transform="rotate(24 200 120)"><rect x="192" y="60" width="14" height="150" rx="5" fill="#a06a42"/><rect x="156" y="36" width="88" height="46" rx="5" fill="#9fb0b3"/><rect x="156" y="66" width="88" height="16" fill="#64777b"/></g>`,
+Woodcutting:`<rect width="600" height="420" fill="#a8d5d2"/><circle cx="470" cy="90" r="42" fill="#fdf3cf"/><path d="M0 230Q120 150 260 212T600 170V420H0Z" fill="#7fb8ae"/><path d="M0 290Q170 220 340 280T600 250V420H0Z" fill="#4b8d7c"/><path d="M262 400Q290 300 270 190H336Q326 300 362 400Z" fill="#7a4f33"/><path d="M308 190H336Q326 300 362 400H322Q300 300 308 190Z" fill="#563522"/><path d="M130 190Q120 70 250 50Q330 10 400 66Q500 90 470 210Q474 290 456 316Q446 260 430 236Q424 300 404 330Q396 262 372 226Q350 262 344 290Q330 240 300 220Q270 246 262 300Q244 262 236 232Q212 260 204 326Q184 290 180 236Q160 262 150 310Q128 260 130 190Z" fill="#2f7a55"/><path d="M130 190Q120 70 250 50Q330 10 400 66Q320 60 270 100Q180 110 180 236Q160 262 150 310Q128 260 130 190Z" fill="#58a673"/><path d="M0 384Q200 340 380 382T600 364V420H0Z" fill="#1f5746"/><g transform="rotate(38 200 350)"><rect x="193" y="280" width="13" height="120" rx="5" fill="#c08a58"/><path d="M200 282H250Q262 306 250 330L206 318Z" fill="#dbe6e6"/><path d="M200 306L256 312 250 330 206 318Z" fill="#96abad"/></g>`};
+const svg=(s,t)=>`<svg viewBox="0 0 600 420" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${t}">${art[s]}</svg>`;
+const V={view:'now',pick:0,skill:'Mining',metric:'xp',enemy:'Drake',style:'r',st:'ok',skip:[]};
+const views={now:'Teď',skills:'Skilly',gear:'Vybavení',goals:'Cíle'};
+const conf=(s,a)=>{const v=S[s].ok&&a===S[s].a[0];return `<span class="tag ${v?'ok':''}">${v?'ověřeno':'odhad'}</span>`};
+const xb=(s,a,l)=>`<button class="lnk" data-ex="${s}|${a[0]}">${l||f(xp(s,a))}</button>`;
+
+function now(){
+ if(V.st==='none')return `<div class="empty"><h1>Teď nemám co doporučit</h1><p>Vyřadil jsi všechny skilly, pro které umím počítat. Nejbližší odemknutí je Adamantite Ore na Mining 45, chybí k němu 4 180 XP.</p><button class="cta" data-reset>Vrátit skilly do návrhů</button></div>`;
+ const L=N.filter(x=>!V.skip.includes(x.s));if(!L.length){V.st='none';$('st').value='none';return now()}
+ const x=L[Math.min(V.pick,L.length-1)],a=act(x.s,x.a),w=S.Woodcutting.a[0],c=xp('Woodcutting',w),m=c*.981;
+ return `<div class="hero"><div><h1>${x.t}</h1><p>${x.why}</p><div class="big"><div><b>${dur(x.need/xp(x.s,a))}</b><span>${x.to}</span></div><div><b>${f(xp(x.s,a))}</b><span>XP za hodinu, ${S[x.s].ok?'ověřeno':'odhad'}</span></div></div><div class="row" style="margin:0"><button class="cta" data-ex="${x.s}|${x.a}">Jak to vyšlo</button><button class="lnk" data-skip="${x.s}">Nenavrhovat ${x.s}</button></div></div>${svg(x.s,x.t)}</div>
+ <div class="pick" role="group" aria-label="Návrhy">${L.map((y,i)=>`<button data-pick="${i}" aria-pressed="${y===x}"><span>${y.tag}</span><strong>${y.a}</strong><span>${y.s}, ${dur(y.need/R(y.s,y.a))}</span></button>`).join('')}</div>
+ <section><h2>Právě běží: Willow Tree</h2><p style="margin:6px 0 14px">Měření odpovídá výpočtu, odchylka je ${pct(-.019)} za posledních 48 minut (57 vzorků).</p>
+ <div class="cmp"><span>Naměřeno</span><i class="m" style="width:${m/c*100}%"></i><b>${f(m)} XP/h</b><span>Spočteno</span><i style="width:100%"></i><b>${f(c)} XP/h</b></div></section>`}
+
+function skills(){
+ const k=V.skill,s=S[k],side=`<div class="list" role="group" aria-label="Skill">${Object.keys(S).map(n=>`<button data-skill="${n}" aria-pressed="${n===k}"><span>${n}</span><span>${S[n].lv}</span></button>`).join('')}</div>`;
+ if(s.no)return `<div class="split">${side}<div class="empty"><h1>${k}</h1><p>Pro tento skill zatím nemám model. Běží na pozadí, takže ho nejde poctivě srovnat přes XP za hodinu.</p></div></div>`;
+ const v=V.metric==='xp'?xp:gp,ok=s.a.filter(a=>a[1]<=s.lv).sort((a,b)=>v(k,b)-v(k,a)),up=s.a.filter(a=>a[1]>s.lv).sort((a,b)=>a[1]-b[1]);
+ return `<div class="split">${side}<div><div class="row"><div><h1>${k}</h1><p>Level ${s.lv}</p></div><div class="seg sp" role="group" aria-label="Řadit podle"><button data-metric="xp" aria-pressed="${V.metric==='xp'}">XP/h</button><button data-metric="gp" aria-pressed="${V.metric==='gp'}">GP/h</button></div></div>
+ <table><thead><tr><th>Akce</th><th class="n">XP/h</th><th class="n">GP/h</th>${s.have?'<th class="n">Zásoby</th>':''}<th class="hide">Výpočet</th></tr></thead><tbody>${ok.map((a,i)=>`<tr class="${i?'':'top'}"><td>${a[0]}</td><td class="n">${xb(k,a)}</td><td class="n">${f(gp(k,a))}</td>${s.have?`<td class="n">${dur(Math.floor(s.have/a[5])*a[3]/3600)}</td>`:''}<td class="hide">${conf(k,a)}</td></tr>`).join('')}</tbody></table>
+ ${s.have?`<p style="margin-top:10px">V bance máš ${s.have} Mithril Bar. GP/h nepočítá cenu surovin.</p>`:''}
+ <section><h2>Co se odemkne</h2><table><thead><tr><th>Akce</th><th class="n">Level</th><th class="n">Chybí</th><th class="n">XP/h</th></tr></thead><tbody>${up.map(a=>`<tr><td>${a[0]}</td><td class="n">${a[1]}</td><td class="n">${a[1]-s.lv}</td><td class="n">${xb(k,a)}</td></tr>`).join('')}</tbody></table></section></div></div>`}
+
+const E={Drake:{r:[74,19,29,'safe',61,14,48],m:[58,16,44,'safe',49,12,71],g:[41,22,57,'unsafe',38,18,83]},'Stone Elemental':{r:[66,19,34,'safe',55,14,56],m:[71,16,33,'safe',60,12,52],g:[78,22,25,'safe',70,18,34]},'Green Dragon':{r:[52,19,58,'unsafe',41,14,99],m:[47,16,77,'unsafe',36,12,133],g:[44,22,61,'unsafe',37,18,88]}};
+const W={r:['Ranged',[['Zbraň','Maple Boomerang','Yew Boomerang'],['Hlava','Studded Leather Cowl','Chainmail Cowl'],['Tělo','Studded Leather Body','Chainmail Body'],['Nohy','Studded Leather Chaps','Chainmail Chaps'],['Prsten','prázdný','Silver Emerald Ring'],['Boty','Chainmail Boots','Chainmail Boots']]],m:['Melee',[['Zbraň','Maple Boomerang','Mithril Scimitar'],['Hlava','Studded Leather Cowl','Mithril Helmet'],['Boty','Chainmail Boots','Mithril Boots']]],g:['Magic',[['Zbraň','Maple Boomerang','Mystic Fire Wand'],['Hlava','Studded Leather Cowl','Fire Wizard Hat'],['Boty','Chainmail Boots','Chainmail Boots']]]};
+function gear(){
+ const e=E[V.enemy],q=e[V.style],w=W[V.style],safe=q[3]==='safe',any=Object.values(e).some(z=>z[3]==='safe');
+ return `<div class="row"><h1>${safe?`Na ${V.enemy} vezmi ${w[0]}`:any?`${w[0]} na ${V.enemy} není bezpečný`:`${V.enemy} je zatím moc silný`}</h1><label class="sp" for="en">Nepřítel<select id="en">${Object.keys(E).map(n=>`<option ${n===V.enemy?'selected':''}>${n}</option>`).join('')}</select></label></div>
+ <div class="seg" role="group" aria-label="Styl boje">${Object.keys(W).map(s=>`<button data-style="${s}" aria-pressed="${s===V.style}">${W[s][0]}</button>`).join('')}</div>
+ <div class="stats"><div><b>${q[0]} %</b>šance na zásah <s>${q[4]} %</s></div><div><b>${q[1]}</b>max hit <s>${q[5]}</s></div><div><b>${q[2]} s</b>na zabití <s>${q[6]} s</s></div><div><b class="tag ${safe?'ok':'no'}" style="font-size:32px">${safe?'Bezpečné':'Riskantní'}</b>pro nečinné hraní</div></div>
+ ${any?'':'<p style="margin-bottom:18px">Žádná tvoje sestava ho nečinně bezpečně neporazí. Nejvíc pomůže Defence 40 a Elk Leather.</p>'}
+ <table><thead><tr><th>Slot</th><th>Teď</th><th>Doporučeno</th></tr></thead><tbody>${w[1].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[1]===r[2]?'<span class="tag">beze změny</span>':`<strong>${r[2]}</strong>`}</td></tr>`).join('')}</tbody></table>
+ <section><h2>Co si pořídit dál</h2><table><thead><tr><th>Předmět</th><th>Jak získat</th><th class="n">Rychlejší zabití</th></tr></thead><tbody><tr><td>Toxic Strikes Bow</td><td>Drop, vyžaduje Ranged 45</td><td class="n">${pct(.18)}</td></tr><tr><td>Chainmail Body (u)</td><td>Upgrade, chybí suroviny</td><td class="n">${pct(.09)}</td></tr><tr><td>Gold Emerald Amulet</td><td>Výroba, vyžaduje Ranged 50</td><td class="n">${pct(.06)}</td></tr></tbody></table></section>
+ <section><h2>S kým bojovat</h2><table><thead><tr><th>Nepřítel</th><th>Nejlepší styl</th><th class="n">Zabití/h</th><th>Nečinně</th></tr></thead><tbody>${Object.keys(E).map(n=>{const o=Object.entries(E[n]).sort((a,b)=>(b[1][3]==='safe')-(a[1][3]==='safe')||a[1][2]-b[1][2])[0],s=o[1][3]==='safe';return `<tr><td><button class="lnk" data-enemy="${n}|${o[0]}">${n}</button></td><td>${W[o[0]][0]}</td><td class="n">${f(3600/o[1][2])}</td><td><span class="tag ${s?'ok':'no'}">${s?'bezpečné':'riskantní'}</span></td></tr>`}).join('')}</tbody></table></section>`}
+
+const ic=d=>`<svg viewBox="0 0 30 30" aria-hidden="true">${d?'<circle cx="15" cy="15" r="14" fill="var(--good)"/><path d="M8 15l5 5 9-10" fill="none" stroke="var(--bg)" stroke-width="3"/>':'<circle cx="15" cy="15" r="13" fill="none" stroke="var(--soft)" stroke-width="2"/>'}</svg>`;
+function goals(){
+ const h=28400/R('Smithing','Mithril 2H Sword'),st=[[1,'Mining 35','Hotovo, máš level 44',''],[0,'Natěž Mithril Ore a Coal','Na 557 barů: 557 Mithril Ore a 1 114 Coal',557*10/3600+1114*(1.5/.33)/3600],[0,'Vytav 557 Mithril Bar','552 na trénink a 5 na samotný Platebody',557*2.5/3600],[0,'Smithing 42 → 45','293× Mithril 2H Sword, na 155 už bary máš',h],[0,'Vyrob Mithril Platebody','5 Mithril Bar',16/3600]];
+ const sum=st.reduce((a,x)=>a+(+x[3]||0),0);
+ return `<div class="row"><div><h1>Mithril Platebody za ${dur(sum)}</h1><p>Hotovo ${st.filter(x=>x[0]).length} z ${st.length} kroků, časy jsou odhad.</p></div><label class="sp" for="gl">Cíl<select id="gl"><option>Předmět: Mithril Platebody</option><option disabled>Level: Woodcutting 60</option><option disabled>Dungeon: Venom Pit</option></select></label></div>
+ <ol class="steps">${st.map((x,i)=>`<li class="${x[0]?'done':i===1?'now':''}">${ic(x[0])}<div><strong>${x[1]}</strong><small>${x[2]}</small></div><b>${x[3]?dur(x[3]):''}</b></li>`).join('')}</ol>`}
+
+function explain(v){
+ const [s,n]=v.split('|'),a=act(s,n),b=a[2]/a[3]*3600,good=S[s].ok&&a===S[s].a[0];
+ $('dlg').innerHTML=`<div class="row"><h2 id="dt">${n}</h2><button class="lnk sp" data-close>Zavřít</button></div><p>${good?'Ověřeno: měření se od výpočtu liší nejvýš o 10 %.':'Odhad: tento výpočet ještě nepotvrdilo měření.'}</p>
+ <table><tbody><tr><td>Základ<br><span class="tag">${a[2]} XP každých ${a[3].toLocaleString('cs-CZ',{maximumFractionDigits:1})} s</span></td><td class="n">${f(b)}</td></tr>${S[s].bonus?`<tr><td>Mastery Guild<br><span class="tag">${pct(S[s].bonus)} XP</span></td><td class="n">+${f(b*S[s].bonus)}</td></tr>`:''}<tr class="sum"><td>XP za hodinu</td><td class="n">${f(xp(s,a))}</td></tr></tbody></table>
+ <h3>Nezapočítáno</h3><ul><li>Astrologie: zatím nepodporováno</li><li>Peti: zatím nepodporováno</li></ul><h3>Vzorec</h3><p>${S[s].rule}</p>`;$('dlg').showModal()}
+
+function draw(){
+ $('nav').innerHTML='<b>Rádce pro Melvor</b>'+Object.entries(views).map(([k,n])=>`<button data-view="${k}" ${k===V.view?'aria-current="page"':''}>${n}</button>`).join('');
+ const off=V.st==='miss'||V.st==='load';
+ $('head').innerHTML=off?'<strong>Bez postavy</strong><span></span>':`<strong>Bjorna</strong><span>84 210 GP</span><span>12 480 Slayer Coins</span><span>${V.st==='stale'?'Data stará 14 min':'Data stará 3 s'}</span>`;
+ $('msg').className=V.st==='stale'||V.st==='ver'?'msg':'';
+ $('msg').innerHTML=V.st==='stale'?'<strong>Save se nedaří přečíst.</strong> Ukazuji poslední platný stav a zkouším to dál.':V.st==='ver'?'<strong>Neznámá verze savu.</strong> Hra se nejspíš aktualizovala, některé údaje můžou chybět.<details><summary>Nepřečtené části (2)</summary>Combat: Loadouts<br>Astrology: Action</details>':'';
+ $('main').innerHTML=V.st==='miss'?'<div class="empty"><h1>Nenašel jsem Melvor Idle 2</h1><p>Hledal jsem v obvyklé složce Steamu:</p><code>~/Library/Application Support/Steam/steamapps/common</code><label for="path">Kde je hra nainstalovaná?</label><input id="path" size="40" placeholder="/cesta/k/Melvor Idle 2"><button class="cta" data-reset>Použít tuto složku</button></div>':V.st==='load'?'<h1>Načítám postavu</h1>'+[60,90,75,40].map(w=>`<div class="sk" style="width:${w}%"></div>`).join(''):{now,skills,gear,goals}[V.view]()}
+document.addEventListener('click',ev=>{
+ const b=ev.target.closest('button');if(ev.target===$('dlg'))return $('dlg').close();if(!b)return;const d=b.dataset;
+ if('close' in d)return $('dlg').close();if(d.ex)return explain(d.ex);
+ if('reset' in d){V.st='ok';V.skip=[];$('st').value='ok'}
+ else if(d.view){V.view=d.view;if(V.st==='none'){V.st='ok';V.skip=[];$('st').value='ok'}}
+ else if(d.pick)V.pick=+d.pick;else if(d.skip){V.skip.push(d.skip);V.pick=0}
+ else if(d.skill)V.skill=d.skill;else if(d.metric)V.metric=d.metric;else if(d.style)V.style=d.style;
+ else if(d.enemy)[V.enemy,V.style]=d.enemy.split('|');else return;
+ const key=Object.entries(d)[0];draw();
+ const back=document.querySelector(`[data-${key[0]}="${CSS.escape(key[1])}"]`);(back||$('main')).focus({preventScroll:!d.view});if(d.view)scrollTo(0,0)});
+document.addEventListener('change',ev=>{if(ev.target.id==='st'){V.st=ev.target.value;if(V.st==='none')V.view='now';draw()}if(ev.target.id==='en'){V.enemy=ev.target.value;draw();$('en').focus()}});
+draw()}
+</script></body></html>
