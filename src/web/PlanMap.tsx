@@ -1,10 +1,10 @@
 import { useState } from "react";
 import type { GoalStep } from "../contracts/advice.js";
 import { formatDuration, formatLeft } from "./format.js";
-import { LaunchButton } from "./LaunchButton.js";
 import { type Editing, StepChoices } from "./PlanChoices.js";
 import { layoutPlan, type PlacedStep, type PlanEdge } from "./plan-graph.js";
 import { COMBAT, type StepState, stepStates } from "./plan-state.js";
+import { StepLaunch } from "./StepLaunch.js";
 import type { StepProgress } from "./step-progress.js";
 import { useAutomation } from "./use-automation.js";
 
@@ -57,7 +57,7 @@ export function PlanMap({
   const width = columns * (WIDTH + GAP_X) - GAP_X;
   const height = rows * (HEIGHT + GAP_Y) - GAP_Y;
   const namesOf = (list: PlacedStep[]) => list.map(({ step }) => step.description).join(", ");
-  const { making, ready, combat, fight } = current.step;
+  const { combat, fight } = current.step;
   const canFight = automation?.status.skills.includes(COMBAT) ?? false;
   const before = edges.filter(({ to }) => to === current).map(({ from }) => from);
   const after = edges.filter(({ from }) => from === current).map(({ to }) => to);
@@ -122,17 +122,7 @@ export function PlanMap({
             {combat.setup.join(", ")}.
           </p>
         )}
-        {making && ready && (
-          <div className="buttons">
-            <LaunchButton
-              action={making}
-              product={{ id: making.item, quantity: making.quantity }}
-              isRunning={
-                activeAction?.entity === making.skill && activeAction.recipe === making.recipe
-              }
-            />
-          </div>
-        )}
+        <StepLaunch key={`launch ${current.step.id}`} step={current.step} editing={editing} />
         {!current.step.done && (
           <StepChoices key={current.step.id} step={current.step} editing={editing} />
         )}

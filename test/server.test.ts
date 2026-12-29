@@ -387,7 +387,15 @@ describe("HTTP server", () => {
       error: { message: "Hlídání běží." },
     });
     expect((await send("stop", null)).status).toBe(200);
-    const accepted = [["watch", wanted, context], ["launch", action, context], ["stop"]];
+    const goal = { type: "level", skill: id("Mining"), level: 40 };
+    const chosen = { ...wanted, goal, startNow: true, first: { ...action, level: 40 } };
+    expect((await send("watch", chosen)).status).toBe(200);
+    const accepted = [
+      ["watch", wanted, context],
+      ["launch", action, context],
+      ["stop"],
+      ["watch", chosen, context],
+    ];
     expect(calls).toEqual(accepted);
 
     for (const wrong of [
@@ -396,11 +404,14 @@ describe("HTTP server", () => {
       { ...wanted, excludedSkills: ["--now"] },
       { ...wanted, goal: { type: "nesmysl" } },
       { ...wanted, startNow: true },
+      { ...wanted, goal, startNow: false, first: action },
+      { ...wanted, goal, startNow: true, first: { name: "Gold Ore" } },
       null,
     ]) {
       expect((await send("watch", wrong)).status).toBe(400);
     }
     expect((await send("launch", { ...action, name: "" })).status).toBe(400);
+    expect((await send("launch", { ...action, level: 0 })).status).toBe(400);
     for (const quantity of [0, 1.5, "5"]) {
       const product = { id: "MelvorBase:Rope", quantity };
       expect((await send("launch", { ...action, product })).status).toBe(400);

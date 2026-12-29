@@ -163,7 +163,7 @@ describe("planGoal", () => {
       target: 20,
     });
     const [single] = stepsOf(plan(item("Net", 1), world));
-    expect(single?.measure).toBeNull();
+    expect(single?.measure).toMatchObject({ value: 0, target: 1 });
     const [training] = stepsOf(plan({ type: "level", skill: MINING, level: 40 }, world));
     expect(training?.measure).toMatchObject({
       source: { type: "experience", skill: MINING },

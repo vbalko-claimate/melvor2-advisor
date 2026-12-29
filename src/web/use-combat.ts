@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ApiRoutes, EnemySummary } from "../contracts/api.js";
 import type { GameState } from "../contracts/game-state.js";
 import { type ApiFailure, get } from "./api.js";
+import { recall, remember } from "./remember.js";
 
 /** Výpočet trvá vteřiny, proto se s každým savem neopakuje. */
 const REFRESH_MS = 5 * 60_000;
@@ -9,9 +10,19 @@ const REFRESH_MS = 5 * 60_000;
 type CombatPath = "/api/advice/gear" | "/api/advice/upgrades" | "/api/advice/enemies";
 
 /** Save, ze kterého se počítá. Posune se po pěti minutách, po převléknutí nebo na přání. */
-export function useSnapshot({ savedAt, equipment }: GameState) {
+export function useSnapshot({ characterId, savedAt, equipment }: GameState) {
   const worn = equipment.map(({ item }) => item).join();
-  const [{ snapshot, wornThen }, setSnapshot] = useState({ snapshot: savedAt, wornThen: worn });
+  const [{ snapshot, wornThen }, setSnapshot] = useState(
+    () =>
+      recall<{ snapshot: string; wornThen: string }>("snapshot", characterId) ?? {
+        snapshot: savedAt,
+        wornThen: worn,
+      },
+  );
+  useEffect(
+    () => remember("snapshot", characterId, { snapshot, wornThen }),
+    [characterId, snapshot, wornThen],
+  );
   useEffect(() => {
     const old = Date.parse(savedAt) - Date.parse(snapshot) >= REFRESH_MS;
     if (old || worn !== wornThen) setSnapshot({ snapshot: savedAt, wornThen: worn });
@@ -32,16 +43,24 @@ export function useCombat<P extends CombatPath>(
   const [loaded, setLoaded] = useState<{ query: string; data: Data } | null>(null);
   const [failure, setFailure] = useState<{ query: string; error: ApiFailure } | null>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: nový snapshot znamená nový výpočet
   useEffect(() => {
     if (!query) return;
+    const key = `${characterId} ${snapshot} ${query}`;
+    const known = recall<Data>(path, key);
+    if (known) {
+      setFailure(null);
+      setLoaded({ query, data: known });
+      return;
+    }
     const request = new AbortController();
     const load = async () => {
       const own = { ...JSON.parse(query), character: characterId };
       const result = await get<`GET ${P}`>(path as never, own, request.signal);
       if (request.signal.aborted) return;
       setFailure(result.ok ? null : { query, error: result.error });
-      if (result.ok) setLoaded({ query, data: result.data });
+      if (!result.ok) return;
+      setLoaded({ query, data: result.data });
+      remember(path, key, result.data);
     };
     load();
     return () => request.abort();

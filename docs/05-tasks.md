@@ -186,6 +186,12 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
 - [x] **T-55 Průběh kroků plánu** · M · T-28, T-53 · UC-10
   - Čísla ze hry čte `src/engine/step-progress.ts`, procenta a čas počítá `src/web/step-progress.ts`.
   - Hotovo: graf, seznam i běžící plán ukazují, kolik procent kroku je hotovo a kolik času zbývá.
+- [x] **T-56 Obnovení stránky bez nového výpočtu** · M · T-53, T-55 · UC-10
+  - Server drží plány v `src/server/plan-cache.ts`, prohlížeč poslední výsledky v `src/web/remember.ts`.
+  - Hotovo: po obnovení stránky je hned vidět poslední plán i návrhy a hledání cesty se nespouští znovu.
+- [x] **T-57 Pustit vybraný krok** · M · T-52, T-54 · UC-10
+  - Co krok pustí, určuje `src/web/step-launch.ts`, tlačítko je v `src/web/StepLaunch.tsx`.
+  - Hotovo: krok vybraný v grafu jde pustit hned. Když plán běží, přejde na něj a potom pokračuje dál.
 
 ## Kudy začít
 Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Hunting má vlastní výpočet, Farming a Ranching přehled na pozadí a odchylky od měření se appka učí opravovat (T-29 až T-31). Souboje počítají i s bojovými efekty (T-32) a nejlepší z nich je i mezi návrhy na obrazovce Teď (T-33). Bez modelu zůstávají loupeže v Thievingu. Zdroje bonusů jsou přečtené, výjimky vyjmenovává plán. Pravidla z dekompilace se podle T-02 používají a ověřují na historii. Appka umí spočítat celý souboj s nepřítelem v současném vybavení (T-23) a najít nejlepší vlastněnou sestavu (T-24), vybrat nepřítele podle cíle a navrhnout další kus (T-25) a ukázat to na obrazovce Vybavení (T-26). K levelu, předmětu, dungeonu i questu umí sestavit kroky (T-27) a ukázat je na obrazovce Cíle (T-28). Všechny naplánované tasky jsou hotové.

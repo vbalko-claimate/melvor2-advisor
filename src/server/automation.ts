@@ -40,18 +40,23 @@ export function parseWatch(value: unknown): WatchRequest | null {
   const goal = value.goal === null ? null : parseGoal(value.goal);
   if (value.goal !== null && !goal) return null;
   if (startNow && !goal) return null;
-  return { hours, excludedSkills, dryRun, goal, startNow };
+  if (value.first === undefined) return { hours, excludedSkills, dryRun, goal, startNow };
+  const first = parseLaunch(value.first);
+  if (!first || !startNow) return null;
+  return { hours, excludedSkills, dryRun, goal, startNow, first };
 }
 
 export function parseLaunch(value: unknown): LaunchRequest | null {
   if (!isRecord(value)) return null;
-  const { skill, name, product } = value;
+  const { skill, name, product, level } = value;
   if (!isGameId(skill) || typeof name !== "string" || !name || name.length > MAX_NAME) return null;
-  if (product === undefined) return { skill, name };
+  if (level !== undefined && (!Number.isSafeInteger(level) || Number(level) < 1)) return null;
+  const wanted = { skill, name, ...(level !== undefined && { level: Number(level) }) };
+  if (product === undefined) return wanted;
   if (!isRecord(product)) return null;
   const { id, quantity } = product;
   if (!isGameId(id) || !Number.isSafeInteger(quantity) || Number(quantity) < 1) return null;
-  return { skill, name, product: { id, quantity: Number(quantity) } };
+  return { ...wanted, product: { id, quantity: Number(quantity) } };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

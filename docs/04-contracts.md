@@ -199,6 +199,8 @@ Server naslouchá na `127.0.0.1` a savy kontroluje každou sekundu. `/api/events
 
 `GoalStep.measure` říká, které číslo ve hře krok měří, kde bylo při sestavení plánu a kam má dojít. Obrazovka Cíle z něj při každém uložení hry spočítá procenta a zbývající čas, i když se plán ještě přepočítává. U tréninku si prohlížeč pamatuje, s kolika XP krok začal.
 
+Server hotový plán drží. S dalším savem v něm jen posune počty a časy (`src/engine/refresh-plan.ts`). Znovu ho hledá, když se splní krok, změní level, vybavení nebo jiná věc, na které cesta závisí, a nejpozději po deseti minutách herních savů. Stejný plán používají i návrhy.
+
 `GET /api/goals` vyjmenuje dungeony a questy, které hra nabízí a hráč je nemá hotové. Zvolený cíl i s úpravami plánu (`avoid`, `prepare`) si pamatuje prohlížeč pro každou postavu zvlášť, server ho neukládá. Nesplnitelný cíl není chyba, vrátí se `GoalPlan` se stavem `impossible`.
 
 Rady k boji a plán k cíli trvají i vteřiny, proto se počítají mimo hlavní vlákno a server mezitím odpovídá. Výsledek se pamatuje pro daný save. Když se prohlížeč přestane ptát dřív, než výpočet začne, výpočet se zahodí.
@@ -239,6 +241,8 @@ Modul exportuje funkce z `AutomationAddon` v `src/contracts/automation.ts`:
 Když `AutomationStatus.skills` obsahuje `MelvorBase:Combat`, doplněk pouští i souboje. Smí jen ty, které mají prázdné `setup`. U soubojů s `needsFood` musí hlídat, aby jídlo nedošlo.
 
 `LaunchRequest.product` říká, kolik kusů do plánu ještě chybí. Doplněk podle toho může výrobu omezit, bez něj akce běží, dokud ji něco nezastaví.
+
+`LaunchRequest.level` je level, na kterém má trénink skončit. `WatchRequest.first` je krok, který si hráč v plánu vybral. Doplněk jím začne a potom pokračuje podle plánu. Souboj smí pustit jen tehdy, když je i mezi návrhy rádce.
 
 `WatchRequest.startNow` pustí první krok plánu hned, i místo běžící akce, a chce vyplněný `goal`. `AutomationRun.goal` říká, podle kterého plánu doplněk jede, stav kroků si z něj a z běžící akce odvodí obrazovka Cíle.
 

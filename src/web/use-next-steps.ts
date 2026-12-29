@@ -3,6 +3,7 @@ import type { Goal, Measurement, NextAdvice, UnattendedAdvice } from "../contrac
 import type { GameId } from "../contracts/common.js";
 import type { GameState } from "../contracts/game-state.js";
 import { type ApiFailure, get } from "./api.js";
+import { recall, remember } from "./remember.js";
 import { useTurn } from "./use-turn.js";
 
 interface Loaded extends NextAdvice {
@@ -19,7 +20,8 @@ export function useNextSteps(
   goal: Goal | null,
 ) {
   const [turn, finish] = useTurn(savedAt);
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const key = JSON.stringify([characterId, excluded, goal]);
+  const [loaded, setLoaded] = useState(() => recall<Loaded>("next", key));
   const [failure, setFailure] = useState<ApiFailure | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: nový save znamená nový výpočet
@@ -38,7 +40,9 @@ export function useNextSteps(
       if (!active) return;
       setFailure(advice.ok ? null : advice.error);
       if (advice.ok) {
-        setLoaded({ ...advice.data, measurements: measurements.ok ? measurements.data : [] });
+        const next = { ...advice.data, measurements: measurements.ok ? measurements.data : [] };
+        setLoaded(next);
+        if (fights) remember("next", key, next);
       }
     };
     const start = async () => {
@@ -63,7 +67,8 @@ export function useUnattended(
   hours: number | null,
 ) {
   const [turn, finish] = useTurn(savedAt);
-  const [advice, setAdvice] = useState<UnattendedAdvice | null>(null);
+  const key = JSON.stringify([characterId, excluded, goal, hours]);
+  const [advice, setAdvice] = useState(() => recall<UnattendedAdvice>("unattended", key));
   const [failure, setFailure] = useState<ApiFailure | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: nový save znamená nový výpočet
@@ -80,7 +85,9 @@ export function useUnattended(
       });
       if (!active) return;
       setFailure(result.ok ? null : result.error);
-      if (result.ok) setAdvice(result.data);
+      if (!result.ok) return;
+      setAdvice(result.data);
+      if (fights) remember("unattended", key, result.data);
     };
     const start = async () => {
       if (!advice) await load(false);

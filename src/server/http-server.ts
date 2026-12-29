@@ -36,6 +36,7 @@ import { parseLaunch, parseWatch } from "./automation.js";
 import { AbandonedError, type CombatService } from "./combat-service.js";
 import type { CombatTask } from "./combat-tasks.js";
 import { FightCache } from "./fight-cache.js";
+import { PlanCache } from "./plan-cache.js";
 import type { StateLookup, StateService } from "./state-service.js";
 
 export const HOST = "127.0.0.1";
@@ -91,8 +92,9 @@ export function createAdvisorServer(
   automation: AutomationAddon | null = null,
 ): Server {
   const fights = new FightCache(combat);
+  const plans = new PlanCache();
   return createServer((request, response) => {
-    handle(service, combat, fights, webRoot, automation, request, response).catch(
+    handle(service, combat, fights, plans, webRoot, automation, request, response).catch(
       (error: unknown) => {
         // Prohlížeč už odešel, není komu odpovídat.
         if (error instanceof AbandonedError) return response.end();
@@ -111,6 +113,7 @@ async function handle(
   service: StateService,
   combat: CombatService,
   fights: FightCache,
+  plans: PlanCache,
   webRoot: string,
   automation: AutomationAddon | null,
   request: IncomingMessage,
@@ -126,13 +129,16 @@ async function handle(
     response.on("close", () => closed.abort());
     return combat.compute(state, data, task, closed.signal);
   };
+  const planFor = (state: GameState, data: GameData, goal: Goal) =>
+    plans.plan(state, data, goal, () => compute(state, data, { type: "plan", goal }));
   if (request.method === "POST" && url.pathname === "/api/goals/plan") {
     const goal = goalFrom(parseJson(await readBody(request)));
     const state = readyState(service.lookup(character));
-    const plan: ApiRoutes["POST /api/goals/plan"] = await compute(state, readyGameData(service), {
-      type: "plan",
+    const plan: ApiRoutes["POST /api/goals/plan"] = await planFor(
+      state,
+      readyGameData(service),
       goal,
-    });
+    );
     return sendData(response, plan, state.savedAt);
   }
   if (request.method === "POST" && url.pathname.startsWith("/api/automation/")) {
@@ -186,7 +192,7 @@ async function handle(
       const data = readyGameData(service);
       const stored = url.searchParams.get("goal");
       const goal = stored === null ? null : goalFrom(parseJson(stored));
-      const goalPlan = goal && (await compute(state, data, { type: "plan", goal }));
+      const goalPlan = goal && (await planFor(state, data, goal));
       const measurements = service.measurements(state.characterId);
       const withFights = url.searchParams.get("fights") === "1" && !excludedSkills.includes(COMBAT);
       const found = withFights ? await fights.options(state, data, wantedFights(goalPlan)) : [];

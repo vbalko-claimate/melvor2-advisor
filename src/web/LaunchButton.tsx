@@ -8,11 +8,13 @@ import { useAutomation } from "./use-automation.js";
 export function LaunchButton({
   action: { skill, name },
   product,
+  level,
   isRunning,
 }: {
   action: Pick<ActionAdvice, "skill" | "name">;
   /** Co je potřeba vyrobit, když se akce pouští kvůli plánu. */
   product?: LaunchRequest["product"];
+  level?: LaunchRequest["level"];
   isRunning: boolean;
 }) {
   const automation = useAutomation();
@@ -34,7 +36,12 @@ export function LaunchButton({
             setAsked({ name, refusal: null });
             const failure =
               (run && (await automation.stop())) ??
-              (await automation.launch({ skill, name, ...(product && { product }) }));
+              (await automation.launch({
+                skill,
+                name,
+                ...(product && { product }),
+                ...(level && { level }),
+              }));
             setAsked({ name, refusal: failure?.message ?? null });
           }}
         >

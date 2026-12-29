@@ -33,7 +33,7 @@ export function PlanRun({
   const start = async () => {
     // Doplněk hlídá jen jednu věc, předchozí hlídání se proto nejdřív zastaví.
     const refusal = run && (await automation.stop());
-    const result = refusal ?? (await automation.watch(requestFor(goal, state)));
+    const result = refusal ?? (await automation.watch(watchRequest(goal, state)));
     setFailure(result?.message ?? null);
   };
   return (
@@ -80,7 +80,7 @@ export function PlanRun({
 }
 
 /** Doba a povolené skilly se berou z Automatiky. */
-function requestFor(goal: Goal, { characterId }: GameState) {
+export function watchRequest(goal: Goal, { characterId }: GameState) {
   const { hours, excluded } = readSettings();
   const skills = [...readExcludedSkills(characterId), ...(excluded as GameId[])];
   return {

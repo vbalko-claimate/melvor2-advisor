@@ -11,6 +11,8 @@ export interface WatchRequest {
   goal: Goal | null;
   /** Pustí první krok plánu hned, i místo běžící akce. */
   startNow: boolean;
+  /** Krok, kterým má plán začít. Jen se `startNow`, jinak ho vybere doplněk. */
+  first?: LaunchRequest;
 }
 
 /** Akce, kterou má pustit hned místo té běžící. */
@@ -19,6 +21,8 @@ export interface LaunchRequest {
   name: string;
   /** Kolik kusů ještě chybí. Doplněk podle toho může výrobu omezit. */
   product?: { id: GameId; quantity: number };
+  /** Level, na kterém má trénink skončit. */
+  level?: number;
 }
 
 export interface AutomationRun {

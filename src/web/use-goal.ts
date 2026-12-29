@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Goal, GoalPlan } from "../contracts/advice.js";
 import type { GoalOptions } from "../contracts/api.js";
 import type { GameState } from "../contracts/game-state.js";
 import { parseGoal } from "../engine/goal-input.js";
 import { type ApiFailure, get, post } from "./api.js";
 import { PlanStore } from "./plan-store.js";
+import { recall, remember } from "./remember.js";
 import { useTurn } from "./use-turn.js";
 
 /** Zvolený cíl si prohlížeč pamatuje pro každou postavu zvlášť. */
@@ -71,7 +72,10 @@ export function useGoalPlan({ characterId, savedAt }: GameState, goal: Goal | nu
       );
       if (!active) return;
       setFailure(result.ok ? null : { key, error: result.error });
-      if (result.ok) setLoaded({ key, plan: result.data });
+      if (result.ok) {
+        setLoaded({ key, plan: result.data });
+        remember("plan", key, result.data);
+      }
       finish(turn);
     };
     load();
@@ -80,8 +84,9 @@ export function useGoalPlan({ characterId, savedAt }: GameState, goal: Goal | nu
     };
   }, [characterId, turn, query]);
 
+  const stored = useMemo(() => recall<GoalPlan>("plan", key), [key]);
   return {
-    plan: loaded?.key === key ? loaded.plan : plans.known(key),
+    plan: loaded?.key === key ? loaded.plan : (plans.known(key) ?? stored),
     failure: failure?.key === key ? failure.error : null,
   };
 }

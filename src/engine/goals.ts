@@ -521,10 +521,11 @@ function measureOf(
   amountOf: (source: StepSource) => number,
 ): StepMeasure | null {
   const { item, training, counter } = node;
-  const of = (source: StepSource, target: number, from = 0): StepMeasure | null =>
-    target > 1
-      ? { source, target, value: Math.min(target, Math.max(from, amountOf(source))) }
-      : null;
+  const of = (source: StepSource, target: number, from = 0): StepMeasure => ({
+    source,
+    target,
+    value: Math.min(target, Math.max(from, amountOf(source))),
+  });
   if (item) return of({ type: "item", item }, Math.ceil(quantity - 1e-9));
   if (training) {
     // Vyšší level začíná tam, kde skončí předchozí krok stejného skillu.

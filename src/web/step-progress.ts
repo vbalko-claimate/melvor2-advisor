@@ -17,7 +17,8 @@ export function progressOf(
   starts: Starts,
 ): StepProgress {
   if (done) return { percent: 100, leftMs: 0 };
-  if (!measure) return { percent: null, leftMs: estimatedMs };
+  // Jeden kus nebo jedno splnění průběh nemá.
+  if (!measure || measure.target <= 1) return { percent: null, leftMs: estimatedMs };
   const { source, target } = measure;
   const isTraining = source.type === "experience";
   const current = amountOf(source);
