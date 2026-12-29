@@ -208,7 +208,11 @@ Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP, a 
 3. Jinak se zkouší příprava za 0 až 128 hodin: levely, které jde za tu dobu vytrénovat, a kusy, které jde za tu dobu získat. Každá doba se zkusí i jen s kusy do desetiny ceny a bez nových kusů, protože nejrychlejší sestava bývá zbytečně drahá. Z nalezené sestavy se vyhodí kusy a levely, bez kterých vyjde příprava i souboj dohromady rychleji. Hledání omezuje počet kroků, ne čas, takže stejný save dá pokaždé stejný plán.
 4. Výsledek pro každý styl je jedna cesta v grafu cíle, takže nejlevnější vybere stejný výpočet jako u ostatních kroků.
 
-- Cíl „Slayer úkol“ hledá přípravu na všechna zbývající zabití najednou. Jídlo z banky musí vystačit na celý zbytek s poloviční rezervou, runy a střelivo si plán při nedostatku opatří s 20% rezervou. Nejtvrdší zásah i tady nesmí ani s 15% rezervou přesáhnout čtvrtinu zdraví, při které postava sama jí. Přežití bez jídla se nečeká: na Royal Bee by k němu nestačilo ani 128 hodin přípravy.
+- Cíl „Slayer úkol“ hledá přípravu na všechna zbývající zabití najednou. Jídlo, runy i střelivo musí vystačit na celý zbytek, co chybí, to si plán nechá vyrobit. Nejtvrdší zásah i tady nesmí ani s 15% rezervou přesáhnout čtvrtinu zdraví, při které postava sama jí. Přežití bez jídla se nečeká: na Royal Bee by k němu nestačilo ani 128 hodin přípravy.
+- Zásoby na souboje (`src/engine/fight-supplies.ts`) patří do plánu jako běžné suroviny: jídlo s poloviční rezervou, runy a střelivo s 20% rezervou. K tomu má v bance zůstat zásoba aspoň na hodinu, jinak souboj bez dozoru začít nejde. Když tolik nezbývá, doplní se na dvě hodiny, aby se výroba a souboj nestřídaly po pár minutách.
+- Doplňuje se nasazené jídlo. Když ho vyrobit nejde, vybere se jiné, které vyléčí nejvíc za čas výroby. Co jde získat jen z boje, se nepočítá.
+- Kvůli souboji, který by postava nepřežila ani s jídlem, se nic nevyrábí. Zásoby na průchod dungeonem a na trénink bojových skillů plán zatím nepočítá.
+- Když by zásoby na dnešní sestavu trvaly přes hodinu, hledá se i příprava na lepší a vybere se rychlejší cesta.
 - Připravují se nejvýš dva souboje z plánu, další mají jen upozornění. První hledání trvá asi 45 s, u nejtěžších nepřátel přes minutu a půl, výsledek platí 15 minut.
 - Výsledek nemusí být nejlepší možný. Hledání zkouší jen několik dob přípravy a trénink počítá v dnešním vybavení.
 

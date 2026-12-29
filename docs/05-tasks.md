@@ -166,6 +166,12 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
 - [x] **T-48 Souboje bezpečné jen s jídlem** · S · T-46, T-47 · UC-04, UC-10
   - Pravidlo je v `Scout.risks` (`src/engine/enemies.ts`), souboj vybírá `safeFight` (`src/engine/fight-options.ts`).
   - Hotovo: automatika smí pustit i nepřítele z plánu, kterého postava přežije jen s jídlem. Karta souboje i graf to říkají.
+- [x] **T-49 Výroba zásob na souboje** · M · T-47, T-48 · UC-10
+  - Spotřebu a doplňování počítá `src/engine/fight-supplies.ts`, do plánu je přidává `src/engine/goal-graph.ts`.
+  - Hotovo: před soubojem je v plánu krok na jídlo, runy a střelivo, které na něj chybí. Slayer úkol jde naplánovat i bez jídla v bance.
+- [x] **T-50 Průběh dlouhého výpočtu** · S · T-45 · UC-10
+  - Výpočet hlásí průběh přes `src/engine/progress.ts`, posledních pět řádků drží `src/server/combat-service.ts`.
+  - Hotovo: při hledání plánu stránka píše, co se zrovna zkouší, třeba styl, vybavení nebo zásoby. Hlášení nemění výsledek.
 
 ## Kudy začít
 Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Hunting má vlastní výpočet, Farming a Ranching přehled na pozadí a odchylky od měření se appka učí opravovat (T-29 až T-31). Souboje počítají i s bojovými efekty (T-32) a nejlepší z nich je i mezi návrhy na obrazovce Teď (T-33). Bez modelu zůstávají loupeže v Thievingu. Zdroje bonusů jsou přečtené, výjimky vyjmenovává plán. Pravidla z dekompilace se podle T-02 používají a ověřují na historii. Appka umí spočítat celý souboj s nepřítelem v současném vybavení (T-23) a najít nejlepší vlastněnou sestavu (T-24), vybrat nepřítele podle cíle a navrhnout další kus (T-25) a ukázat to na obrazovce Vybavení (T-26). K levelu, předmětu, dungeonu i questu umí sestavit kroky (T-27) a ukázat je na obrazovce Cíle (T-28). Všechny naplánované tasky jsou hotové.

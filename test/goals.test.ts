@@ -263,6 +263,25 @@ describe("planGoal", () => {
     const idle = withTask(5, false);
     expect(idle.status === "planned" && idle.steps.at(-1)?.note).toContain("Slayer mastera");
     expect(reasonOf(withTask(30))).toContain("už je splněný");
+
+    // Chybějící jídlo si plán nechá vyrobit, jednou na všechny souboje a s rezervou.
+    const baking = { ...world, recipes: [mine("Bake", "Bread")] };
+    const hungry = own(["Sword", "Hammer", "Bread"]);
+    const withBread = (quantity: number) => ({
+      ...hungry,
+      bank: hungry.bank.map((item) => (item.id === bread.id ? { ...item, quantity } : item)),
+    });
+    const baked = plan(goal, { ...baking, state: withBread(1) });
+    expect(texts(baked)).toEqual([expect.stringMatching(/^– .*× Bread$/), "– Poraz Golem"]);
+    const [bake, win] = baked.status === "planned" ? baked.steps : [];
+    expect(win?.dependsOn).toEqual([bake?.id]);
+    // Po doplnění už se další nevyrábí.
+    const enough = withBread(bake?.making?.quantity ?? 0);
+    expect(texts(plan(goal, { ...baking, state: enough }))).toEqual(["– Poraz Golem"]);
+    const task = { master: id("Master"), enemy: golem.id, killed: 0, total: 300, active: true };
+    const long = plan(tasked, { ...baking, state: { ...withBread(1), slayerTasks: [task] } });
+    const [batch] = long.status === "planned" ? long.steps : [];
+    expect(batch?.making?.quantity).toBeGreaterThan(bake?.making?.quantity ?? 0);
     expect(reasonOf(plan(tasked, world))).toContain("teď nemáš");
   });
 

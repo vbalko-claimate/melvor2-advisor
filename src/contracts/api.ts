@@ -82,6 +82,8 @@ export interface ApiRoutes {
   "GET /api/alert": RunAlert | null;
   "GET /api/goals": GoalOptions;
   "POST /api/goals/plan": GoalPlan;
+  /** Co dělá právě běžící dlouhý výpočet, nejnovější poslední. */
+  "GET /api/progress": string[];
   /** Null bez místního doplňku. */
   "GET /api/automation": AutomationStatus | null;
   "POST /api/automation/watch": AutomationStatus;

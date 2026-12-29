@@ -1,4 +1,4 @@
-import type { GoalFight, GoalTraining } from "../contracts/advice.js";
+import type { FightEstimate, GoalFight, GoalTraining } from "../contracts/advice.js";
 import type { GameId, Quantity } from "../contracts/common.js";
 import type {
   Dungeon,
@@ -16,8 +16,9 @@ import { experienceForLevel, MAX_LEVEL } from "../save-reader/experience.js";
 import { Acquirer } from "./acquisition.js";
 import { production } from "./action-advice.js";
 import { type BonusPool, collectBonuses } from "./bonuses.js";
-import type { Scout } from "./enemies.js";
+import { type Scout, SHORTAGES } from "./enemies.js";
 import { findArea } from "./fight.js";
+import { Supplier } from "./fight-supplies.js";
 import { ownedQuantities } from "./gear.js";
 import { enemyName, itemName, plainName } from "./names.js";
 import { passiveAdvice } from "./passive.js";
@@ -97,9 +98,6 @@ export const count = (value: number): string =>
     .toString()
     .replace(/\B(?=(\d{3})+$)/g, "\u00a0");
 
-/** Kolik run a střeliva se počítá navíc. */
-const SUPPLY_RESERVE = 1.2;
-
 /** Nedokončený slayer úkol na nepřítele. Přednost má ten zrovna vybraný. */
 export function openTask(state: GameState, enemy: GameId): SlayerTask | null {
   const tasks = state.slayerTasks.filter(
@@ -144,6 +142,8 @@ export class GoalGraph {
   readonly #allDrops: boolean;
   readonly #preparations: Preparations;
   readonly #trainer: Trainer;
+  /** Null, když se zásoby na souboje nemají plánovat. */
+  readonly #supplier: Supplier | null;
   readonly #nodes = new Map<string, GoalNode>();
   readonly #builders = new Map<string, () => GoalNode>();
   readonly #recipes = new Map<GameId, Recipe[]>();
@@ -162,14 +162,17 @@ export class GoalGraph {
     {
       allDrops = false,
       preparations = new Map(),
-    }: { allDrops?: boolean; preparations?: Preparations } = {},
+      supplies = false,
+    }: { allDrops?: boolean; preparations?: Preparations; supplies?: boolean } = {},
   ) {
+    const acquirer = new Acquirer(state, data, scout);
+    this.#supplier = supplies ? new Supplier(state, data, acquirer) : null;
     this.#preparations = preparations;
     this.#allDrops = allDrops;
     this.#state = state;
     this.#data = data;
     this.#scout = scout;
-    this.#trainer = new Trainer(state, data, scout, new Acquirer(state, data, scout));
+    this.#trainer = new Trainer(state, data, scout, acquirer);
     for (const recipe of [...data.recipes.values()].flatMap((own) => [...own.values()])) {
       for (const item of new Set(recipe.products.map((product) => product.item))) {
         this.#recipes.set(item, [...(this.#recipes.get(item) ?? []), recipe]);
@@ -222,7 +225,7 @@ export class GoalGraph {
     const task = openTask(this.#state, id);
     const left = task ? task.total - task.killed : 0;
     const hopeless = this.#preparations.get(fightKey({ enemy: id, style: null }))?.length === 0;
-    const reason = `${HOPELESS}, nebo na tolik soubojů nemáš jídlo`;
+    const reason = `${HOPELESS}, nebo na tolik soubojů nejde sehnat jídlo`;
     const label = `Dodělej slayer úkol: ${count(left)}× ${enemyName(id, this.#data)}`;
     const routes = () =>
       enemy && !hopeless
@@ -560,14 +563,14 @@ export class GoalGraph {
     return [...(findArea(this.#data, enemy.id)?.requirements ?? []), ...enemy.requirements];
   }
 
-  /** Jedno zabití. Nepřítel jen z dungeonu se počítá jako celý průchod. */
+  /** Jedno zabití. `kills` je celý počet, když je předem známý. Nepřítel jen z dungeonu se počítá jako celý průchod. */
   #kill(enemy: Enemy, style: GameId | null = null, kills = 1): Route[] {
     const known = this.#preparations.get(fightKey({ enemy: enemy.id, style }));
-    if (!known) return [this.#plainKill(enemy, style)];
+    if (!known) return [this.#plainKill(enemy, style, kills)];
     if (known.length > 0) {
       return known.map((preparation) => this.#prepared(enemy, style, preparation, kills));
     }
-    const plain = this.#plainKill(enemy, style);
+    const plain = this.#plainKill(enemy, style, null);
     return [{ ...plain, ms: null, risky: true, note: () => `Pozor: ${HOPELESS}.` }];
   }
 
@@ -598,11 +601,8 @@ export class GoalGraph {
     }
     const note = (runs: number) =>
       [isMissing ? null : outfit, this.#meal(preparation, runs)].filter(Boolean).join(" ");
-    // Do plánu patří jen runy a střelivo, které na všechny souboje nestačí.
-    const needs = uses
-      .filter(({ id }) => !items.some((item) => item.id === id))
-      .map(({ id, quantity }) => ({ id, quantity: quantity * SUPPLY_RESERVE }))
-      .filter(({ id, quantity }) => (owned.get(id) ?? 0) < quantity * kills);
+    const { needs, stock } = this.#supplies(enemy.id, preparation.style, fight, uses, kills);
+    requires.push(...stock);
     return route({
       ms: HOUR / fight.killsPerHour,
       needs,
@@ -624,14 +624,16 @@ export class GoalGraph {
   }
 
   #meal({ fight, food }: Preparation, runs: number): string {
-    const healing = food && this.#data.items.get(food.item)?.healing;
-    if (!food || !healing) return "Zvládneš to i bez jídla.";
+    // Jídlo, které plán doplňuje, má přednost před zásobou jiného.
+    const item = this.#supplier?.food() ?? food?.item;
+    const healing = item && this.#data.items.get(item)?.healing;
+    if (!healing || fight.damageTakenPerKill <= 0) return "Zvládneš to i bez jídla.";
     const pieces = count((fight.damageTakenPerKill * runs) / healing);
     const minutes = count(Math.max(1, fight.killTimeMs / 60_000));
-    return `Jeden souboj trvá asi ${minutes} min. Bez jídla ho nemusíš přežít, sníš přibližně ${pieces}× ${itemName(food.item, this.#data)}.`;
+    return `Jeden souboj trvá asi ${minutes} min. Bez jídla ho nemusíš přežít, sníš přibližně ${pieces}× ${itemName(item, this.#data)}.`;
   }
 
-  #plainKill(enemy: Enemy, style: GameId | null): Route {
+  #plainKill(enemy: Enemy, style: GameId | null, kills: number | null = 0): Route {
     if (!findArea(this.#data, enemy.id)) {
       const dungeon = [...this.#data.dungeons.values()].find(({ waves }) =>
         waves.some(({ enemies }) => enemies.some((entry) => entry.enemy === enemy.id)),
@@ -653,11 +655,39 @@ export class GoalGraph {
       });
     }
     const risky = gear.safety === "unsafe";
-    const [risk] = this.#scout.risks(gear);
+    // Na souboj, který by postava nepřežila ani s jídlem, nemá smysl nic vyrábět.
+    const isWorthIt =
+      this.#supplier !== null &&
+      kills !== null &&
+      this.#scout.risks(gear, true).every((text) => SHORTAGES.includes(text));
+    const { needs, stock, isComplete } = isWorthIt
+      ? this.#supplies(enemy.id, gear.style, gear.fight, this.#scout.uses(gear), kills)
+      : { needs: [], stock: [], isComplete: false };
+    requires.push(...stock);
+    // Zásoby, které plán doplní, už riziko nejsou.
+    const [risk] = this.#scout
+      .risks(gear)
+      .filter((text) => !isComplete || !SHORTAGES.includes(text));
     const note = [how, risk].filter(Boolean).join(" ") || null;
     const ms = HOUR / gear.fight.killsPerHour;
     const fight = { enemy: enemy.id, style, kills: 1 };
-    return route({ ms, requires, risky, fight, note: () => note });
+    return route({ ms, needs, requires, risky, fight, note: () => note });
+  }
+
+  /** Jídlo, runy a střelivo na souboje. Zásobu navíc nese skrytý uzel, aby se nenásobila. */
+  #supplies(
+    enemy: GameId,
+    style: GameId,
+    fight: FightEstimate,
+    uses: readonly Quantity[],
+    kills: number,
+  ): { needs: Quantity[]; stock: string[]; isComplete: boolean } {
+    if (!this.#supplier) return { needs: [], stock: [], isComplete: false };
+    const { perKill, stock, isComplete } = this.#supplier.forFight(fight, uses, kills);
+    if (stock.length === 0) return { needs: perKill, stock: [], isComplete };
+    const key = `stock:${enemy}:${style}:${kills}`;
+    this.#add(key, "Zásoby na souboje", false, [route({ ms: 0, needs: stock })], true);
+    return { needs: perKill, stock: [key], isComplete };
   }
 
   /** Každý souboj se počítá v nejlepší sestavě na daného nepřítele. */

@@ -6,6 +6,7 @@ import { Acquirer } from "./acquisition.js";
 import { Scout } from "./enemies.js";
 import { bestFightFor, safeFight } from "./fight-options.js";
 import { toOption } from "./fight-setup.js";
+import { Supplier } from "./fight-supplies.js";
 import { ownedQuantities } from "./gear.js";
 import {
   count,
@@ -20,12 +21,15 @@ import {
 } from "./goal-graph.js";
 import { enemyName } from "./names.js";
 import { type ItemCost, type Preparation, Preparer } from "./preparation.js";
+import { type Report, silent } from "./progress.js";
 
 /** Přirážka za neznámý čas nebo příliš silného nepřítele, ať má přednost jistější cesta. */
 const UNKNOWN_MS = 20 * 3_600_000;
 /** Kolik soubojů z jednoho plánu se připravuje. Na další dojde, až budou blíž. */
 const MAX_PREPARED = 2;
 const KILL_STEP = 20;
+/** Kvůli kratšímu doplňování zásob se jiná sestava nehledá. */
+const EASY_SUPPLY_MS = 3_600_000;
 const PREPARATION_MS = 15 * 60_000;
 
 /** Nejlevnější známé splnění uzlu. Vše, na čem závisí, má nižší pořadí. */
@@ -55,19 +59,27 @@ export function planGoal(
   goal: Goal,
   scout = new Scout(state, data),
   cache = new PreparationCache(),
+  report: Report = silent,
 ): GoalPlan {
   const invalid = validate(goal, state, data);
   if (invalid) return { status: "impossible", goal, reason: invalid };
   const attempt = (preparations: Preparations) => {
-    const plan = new Planner(state, new GoalGraph(state, data, scout, { preparations })).plan(goal);
-    if (plan.status === "planned") return plan;
-    // Jinak získat nejde, zkusí se tedy i kořist z boje.
-    const options = { allDrops: true, preparations };
-    return new Planner(state, new GoalGraph(state, data, scout, options)).plan(goal);
+    // Když to jinak nejde, zkusí se i kořist z boje a nakonec plán bez zásob na souboje.
+    const variants = [{ supplies: true }, { supplies: true, allDrops: true }, { allDrops: true }];
+    let plan: GoalPlan | null = null;
+    for (const variant of variants) {
+      report(variant.allDrops ? "Procházím i kořist z boje." : "Procházím cesty k cíli.");
+      const graph = new GoalGraph(state, data, scout, { ...variant, preparations });
+      plan = new Planner(state, graph).plan(goal);
+      if (plan.status === "planned") return plan;
+    }
+    return plan as GoalPlan;
   };
   const plan = attempt(new Map());
   const hard = hardFights(plan, scout);
-  const final = hard.length > 0 ? attempt(prepareFor(hard, state, data, scout, cache)) : plan;
+  const final =
+    hard.length > 0 ? attempt(prepareFor(hard, state, data, scout, cache, report)) : plan;
+  report("Vybírám souboje bezpečné bez dozoru.");
   return withCombat(final, state, data, scout);
 }
 
@@ -105,28 +117,36 @@ function prepareFor(
   data: GameData,
   scout: Scout,
   cache: PreparationCache,
+  report: Report,
 ): Preparations {
   const found = new Map<string, readonly Preparation[]>();
   let costs: ItemCost | null = null;
   const cost: ItemCost = (item) => {
+    if (!costs) report("Zjišťuji, za jak dlouho jde sehnat které vybavení.");
     costs ??= itemCosts(state, data, scout);
     return costs(item);
   };
-  const preparer = new Preparer(state, data, scout, cost);
+  const supplier = new Supplier(state, data, new Acquirer(state, data, scout));
+  const preparer = new Preparer(state, data, scout, cost, supplier, report);
   let searched = 0;
   for (const fight of fights) {
     const { enemy, style } = fight;
     const kills = roundedKills(fight.kills);
     const key = fightKey(fight);
+    const name = enemyName(enemy, data);
+    report(`${name}: zkouším, co máš teď.`);
     const today = preparer.today(enemy, kills, style);
-    if (today.length > 0) {
-      found.set(key, today);
-    } else if (searched < MAX_PREPARED) {
+    report(`${name}: počítám jídlo, runy a střelivo.`);
+    const supplyMs = today.map((entry) => supplier.missingMs(entry.fight, entry.uses, kills));
+    // Když by zásoby trvaly dlouho, může se vyplatit lepší sestava. Vybere ji až plán.
+    const isEasy = supplyMs.some((ms) => ms <= EASY_SUPPLY_MS);
+    if (today.length > 0) found.set(key, today);
+    if (!isEasy && searched < MAX_PREPARED) {
       searched += 1;
-      found.set(
-        key,
-        cache.get(state, `${key} ${kills}`, () => preparer.prepare(enemy, kills, style)),
+      const prepared = cache.get(state, `${key} ${kills}`, () =>
+        preparer.prepare(enemy, kills, style),
       );
+      found.set(key, [...today, ...prepared]);
     }
   }
   return found;

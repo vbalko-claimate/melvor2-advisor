@@ -195,6 +195,7 @@ Server naslouchá na `127.0.0.1` a savy kontroluje každou sekundu. `/api/events
 | `GET /api/advice/enemies` | `character`, `goal`, `item` (jen pro `goal=drop`) | UC-09 |
 | `GET /api/goals` | `character` | UC-10 |
 | `POST /api/goals/plan` | `character`, tělo `Goal` | UC-10 |
+| `GET /api/progress` | – | UC-10 |
 
 `GET /api/goals` vyjmenuje dungeony a questy, které hra nabízí a hráč je nemá hotové. Zvolený cíl si pamatuje prohlížeč pro každou postavu zvlášť, server ho neukládá. Nesplnitelný cíl není chyba, vrátí se `GoalPlan` se stavem `impossible`.
 

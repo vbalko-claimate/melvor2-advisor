@@ -7,13 +7,13 @@ import type {
   GearCheck,
   GearReport,
 } from "../contracts/advice.js";
-import type { GameId } from "../contracts/common.js";
+import type { GameId, Quantity } from "../contracts/common.js";
 import type { Enemy, GameData } from "../contracts/game-data.js";
 import type { GameState, SlayerTask } from "../contracts/game-state.js";
 import { type BonusPool, collectEquipmentBonuses, collectOtherBonuses } from "./bonuses.js";
 import { estimateFight, findArea } from "./fight.js";
-import { COMBAT, CombatBonuses, situationOf } from "./fighters.js";
-import { bestGear } from "./gear.js";
+import { COMBAT, CombatBonuses, matchFighters, situationOf } from "./fighters.js";
+import { bestGear, usesPerKill } from "./gear.js";
 import { checkRequirements, combineStatuses } from "./requirements.js";
 
 const HOUR = 3_600_000;
@@ -118,6 +118,16 @@ export class Scout {
     ];
   }
 
+  /** Runy a střelivo na jedno zabití. */
+  uses({ equipment, fight }: GearAdvice): Quantity[] {
+    const enemy = this.#data.enemies.get(fight.enemy);
+    if (!enemy) return [];
+    const state = { ...this.#state, equipment, spell: fight.spell };
+    const area = findArea(this.#data, enemy.id) ?? null;
+    const matched = matchFighters(state, this.#data, enemy, area, this.#other);
+    return matched ? usesPerKill(matched, state, this.#data, fight.killTimeMs) : [];
+  }
+
   /** Jídlo z banky, které při tomhle poškození vystačí nejdéle. */
   food({ fight }: Pick<GearAdvice, "fight">): EnemyAdvice["food"] {
     if (fight.damageTakenPerHour <= 0) return null;
@@ -161,10 +171,10 @@ export class Scout {
       risks.push("Nejtvrdší zásah tě může zabít dřív, než se postava sama nají.");
     }
     const food = this.food(gear);
-    if (!food && fight.damageTakenPerHour > 0) risks.push("V bance nemáš žádné jídlo.");
-    if (food && food.lastsForMs < MIN_IDLE_MS) risks.push("Jídlo nevystačí ani na hodinu.");
+    if (!food && fight.damageTakenPerHour > 0) risks.push(NO_FOOD);
+    if (food && food.lastsForMs < MIN_IDLE_MS) risks.push(SHORT_FOOD);
     if (supplies && supplies.lastsForMs < MIN_IDLE_MS) {
-      risks.push("Střelivo nebo runy nevystačí ani na hodinu.");
+      risks.push(SHORT_AMMO);
     }
     return risks;
   }
@@ -172,6 +182,12 @@ export class Scout {
 
 /** Souboj s plným zdravím, který postava bez jídla nemusí přežít. */
 export const needsFood = ({ safety }: Pick<GearAdvice, "safety">): boolean => safety === "unsafe";
+
+const NO_FOOD = "V bance nemáš žádné jídlo.";
+const SHORT_FOOD = "Jídlo nevystačí ani na hodinu.";
+const SHORT_AMMO = "Střelivo nebo runy nevystačí ani na hodinu.";
+/** Rizika, která zmizí, když se zásoby doplní. */
+export const SHORTAGES: readonly string[] = [NO_FOOD, SHORT_FOOD, SHORT_AMMO];
 
 /** Doplní k sestavám, jestli s nimi jde bojovat bez dozoru. */
 export function checkGear(report: GearReport, enemy: Enemy, scout: Scout): GearCheck {

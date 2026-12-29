@@ -9,6 +9,7 @@ import { formatDuration, formatNumber, nameFromId } from "./format.js";
 import { Picker, type PickerOption } from "./Picker.js";
 import { PlanMap } from "./PlanMap.js";
 import { PlanRun } from "./PlanRun.js";
+import { Progress } from "./Progress.js";
 import { Choice } from "./Skills.js";
 import type { Items } from "./use-character.js";
 import { IN_DUNGEON, toOption, useEnemies } from "./use-combat.js";
@@ -68,6 +69,7 @@ export function Goals({ state, items }: { state: GameState; items: Items | null 
             minutu.
           </p>
           <Busy key={JSON.stringify(goal)} text="Zkouším cesty a sestavy." />
+          <Progress />
         </div>
       )}
       {goal && !plan && failure && (

@@ -14,6 +14,7 @@ import { FightCard, fightTitle } from "./FightCard.js";
 import { formatDuration, formatNumber, nameFromId } from "./format.js";
 import { Gaps } from "./Gaps.js";
 import { LaunchButton } from "./LaunchButton.js";
+import { Progress } from "./Progress.js";
 import { Runs } from "./Runs.js";
 import { Choice } from "./Skills.js";
 import { sceneFor } from "./scenes.js";
@@ -99,7 +100,12 @@ function Suggestions({ state, items, compareGear, excluded, setExcluded }: Conte
           {failure ? (
             <p>{failure.message}</p>
           ) : (
-            <Busy text={goal ? "Hledám návrhy, počítám i cestu k tvému cíli." : "Hledám návrhy."} />
+            <>
+              <Busy
+                text={goal ? "Hledám návrhy, počítám i cestu k tvému cíli." : "Hledám návrhy."}
+              />
+              {goal && <Progress />}
+            </>
           )}
         </div>
       )}

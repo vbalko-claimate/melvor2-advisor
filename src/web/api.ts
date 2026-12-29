@@ -15,7 +15,7 @@ export type ApiResult<T> =
   { ok: true; data: T; stateSavedAt: string | null } | { ok: false; error: ApiFailure };
 
 /** Pravidelné dotazy na pozadí. Kvůli nim stránka nehlásí, že počítá. */
-const QUIET: ReadonlySet<string> = new Set(["/api/automation"]);
+const QUIET: ReadonlySet<string> = new Set(["/api/automation", "/api/progress"]);
 
 export const get = <R extends GetRoute>(
   path: PathOf<R>,

@@ -7,8 +7,11 @@ import { type BonusPool, collectOtherBonuses } from "./bonuses.js";
 import { AUTO_EAT_THRESHOLD, HIT_RESERVE, type Scout } from "./enemies.js";
 import { estimateFight, findArea } from "./fight.js";
 import { bestFightFor, experienceIn } from "./fight-options.js";
+import { FOOD_RESERVE, type Supplier } from "./fight-supplies.js";
 import { COMBAT, matchFighters } from "./fighters.js";
 import { bestGear, ownedQuantities, usesPerKill } from "./gear.js";
+import { plainName } from "./names.js";
+import { type Report, silent } from "./progress.js";
 
 const HOUR = 3_600_000;
 const WEAPON = "MelvorBase:Weapon" as GameId;
@@ -20,8 +23,6 @@ const BUDGETS = [0, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128].map((hours) => hours
 const ARMOUR_RESERVE = 1.25;
 /** Delší souboj s jídlem je moc nejistý. */
 const MAX_FIGHT_MS = 10 * 60_000;
-/** Rezerva jídla, protože jednotlivý souboj může dopadnout hůř než průměr. */
-const FOOD_RESERVE = 1.5;
 /** Na hledání zbytečných kusů a levelů stačí míň soubojů. */
 const TRIAL_FIGHTS = 200;
 /** Jak drahé kusy smí být, jako podíl doby přípravy. */
@@ -31,8 +32,6 @@ const SWAP_GAIN = 1.03;
 const SWAP_GAIN_MS = 60_000;
 const isQuickEnough = (worn: number, best: number) =>
   worn <= Math.max(best * SWAP_GAIN, best + SWAP_GAIN_MS);
-/** Kolik střeliva nebo run se počítá navíc. */
-const AMMO_RESERVE = 1.2;
 
 /** Co chybí k tomu, aby hráč nepřítele porazil s jídlem. */
 export interface Preparation {
@@ -71,7 +70,20 @@ export class Preparer {
   readonly #rates = new Map<GameId, { skill: number; hitpoints: number } | null>();
   #pool: { id: GameId; quantity: number; cost: number }[] | null = null;
 
-  constructor(state: GameState, data: GameData, scout: Scout, cost: ItemCost) {
+  readonly #supplier: Supplier | null;
+  readonly #report: Report;
+
+  constructor(
+    state: GameState,
+    data: GameData,
+    scout: Scout,
+    cost: ItemCost,
+    /** Bez něj musí být všechno jídlo už v bance. */
+    supplier: Supplier | null = null,
+    report: Report = silent,
+  ) {
+    this.#supplier = supplier;
+    this.#report = report;
     this.#state = state;
     this.#data = data;
     this.#scout = scout;
@@ -100,7 +112,7 @@ export class Preparer {
     }
     return [...best.values()]
       .sort((a, b) => a.total - b.total || a.style.localeCompare(b.style))
-      .map((variant) => this.#result(variant, enemy, kills));
+      .map((variant) => this.#result(variant, enemy));
   }
 
   /** Sestava z dnešních věcí, se kterou to s jídlem už jde. */
@@ -111,7 +123,7 @@ export class Preparer {
       const best = this.#variant(enemy, kills, style, new Map(), gear);
       const worn = this.#worn(enemy, kills, style);
       const variant = worn && (!best || isQuickEnough(worn.total, best.total)) ? worn : best;
-      return variant ? [this.#result(variant, enemy, kills)] : [];
+      return variant ? [this.#result(variant, enemy)] : [];
     });
   }
 
@@ -138,6 +150,10 @@ export class Preparer {
     const tasks = styles.flatMap((style) => choices.map((items) => ({ style, items })));
     return tasks.flatMap(({ style, items }) => {
       if (only && style !== only) return [];
+      const what = items.length > 0 ? `zbraně a vybavení, nových kusů ${items.length}` : "levely";
+      const hours = String(budget / HOUR).replace(".", ",");
+      const trial = budget > 0 ? `${what}, příprava do ${hours} h` : "to bez přípravy";
+      this.#report(`${plainName(style)}: zkouším ${trial}.`);
       const levels = this.#levelsAfter(style, budget);
       const added = items.map(({ id, quantity }) => ({ id, quantity, tab: 0 }));
       const state = { ...this.#withLevels(levels), bank: [...this.#state.bank, ...added] };
@@ -152,7 +168,9 @@ export class Preparer {
         spell,
         stance: player.stance,
       });
-      return start ? [this.#simplify(start, enemy, kills)] : [];
+      if (!start) return [];
+      this.#report(`${plainName(style)}: vyřazuji, co k výhře potřeba není.`);
+      return [this.#simplify(start, enemy, kills)];
     });
   }
 
@@ -218,7 +236,7 @@ export class Preparer {
       fights: TRIAL_FIGHTS,
     });
     if (!fight || !this.#isDoable(fight, kills)) return null;
-    let total = (kills / fight.killsPerHour) * HOUR;
+    let total = (kills / fight.killsPerHour) * HOUR + this.#mealMs(fight, kills);
     for (const [skill, level] of levels) total += this.#training(skill, level);
     for (const { item } of gear.equipment) {
       if (item && !this.#owned.has(item)) total += this.#cost(item);
@@ -227,30 +245,34 @@ export class Preparer {
   }
 
   #isDoable(fight: FightEstimate, kills: number): boolean {
-    const { hardestHitTaken, player, opponent, damageTakenPerKill, killTimeMs, winnable } = fight;
+    const { hardestHitTaken, player, opponent, killTimeMs, winnable } = fight;
     if (!winnable || killTimeMs > MAX_FIGHT_MS) return false;
     if (hardestHitTaken * HIT_RESERVE >= AUTO_EAT_THRESHOLD * player.maxHitpoints) return false;
     if (player.maxHitDealt < opponent.armour * ARMOUR_RESERVE) return false;
+    return Number.isFinite(this.#mealMs(fight, kills));
+  }
+
+  /** Jak dlouho potrvá doplnit jídlo na všechny souboje. Nekonečno, když to nejde. */
+  #mealMs(fight: FightEstimate, kills: number): number {
     const food = this.#food(fight);
-    const needed = damageTakenPerKill * kills * FOOD_RESERVE;
-    return (
-      needed <= 0 ||
-      (food !== null && food.lastsForMs >= (needed / fight.damageTakenPerHour) * HOUR)
-    );
+    const needed = fight.damageTakenPerKill * kills * FOOD_RESERVE;
+    if (needed <= 0) return 0;
+    if (food && food.lastsForMs >= (needed / fight.damageTakenPerHour) * HOUR) return 0;
+    return this.#supplier?.mealMs(needed) ?? Number.POSITIVE_INFINITY;
   }
 
   #food(fight: FightEstimate): IdleCheck["food"] {
     return this.#scout.food({ fight });
   }
 
-  #result({ style, levels, gear, fight }: Variant, enemy: GameId, kills: number): Preparation {
+  #result({ style, levels, gear, fight }: Variant, enemy: GameId): Preparation {
     const state = this.#dressed(levels, gear);
     const exact = estimateFight(state, this.#data, enemy, { other: this.#other }) ?? fight;
-    const attacks = ((exact.killTimeMs * kills) / exact.player.attackIntervalMs) * AMMO_RESERVE;
     const items = gear.equipment.flatMap(({ item, occupiedByOtherSlot }) => {
-      if (!item || occupiedByOtherSlot || this.#owned.has(item)) return [];
-      const ammo = this.#data.items.get(item)?.equipment?.ammoType;
-      return [{ id: item, quantity: ammo ? Math.ceil(attacks) : 1 }];
+      // Kolik střeliva bude potřeba, počítá až spotřeba na souboje.
+      return !item || occupiedByOtherSlot || this.#owned.has(item)
+        ? []
+        : [{ id: item, quantity: 1 }];
     });
     const foe = this.#data.enemies.get(enemy);
     const area = findArea(this.#data, enemy) ?? null;

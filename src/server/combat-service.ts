@@ -1,13 +1,16 @@
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
+import type { Report } from "../engine/progress.js";
 import type { CombatRequest, CombatResult, CombatTask } from "./combat-tasks.js";
 
 export interface CombatRunner {
-  run(request: CombatRequest): Promise<CombatResult<CombatTask>>;
+  run(request: CombatRequest, report?: Report): Promise<CombatResult<CombatTask>>;
 }
 
 /** Kolik výsledků si pamatovat, než se zahodí nejstarší. */
 const CACHE_LIMIT = 60;
+/** Kolik posledních hlášení o průběhu ukázat. */
+const PROGRESS_LIMIT = 5;
 
 interface Job {
   key: string;
@@ -42,6 +45,11 @@ export class CombatService {
     const queue = task.type === "upgrades" || task.type === "plan" ? this.#slow : this.#main;
     return queue.compute(state, data, task, signal);
   }
+
+  /** Co dělá právě běžící dlouhý výpočet, nejnovější poslední. Prázdné, když žádný neběží. */
+  progress(): readonly string[] {
+    return this.#slow.progress;
+  }
 }
 
 /** Počítá úlohy po jedné a pamatuje si výsledky pro stejný save. */
@@ -49,6 +57,7 @@ class CombatQueue {
   readonly #runner: CombatRunner;
   readonly #jobs = new Map<string, Job>();
   readonly #queue: Job[] = [];
+  progress: readonly string[] = [];
   #busy = false;
   /** Data, která runner naposledy dostal. */
   #sent: GameData | null = null;
@@ -109,7 +118,7 @@ class CombatQueue {
     try {
       const fresh = this.#sent === data ? null : data;
       this.#sent = data;
-      job.resolve(await this.#runner.run({ data: fresh, state, task }));
+      job.resolve(await this.#runner.run({ data: fresh, state, task }, this.#report));
     } catch (error) {
       // Nové vlákno data ještě nemá a chyba se nemá pamatovat.
       this.#sent = null;
@@ -117,8 +126,15 @@ class CombatQueue {
       job.reject(error);
     }
     this.#busy = false;
+    this.progress = [];
     this.#next();
   }
+
+  readonly #report: Report = (text) => {
+    // Opakovaný řádek se jen přesune na konec.
+    const others = this.progress.filter((line) => line !== text);
+    this.progress = [...others, text].slice(-PROGRESS_LIMIT);
+  };
 
   #forget(job: Job): void {
     if (this.#jobs.get(job.key) === job) this.#jobs.delete(job.key);

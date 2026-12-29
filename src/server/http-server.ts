@@ -150,6 +150,10 @@ async function handle(
       const state: ApiRoutes["GET /api/state"] = readyState(service.lookup(character));
       return sendData(response, state, state.savedAt);
     }
+    case "/api/progress": {
+      const progress: ApiRoutes["GET /api/progress"] = [...combat.progress()];
+      return sendData(response, progress, null);
+    }
     case "/api/items":
       return sendData(response, itemSummaries(service), null);
     case "/api/enemies": {

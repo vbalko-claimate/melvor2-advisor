@@ -15,6 +15,7 @@ import { checkGear, chooseEnemies, Scout } from "../engine/enemies.js";
 import { fightOptions } from "../engine/fight-options.js";
 import { bestGear } from "../engine/gear.js";
 import { PreparationCache, planGoal } from "../engine/goals.js";
+import { type Report, silent } from "../engine/progress.js";
 import { upgrades } from "../engine/upgrades.js";
 
 export type CombatTask =
@@ -47,7 +48,7 @@ export class CombatTasks {
   #preparations = new PreparationCache();
   #scout: { key: string; scout: Scout } | null = null;
 
-  run({ data, state, task }: CombatRequest): CombatResult<CombatTask> {
+  run({ data, state, task }: CombatRequest, report: Report = silent): CombatResult<CombatTask> {
     if (data) {
       this.#data = data;
       this.#scout = null;
@@ -68,7 +69,7 @@ export class CombatTasks {
       case "fights":
         return fightOptions(state, this.#data, task.wanted, scout);
       case "plan":
-        return planGoal(state, this.#data, task.goal, scout, this.#preparations);
+        return planGoal(state, this.#data, task.goal, scout, this.#preparations, report);
     }
   }
 

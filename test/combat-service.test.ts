@@ -33,6 +33,29 @@ function setup() {
 }
 
 describe("CombatService", () => {
+  it("hlásí průběh dlouhého výpočtu, dokud běží", async () => {
+    let done = () => {};
+    let report: (text: string) => void = () => {};
+    const slow = {
+      run: (_: CombatRequest, onProgress: (text: string) => void = () => {}) => {
+        report = onProgress;
+        return new Promise<null>((resolve) => {
+          done = () => resolve(null);
+        });
+      },
+    };
+    const service = new CombatService(slow, slow);
+    expect(service.progress()).toEqual([]);
+    const goal = { type: "enemy", enemy: "Test:Rat" as GameId } as const;
+    const plan = service.compute(NOW, DATA, { type: "plan", goal });
+    for (const text of ["a", "b", "a", "c", "d", "e", "f"]) report(text);
+    expect(service.progress()).toEqual(["a", "c", "d", "e", "f"]);
+    done();
+    await plan;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(service.progress()).toEqual([]);
+  });
+
   it("stejný dotaz počítá jednou a po novém savu znovu", async () => {
     const { service, requests, finish } = setup();
     const both = [service.compute(NOW, DATA, XP), service.compute(NOW, DATA, XP)];
