@@ -31,26 +31,34 @@ const training: StepMeasure = {
 
 describe("progressOf", () => {
   it("počítá kusy z celého počtu a čas zkracuje podle toho, co přibylo od sestavení plánu", () => {
-    expect(progressOf(step(item(100, 200)), () => 150, {})).toEqual({ percent: 75, leftMs: 500 });
+    expect(progressOf(step(item(100, 200)), () => 150, {})).toMatchObject({
+      percent: 75,
+      leftMs: 500,
+      count: { value: 150, target: 200 },
+    });
     // 99,5 % ještě není hotovo.
     expect(progressOf(step(item(0, 200)), () => 199, {}).percent).toBe(99);
-    expect(progressOf(step(item(0, 200)), () => 250, {})).toEqual({ percent: 100, leftMs: 0 });
+    expect(progressOf(step(item(0, 200)), () => 250, {})).toMatchObject({
+      percent: 100,
+      leftMs: 0,
+    });
     // Když kusy ubyly, čas zase naroste.
     expect(progressOf(step(item(100, 200)), () => 50, {}).leftMs).toBe(1500);
   });
 
   it("trénink počítá od XP na jeho začátku", () => {
-    expect(progressOf(step(training), () => 800, { krok: 200 })).toEqual({
+    expect(progressOf(step(training), () => 800, { krok: 200 })).toMatchObject({
       percent: 75,
       leftMs: 500,
+      count: null,
     });
     // Vyšší level čeká na nižší, dokud k němu XP nedojdou.
-    expect(progressOf(step(training), () => 300, {})).toEqual({ percent: 0, leftMs: 1000 });
+    expect(progressOf(step(training), () => 300, {})).toMatchObject({ percent: 0, leftMs: 1000 });
   });
 
   it("bez měření nebo odhadu nic nepředstírá", () => {
-    expect(progressOf(step(null), () => 5, {})).toEqual({ percent: null, leftMs: 1000 });
-    expect(progressOf(step(item(0, 10), null), () => 5, {})).toEqual({
+    expect(progressOf(step(null), () => 5, {})).toMatchObject({ percent: null, leftMs: 1000 });
+    expect(progressOf(step(item(0, 10), null), () => 5, {})).toMatchObject({
       percent: 50,
       leftMs: null,
     });

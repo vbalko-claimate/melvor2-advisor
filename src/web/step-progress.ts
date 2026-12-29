@@ -5,6 +5,8 @@ export interface StepProgress {
   percent: number | null;
   /** Null, když se čas nedá odhadnout. */
   leftMs: number | null;
+  /** Kolik už je hotovo a kolik je potřeba. Null u tréninku a kroků bez průběhu. */
+  count: { value: number; target: number } | null;
 }
 
 /** XP na začátku tréninků podle ID kroku. */
@@ -16,9 +18,9 @@ export function progressOf(
   amountOf: (source: StepSource) => number,
   starts: Starts,
 ): StepProgress {
-  if (done) return { percent: 100, leftMs: 0 };
+  if (done) return { percent: 100, leftMs: 0, count: null };
   // Jeden kus nebo jedno splnění průběh nemá.
-  if (!measure || measure.target <= 1) return { percent: null, leftMs: estimatedMs };
+  if (!measure || measure.target <= 1) return { percent: null, leftMs: estimatedMs, count: null };
   const { source, target } = measure;
   const isTraining = source.type === "experience";
   const current = amountOf(source);
@@ -32,6 +34,7 @@ export function progressOf(
   return {
     percent: Math.floor(share * 100 + 1e-9),
     leftMs: estimatedMs === null ? null : estimatedMs * left,
+    count: isTraining ? null : { value, target },
   };
 }
 

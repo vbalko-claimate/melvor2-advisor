@@ -719,6 +719,11 @@ dd {
   position: absolute;
   inset: 0;
 }
+.steps li > svg {
+  grid-column: 1;
+  width: 26px;
+  height: 26px;
+}
 .map path {
   fill: none;
   stroke: var(--line);
@@ -809,6 +814,11 @@ dd {
 }
 .node-detail h3 {
   margin: 0;
+}
+
+.node-detail ul {
+  margin: 0;
+  padding-left: 1.2em;
 }
 
 .progress-log {

@@ -88,3 +88,12 @@ export function levelProgress({ experience, level }: SkillState) {
   const to = experienceForLevel(level + 1);
   return { remaining: Math.ceil(to - experience), fraction: (experience - from) / (to - from) };
 }
+
+/** Datum a čas bez roku. */
+export const formatMoment = (date: string): string =>
+  new Date(date).toLocaleString("cs", {
+    day: "numeric",
+    month: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });

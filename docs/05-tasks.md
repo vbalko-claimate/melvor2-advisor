@@ -195,6 +195,12 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
 - [x] **T-58 Samostatná aplikace pro Mac** · M · T-17
   - Okno a hlídání serveru jsou v `mac/main.swift`, sestavuje je `mac/build.sh`.
   - Hotovo: rádce běží bez terminálu a prohlížeče, po pádu serveru ho aplikace sama znovu pustí.
+- [x] **T-59 Srozumitelný popis kroku** · S · T-55, T-57 · UC-10
+  - Důvod kroku skládá `reasonFor` v `src/web/plan-state.ts` ze závislostí v plánu.
+  - Hotovo: krok říká, co udělat, k čemu to je, kolik chybí a proč ho automatika nepustí.
+- [x] **T-60 Splněné kroky plánu** · M · T-55, T-56 · UC-10
+  - Pamatuje si je `src/measurement/plan-history.ts`, ukazuje `src/web/DoneSteps.tsx`.
+  - Hotovo: plán ukáže i kroky, které z něj po splnění zmizely, a čas, kdy se splnily.
 
 ## Kudy začít
 Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Hunting má vlastní výpočet, Farming a Ranching přehled na pozadí a odchylky od měření se appka učí opravovat (T-29 až T-31). Souboje počítají i s bojovými efekty (T-32) a nejlepší z nich je i mezi návrhy na obrazovce Teď (T-33). Bez modelu zůstávají loupeže v Thievingu. Zdroje bonusů jsou přečtené, výjimky vyjmenovává plán. Pravidla z dekompilace se podle T-02 používají a ověřují na historii. Appka umí spočítat celý souboj s nepřítelem v současném vybavení (T-23) a najít nejlepší vlastněnou sestavu (T-24), vybrat nepřítele podle cíle a navrhnout další kus (T-25) a ukázat to na obrazovce Vybavení (T-26). K levelu, předmětu, dungeonu i questu umí sestavit kroky (T-27) a ukázat je na obrazovce Cíle (T-28). Všechny naplánované tasky jsou hotové.

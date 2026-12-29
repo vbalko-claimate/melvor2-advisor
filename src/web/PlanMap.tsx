@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { GoalStep } from "../contracts/advice.js";
-import { formatDuration, formatLeft } from "./format.js";
+import { formatDuration, formatLeft, formatNumber } from "./format.js";
 import { type Editing, StepChoices } from "./PlanChoices.js";
 import { layoutPlan, type PlacedStep, type PlanEdge } from "./plan-graph.js";
-import { COMBAT, type StepState, stepStates } from "./plan-state.js";
+import { COMBAT, reasonFor, type StepState, stepStates } from "./plan-state.js";
 import { StepLaunch } from "./StepLaunch.js";
 import type { StepProgress } from "./step-progress.js";
 import { useAutomation } from "./use-automation.js";
@@ -60,7 +60,8 @@ export function PlanMap({
   const { combat, fight } = current.step;
   const canFight = automation?.status.skills.includes(COMBAT) ?? false;
   const before = edges.filter(({ to }) => to === current).map(({ from }) => from);
-  const after = edges.filter(({ from }) => from === current).map(({ to }) => to);
+  const state = stateOf(current.step);
+  const reason = reasonFor(steps, current.step);
 
   return (
     <>
@@ -106,22 +107,36 @@ export function PlanMap({
       <div className="node-detail" aria-live="polite">
         <h3>{current.step.description}</h3>
         {current.step.note && <p>{current.step.note}</p>}
-        <StepStatus step={current.step} progress={progress.get(current.step.id)} />
-        <p className="soft">
-          {before.length > 0 ? `Nejdřív: ${namesOf(before)}. ` : "Můžeš začít hned. "}
-          {after.length > 0 ? `Potom půjde: ${namesOf(after)}.` : "Tohle je cíl."}
-          {` ${DETAILS[stateOf(current.step)]}`}
-        </p>
-        {fight && !combat && stateOf(current.step) === "yours" && canFight && (
-          <p>Automatika ho nepustí, protože by nebyl bezpečný ani s jídlem.</p>
-        )}
-        {combat?.needsFood && <p>Bezpečný je jen s jídlem. Automatika ho hlídá a včas skončí.</p>}
-        {combat && combat.setup.length > 0 && stateOf(current.step) !== "running" && (
+        {reason.length > 0 && (
           <p>
-            {canFight ? "Aby ho plán pustil sám, nejdřív " : "Nejdřív "}
-            {combat.setup.join(", ")}.
+            <strong>Proč:</strong> {sentenceOf(reason)}
           </p>
         )}
+        <StepStatus step={current.step} progress={progress.get(current.step.id)} />
+        {before.length > 0 && <p className="soft">Nejdřív: {namesOf(before)}.</p>}
+        {combat && combat.setup.length > 0 && state !== "running" ? (
+          <>
+            <p>
+              {canFight
+                ? "Automatika ho pustí sama, až si připravíš výbavu. Tu za tebe měnit neumí:"
+                : "Nejdřív si připrav výbavu:"}
+            </p>
+            <ul>
+              {combat.setup.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          DETAILS[state] && (
+            <p className="soft">
+              {state === "yours" && fight && !combat && canFight
+                ? "Automatika ho nepustí, protože by nebyl bezpečný ani s jídlem."
+                : DETAILS[state]}
+            </p>
+          )
+        )}
+        {combat?.needsFood && <p>Bezpečný je jen s jídlem. Automatika ho hlídá a včas skončí.</p>}
         <StepLaunch key={`launch ${current.step.id}`} step={current.step} editing={editing} />
         {!current.step.done && (
           <StepChoices key={current.step.id} step={current.step} editing={editing} />
@@ -135,6 +150,7 @@ export function PlanMap({
 const LABELS: Record<StepState, string | null> = {
   running: "běží, ",
   yours: "na tobě, ",
+  setup: "čeká na výbavu, ",
   automatic: "půjde samo, ",
   ready: "na řadě, ",
   later: null,
@@ -142,17 +158,27 @@ const LABELS: Record<StepState, string | null> = {
 const CLASSES: Record<StepState, string> = {
   running: "node running",
   yours: "node yours",
+  setup: "node yours",
   automatic: "node ready",
   ready: "node ready",
   later: "node",
 };
 const DETAILS: Record<StepState, string> = {
   running: "Právě běží ve hře.",
-  yours: "Tenhle krok je na tobě.",
-  automatic: "Plán ho pustí sám.",
-  ready: "",
+  yours: "Tohle automatika neumí, udělej to ve hře ručně. Začít můžeš hned.",
+  setup: "",
+  automatic: "Automatika ho pustí sama, až na něj dojde. Začít můžeš hned.",
+  ready: "Začít můžeš hned.",
   later: "",
 };
+
+/** Názvy kroků zůstávají v uvozovkách, skloňovat je nejde. */
+function sentenceOf([first, ...rest]: readonly string[]): string {
+  const goal = rest.at(-1);
+  if (!goal) return `Je to poslední věc před cílem „${first}“.`;
+  const then = rest.length > 1 ? ` To potřebuje „${rest[0]}“.` : "";
+  return `Bez toho nepůjde „${first}“.${then} Cíl je „${goal}“.`;
+}
 
 /** Nula u kroku, na který ještě nedošlo, nic neříká. */
 function shownPercent(progress: StepProgress | undefined, state: StepState): number | null {
@@ -166,12 +192,18 @@ const timeOf = (progress: StepProgress | undefined): string =>
 /** Průběh vybraného kroku. Mění se s každým uložením hry, čtečka ho proto sama neohlašuje. */
 function StepStatus({ step, progress }: { step: GoalStep; progress: StepProgress | undefined }) {
   if (step.done || !progress || progress.percent === null) return null;
-  const { percent, leftMs } = progress;
+  const { percent, leftMs, count } = progress;
+  const isItem = step.measure?.source.type === "item";
+  const done = !count
+    ? `Hotovo ${percent} %`
+    : isItem
+      ? `Máš ${formatNumber(count.value)}, potřebuješ ${formatNumber(count.target)} (${percent} %)`
+      : `Hotovo ${formatNumber(count.value)} / ${formatNumber(count.target)} (${percent} %)`;
   const time = leftMs ? `, zbývá asi ${formatDuration(leftMs)}` : "";
   return (
     <div aria-live="off">
       <p>
-        <strong>Hotovo {percent} %</strong>
+        <strong>{done}</strong>
         {percent < 100 && time}
       </p>
       <div className="bar">

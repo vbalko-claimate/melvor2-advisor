@@ -1,4 +1,4 @@
-import type { Activity, ExtraStep, PlanChoices } from "../contracts/advice.js";
+import type { Activity, ExtraStep, Goal, PlanChoices } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
@@ -7,6 +7,12 @@ import { statisticValue } from "./requirements.js";
 const ITEM_FOUND: GameId = "MelvorBase:BankItemFound";
 
 type Source = "enemy" | "offer" | "origin" | "dungeon";
+/** Klíč cíle i s úpravami plánu, nezávislý na pořadí polí. */
+export const goalKey = (goal: Goal): string =>
+  JSON.stringify(Object.entries(goal).sort(([a], [b]) => (a < b ? -1 : 1)));
+/** Klíč cíle bez úprav plánu. */
+export const targetKey = ({ avoid: _, prepare: __, ...target }: Goal): string => goalKey(target);
+
 export const recipeId = (skill: GameId, recipe: GameId): string => `recipe ${skill} ${recipe}`;
 export const sourceId = (type: Source, id: GameId): string => `${type} ${id}`;
 

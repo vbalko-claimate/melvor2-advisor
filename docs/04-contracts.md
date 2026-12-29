@@ -199,6 +199,8 @@ Server naslouchá na `127.0.0.1` a savy kontroluje každou sekundu. `/api/events
 
 `GoalStep.measure` říká, které číslo ve hře krok měří, kde bylo při sestavení plánu a kam má dojít. Obrazovka Cíle z něj při každém uložení hry spočítá procenta a zbývající čas, i když se plán ještě přepočítává. U tréninku si prohlížeč pamatuje, s kolika XP krok začal.
 
+`GoalPlan.past` jsou kroky splněné od prvního otevření cíle. Server je pozná z každého nového savu a ukládá je do `plan-history.json` vedle `runs.json` (`--plan-history`). Další plán už je znát nemusí, třeba když se vytěžené uhlí spotřebuje.
+
 Server hotový plán drží. S dalším savem v něm jen posune počty a časy (`src/engine/refresh-plan.ts`). Znovu ho hledá, když se splní krok, změní level, vybavení nebo jiná věc, na které cesta závisí, a nejpozději po deseti minutách herních savů. Stejný plán používají i návrhy.
 
 `GET /api/goals` vyjmenuje dungeony a questy, které hra nabízí a hráč je nemá hotové. Zvolený cíl i s úpravami plánu (`avoid`, `prepare`) si pamatuje prohlížeč pro každou postavu zvlášť, server ho neukládá. Nesplnitelný cíl není chyba, vrátí se `GoalPlan` se stavem `impossible`.

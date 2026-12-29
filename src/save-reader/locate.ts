@@ -18,6 +18,7 @@ export function defaultPaths(home = homedir()) {
     /** Místní doplněk, který umí hru ovládat. Není součástí rádce. */
     automation: join(support, "melvor2-advisor", "automation.mjs"),
     lessons: join(support, "melvor2-advisor", "learning.json"),
+    planHistory: join(support, "melvor2-advisor", "plan-history.json"),
     runs: join(support, "melvor2-advisor", "runs.json"),
     userData: join(support, "Games By Malcs", "Melvor Idle 2"),
     gameData: join(

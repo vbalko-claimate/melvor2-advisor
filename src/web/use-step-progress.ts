@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Goal, GoalStep } from "../contracts/advice.js";
 import type { GameState } from "../contracts/game-state.js";
+import { targetKey } from "../engine/plan-choices.js";
 import { measurer } from "../engine/step-progress.js";
-import { targetKey } from "./plan-state.js";
 import { progressOf, type Starts, type StepProgress, withStarts } from "./step-progress.js";
 
 /** U kolika naposledy zobrazených cílů si pamatovat začátky. */

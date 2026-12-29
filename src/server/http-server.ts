@@ -4,6 +4,7 @@ import { extname, join, normalize, sep } from "node:path";
 import type {
   EnemyGoal,
   Goal,
+  GoalPlan,
   NextStep,
   SkillMetric,
   UnattendedOption,
@@ -32,6 +33,7 @@ import { withoutAvoided } from "../engine/plan-choices.js";
 import { skillAdvice, skillCoverage, unsupportedReason } from "../engine/skill-advice.js";
 import { unattended } from "../engine/unattended.js";
 import { applyMeasurements, checkAction } from "../measurement/apply-measurements.js";
+import { PlanHistory } from "../measurement/plan-history.js";
 import { parseLaunch, parseWatch } from "./automation.js";
 import { AbandonedError, type CombatService } from "./combat-service.js";
 import type { CombatTask } from "./combat-tasks.js";
@@ -90,11 +92,16 @@ export function createAdvisorServer(
   combat: CombatService,
   webRoot: string,
   automation: AutomationAddon | null = null,
+  history = new PlanHistory(),
 ): Server {
   const fights = new FightCache(combat);
   const plans = new PlanCache();
+  service.subscribe((characterId, { type }) => {
+    const found = service.lookup(characterId);
+    if (type === "state-changed" && found.status === "ready") history.record(found.state);
+  });
   return createServer((request, response) => {
-    handle(service, combat, fights, plans, webRoot, automation, request, response).catch(
+    handle(service, combat, fights, plans, history, webRoot, automation, request, response).catch(
       (error: unknown) => {
         // Prohlížeč už odešel, není komu odpovídat.
         if (error instanceof AbandonedError) return response.end();
@@ -114,6 +121,7 @@ async function handle(
   combat: CombatService,
   fights: FightCache,
   plans: PlanCache,
+  history: PlanHistory,
   webRoot: string,
   automation: AutomationAddon | null,
   request: IncomingMessage,
@@ -129,8 +137,17 @@ async function handle(
     response.on("close", () => closed.abort());
     return combat.compute(state, data, task, closed.signal);
   };
-  const planFor = (state: GameState, data: GameData, goal: Goal) =>
-    plans.plan(state, data, goal, () => compute(state, data, { type: "plan", goal }));
+  const planFor = async (state: GameState, data: GameData, goal: Goal): Promise<GoalPlan> => {
+    const plan = await plans.plan(state, data, goal, () =>
+      compute(state, data, { type: "plan", goal }),
+    );
+    history.follow(state, goal, plan);
+    // Během dlouhého hledání se mohl krok splnit.
+    const newest = service.lookup(state.characterId);
+    if (newest.status === "ready") history.record(newest.state);
+    if (plan.status !== "planned") return plan;
+    return { ...plan, past: history.done(state.characterId, goal) };
+  };
   if (request.method === "POST" && url.pathname === "/api/goals/plan") {
     const goal = goalFrom(parseJson(await readBody(request)));
     const state = readyState(service.lookup(character));

@@ -923,8 +923,10 @@ export class GoalGraph {
           }));
       const yields = loot.reduce((sum, { id, quantity }) => sum + (id === item ? quantity : 0), 0);
       if (yields <= 0) return [];
+      const every = Math.round(1 / yields);
+      const chance = every > 1 ? `, padá asi z každého ${count(every)}` : "";
       const note = (runs: number) =>
-        [`Padá z ${enemy.name}, v průměru za ${count(runs)} zabití.`, kill.note(runs)]
+        [`Zabíjej ${enemy.name}${chance}. Zbývá zhruba ${count(runs)} zabití.`, kill.note(runs)]
           .filter(Boolean)
           .join(" ");
       const activities = [{ id: sourceId("enemy", enemy.id), name: enemy.name }];

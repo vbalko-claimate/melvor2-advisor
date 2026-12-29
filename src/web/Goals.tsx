@@ -5,7 +5,9 @@ import type { GameState } from "../contracts/game-state.js";
 import { MAX_LEVEL } from "../save-reader/experience.js";
 import type { ApiFailure } from "./api.js";
 import { Busy } from "./Busy.js";
+import { DoneSteps } from "./DoneSteps.js";
 import { formatDuration, formatLeft, formatNumber, nameFromId } from "./format.js";
+import { Mark } from "./Mark.js";
 import { Picker, type PickerOption } from "./Picker.js";
 import { ChoiceList, type Editing } from "./PlanChoices.js";
 import { PlanMap } from "./PlanMap.js";
@@ -121,7 +123,11 @@ function Plan({ plan, editing }: { plan: GoalPlan; editing: Editing }) {
   }
   const { unknownSteps } = plan;
   const open = steps.filter(({ done }) => !done);
-  const done = steps.filter((step) => step.done);
+  const past = plan.past ?? [];
+  // Splněné kroky s časem si pamatuje server, zbytek zná jen plán.
+  const before = steps.filter((step) => step.done && !past.some(({ id }) => id === step.id));
+  const doneCount = past.length + before.length;
+  const stepCount = doneCount + open.length;
   const estimatedMs = open.reduce((sum, { id }) => sum + (progress.get(id)?.leftMs ?? 0), 0);
   // Poslední krok je vždycky samotný cíl.
   const title = steps.at(-1)?.description;
@@ -130,6 +136,7 @@ function Plan({ plan, editing }: { plan: GoalPlan; editing: Editing }) {
       <>
         <h1>Cíl máš splněný</h1>
         <p>„{title}“ už je hotové. Můžeš si vybrat další cíl.</p>
+        <DoneSteps past={past} before={before} />
       </>
     );
   }
@@ -137,13 +144,13 @@ function Plan({ plan, editing }: { plan: GoalPlan; editing: Editing }) {
     <>
       <h1>{title}</h1>
       <p>
-        Hotovo {done.length} z {steps.length} kroků.
+        Hotovo {doneCount} z {stepCount} kroků.
         {estimatedMs > 0 && ` Zbývá asi ${formatDuration(estimatedMs)} hraní.`}
         {unknownSteps > 0 &&
           ` ${unknownSteps === 1 ? "U jednoho kroku" : `U ${unknownSteps} kroků`} čas odhadnout neumím${estimatedMs > 0 ? " a v součtu není" : ""}.`}
       </p>
       <div className="bar progress">
-        <i style={{ width: `${(done.length / steps.length) * 100}%` }} />
+        <i style={{ width: `${(doneCount / stepCount) * 100}%` }} />
       </div>
       <h2>Co zbývá</h2>
       <PlanRun goal={goal} steps={open} progress={progress} state={state} />
@@ -157,12 +164,7 @@ function Plan({ plan, editing }: { plan: GoalPlan; editing: Editing }) {
           Ukázat všech {open.length} kroků
         </button>
       )}
-      {done.length > 0 && (
-        <details>
-          <summary>Hotové kroky ({done.length})</summary>
-          <Steps steps={done} progress={progress} />
-        </details>
-      )}
+      <DoneSteps past={past} before={before} />
     </>
   );
 }
@@ -196,21 +198,6 @@ function Steps({
         );
       })}
     </ol>
-  );
-}
-
-function Mark({ done }: { done: boolean }) {
-  return (
-    <svg viewBox="0 0 30 30" role="img" aria-label={done ? "Hotovo" : "Zbývá"}>
-      {done ? (
-        <>
-          <circle cx="15" cy="15" r="14" fill="var(--good)" />
-          <path d="M8 15l5 5 9-10" fill="none" stroke="var(--bg)" strokeWidth="3" />
-        </>
-      ) : (
-        <circle cx="15" cy="15" r="13" fill="none" stroke="var(--soft)" strokeWidth="2" />
-      )}
-    </svg>
   );
 }
 

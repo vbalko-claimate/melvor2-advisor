@@ -505,8 +505,17 @@ export type GoalPlan =
       estimatedMs: DurationMs;
       /** Kolik nehotových kroků čas nemá. */
       unknownSteps: number;
+      /** Kroky splněné od prvního otevření plánu, od nejnovějšího. Doplní je až server. */
+      past?: DoneStep[];
     }
   | { status: "impossible"; goal: Goal; reason: string };
+
+/** Krok, který hráč splnil. V dalším plánu už být nemusí, třeba když se suroviny spotřebovaly. */
+export interface DoneStep {
+  id: string;
+  description: string;
+  doneAt: IsoDateTime;
+}
 
 export interface GoalStep {
   id: string;

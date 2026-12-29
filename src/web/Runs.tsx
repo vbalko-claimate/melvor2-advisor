@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { RunCheck } from "../contracts/advice.js";
 import type { GameState } from "../contracts/game-state.js";
 import { get } from "./api.js";
-import { formatDuration, formatNumber, nameFromId } from "./format.js";
+import { formatDuration, formatMoment, formatNumber, nameFromId } from "./format.js";
 
 const LIMIT = 5;
 const RECENT_MS = 12 * 3_600_000;
@@ -55,7 +55,7 @@ export function Runs({ state, recent = false }: { state: GameState; recent?: boo
             <tr key={run.from}>
               <td>
                 {run.name}
-                <div className="soft">{run.isOpen ? "ještě běží" : formatDay(run.to)}</div>
+                <div className="soft">{run.isOpen ? "ještě běží" : formatMoment(run.to)}</div>
               </td>
               <td>
                 {formatDuration(run.ranMs)}
@@ -79,11 +79,3 @@ export function Runs({ state, recent = false }: { state: GameState; recent?: boo
     </section>
   );
 }
-
-const formatDay = (date: string): string =>
-  new Date(date).toLocaleString("cs", {
-    day: "numeric",
-    month: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });

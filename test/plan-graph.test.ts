@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GoalStep } from "../src/contracts/advice.js";
 import { layoutPlan } from "../src/web/plan-graph.js";
-import { isSameGoal, stepStates } from "../src/web/plan-state.js";
+import { isSameGoal, reasonFor, stepStates } from "../src/web/plan-state.js";
 import { id as gameId } from "./support/game-data-source.js";
 
 const step = (id: string, dependsOn: string[] = [], done = false): GoalStep => ({
@@ -77,6 +77,24 @@ describe("layoutPlan", () => {
   });
 });
 
+describe("reasonFor", () => {
+  const all = [
+    step("amulet"),
+    step("vylepšení", ["amulet"]),
+    step("výbava", ["vylepšení"]),
+    step("souboj", ["výbava"]),
+    step("cíl", ["souboj"]),
+  ];
+  const reasonOf = (id: string) => reasonFor(all, all.find((entry) => entry.id === id) ?? step(id));
+
+  it("řekne, na co krok je, a u dlouhé cesty vynechá prostředek", () => {
+    expect(reasonOf("amulet")).toEqual(["vylepšení", "výbava", "cíl"]);
+    expect(reasonOf("výbava")).toEqual(["souboj", "cíl"]);
+    expect(reasonOf("souboj")).toEqual(["cíl"]);
+    expect(reasonOf("cíl")).toEqual([]);
+  });
+});
+
 describe("stepStates", () => {
   const CRAFTING = gameId("Crafting");
   const making = (skill: string, recipe: string) => ({
@@ -131,7 +149,8 @@ describe("stepStates", () => {
         "magic",
       );
     expect(stateOf(magic([]))).toBe("automatic");
-    expect(stateOf(magic(["vezmi si hůl"]))).toBe("yours");
+    expect(stateOf(magic(["vezmi si hůl"]))).toBe("setup");
+    expect(stateOf(magic(["vezmi si hůl"]), [CRAFTING])).toBe("yours");
     expect(stateOf(magic([]), [CRAFTING])).toBe("yours");
     expect(stateOf(ready("magic", { training }))).toBe("yours");
     expect(stateOf(magic([]), [COMBAT], "Caterpillar")).toBe("running");

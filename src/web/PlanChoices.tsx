@@ -56,7 +56,7 @@ export function StepChoices({ step, editing }: { step: GoalStep; editing: Editin
               className="outline"
               onClick={() => change(edited(goal, { avoid: [...avoid, activity] }))}
             >
-              Nepoužívat {activity.name}
+              Zkusit cestu bez „{activity.name}“
             </button>
           ))}
         </div>
