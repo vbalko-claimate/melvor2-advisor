@@ -15,6 +15,14 @@ pnpm start
 
 Pak otevři <http://127.0.0.1:4280>. Přehled se obnovuje sám, jakmile hra uloží postup. Port změníš přes `--port`, složku se savy přes `--user-data` a datový balík hry přes `--game`.
 
+### Aplikace pro Mac
+
+```bash
+pnpm app --install
+```
+
+Sestaví **Rádce pro Melvor** s vlastním oknem a dá ho do `~/Applications`. Server běží uvnitř aplikace, takže k ní není potřeba terminál, prohlížeč ani nainstalovaný Node.js. Zavřením okna se neukončí, to udělá až Cmd+Q. Po přihlášení se spouští, jen když to v nabídce aplikace zapneš. K sestavení je potřeba Swift z Xcode Command Line Tools a Node.js z [nodejs.org](https://nodejs.org), který jde přibalit. Záznam serveru je v `~/Library/Logs/melvor2-advisor.log`.
+
 Co se appka naučí z měření, ukládá do `~/Library/Application Support/melvor2-advisor/learning.json`. Jiné místo zvolíš přes `--learning`. Smazáním souboru začne znovu. Vedle něj je `runs.json` s dlouhými běhy, které appka porovnává s odhadem (`--runs`).
 
 Stav v terminálu vypíše `pnpm state`. Umí i jeden konkrétní save (`--save <soubor>`) a strojově čitelný výstup (`--json`). Kontroly projektu spustí `pnpm check`.

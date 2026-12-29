@@ -15,7 +15,8 @@
     "test": "vitest run",
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "state": "tsc -p tsconfig.build.json && node dist/cli.js",
-    "start": "pnpm -s build && node dist/server/main.js"
+    "start": "pnpm -s build && node dist/server/main.js",
+    "app": "mac/build.sh"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
