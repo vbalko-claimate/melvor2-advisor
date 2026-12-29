@@ -53,6 +53,7 @@ export function estimateFight(
     { attacks: enemyAttacks, triggers: matched.effects.opponent },
     matched.recompute,
     fights,
+    spawnMs,
   );
 
   const cycleMs = result.killTimeMs + spawnMs;
@@ -186,7 +187,8 @@ function damageOverTime(
     const base = { normal: (from.minHit + from.maxHit) / 2, maxHit: from.maxHit, fixed: 1 };
     const { type, value } = effect.amount;
     const amount = type === "damageDealt" ? average.perHit : type === "hitpoints" ? 0 : base[type];
-    return sum + (amount * value * (1 + damageTaken) * stacks * active) / effect.ticks.intervalMs;
+    const raw = amount * value * (1 + damageTaken) * stacks * (1 - bearer.resistance);
+    return sum + (Math.max(1, raw - bearer.armour) * active) / effect.ticks.intervalMs;
   }, 0);
 }
 

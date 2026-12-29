@@ -1,14 +1,18 @@
 import { useState } from "react";
 import type { ActionAdvice } from "../contracts/advice.js";
+import type { LaunchRequest } from "../contracts/automation.js";
 import { ActionButton } from "./Busy.js";
 import { useAutomation } from "./use-automation.js";
 
 /** Pustí akci ve hře. Bez doplňku nebo u skillu, který doplněk neumí, se neukáže. */
 export function LaunchButton({
   action: { skill, name },
+  product,
   isRunning,
 }: {
   action: Pick<ActionAdvice, "skill" | "name">;
+  /** Co je potřeba vyrobit, když se akce pouští kvůli plánu. */
+  product?: LaunchRequest["product"];
   isRunning: boolean;
 }) {
   const automation = useAutomation();
@@ -28,11 +32,13 @@ export function LaunchButton({
           disabled={run?.launching != null}
           onClick={async () => {
             setAsked({ name, refusal: null });
-            const failure = await automation.launch({ skill, name });
+            const failure =
+              (run && (await automation.stop())) ??
+              (await automation.launch({ skill, name, ...(product && { product }) }));
             setAsked({ name, refusal: failure?.message ?? null });
           }}
         >
-          Pustit ve hře
+          {run && !run.launching ? "Zastavit hlídání a pustit" : "Pustit ve hře"}
         </ActionButton>
       )}
       <span role="status" className="launch-status">

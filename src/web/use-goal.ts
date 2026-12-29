@@ -4,6 +4,7 @@ import type { GoalOptions } from "../contracts/api.js";
 import type { GameState } from "../contracts/game-state.js";
 import { parseGoal } from "../engine/goal-input.js";
 import { type ApiFailure, get, post } from "./api.js";
+import { PlanStore } from "./plan-store.js";
 import { useTurn } from "./use-turn.js";
 
 /** Zvolený cíl si prohlížeč pamatuje pro každou postavu zvlášť. */
@@ -42,36 +43,46 @@ export function readGoal(key: string): Goal | null {
   }
 }
 
+const plans = new PlanStore();
+
 /** Plán k cíli. S každým savem se přepočítá, do té doby zůstává vidět předchozí. */
 export function useGoalPlan({ characterId, savedAt }: GameState, goal: Goal | null) {
   const [turn, finish] = useTurn(savedAt);
   const query = goal && JSON.stringify(goal);
-  const [loaded, setLoaded] = useState<{ query: string; plan: GoalPlan } | null>(null);
-  const [failure, setFailure] = useState<{ query: string; error: ApiFailure } | null>(null);
+  const key = `${characterId} ${query}`;
+  const [loaded, setLoaded] = useState<{ key: string; plan: GoalPlan } | null>(null);
+  const [failure, setFailure] = useState<{ key: string; error: ApiFailure } | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: nový save znamená nový výpočet
   useEffect(() => {
-    if (!query) return;
-    const request = new AbortController();
+    if (!query) {
+      plans.cancel();
+      return;
+    }
+    let active = true;
     const load = async () => {
-      const result = await post<"POST /api/goals/plan">(
-        "/api/goals/plan",
-        { character: characterId },
-        JSON.parse(query),
-        request.signal,
+      const result = await plans.load(key, (signal) =>
+        post<"POST /api/goals/plan">(
+          "/api/goals/plan",
+          { character: characterId },
+          JSON.parse(query),
+          signal,
+        ),
       );
-      if (request.signal.aborted) return;
-      setFailure(result.ok ? null : { query, error: result.error });
-      if (result.ok) setLoaded({ query, plan: result.data });
+      if (!active) return;
+      setFailure(result.ok ? null : { key, error: result.error });
+      if (result.ok) setLoaded({ key, plan: result.data });
       finish(turn);
     };
     load();
-    return () => request.abort();
+    return () => {
+      active = false;
+    };
   }, [characterId, turn, query]);
 
   return {
-    plan: loaded?.query === query ? loaded.plan : null,
-    failure: failure?.query === query ? failure.error : null,
+    plan: loaded?.key === key ? loaded.plan : plans.known(key),
+    failure: failure?.key === key ? failure.error : null,
   };
 }
 

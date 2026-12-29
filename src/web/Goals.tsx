@@ -7,6 +7,7 @@ import type { ApiFailure } from "./api.js";
 import { Busy } from "./Busy.js";
 import { formatDuration, formatNumber, nameFromId } from "./format.js";
 import { Picker, type PickerOption } from "./Picker.js";
+import { ChoiceList, type Editing } from "./PlanChoices.js";
 import { PlanMap } from "./PlanMap.js";
 import { PlanRun } from "./PlanRun.js";
 import { Progress } from "./Progress.js";
@@ -80,10 +81,15 @@ export function Goals({ state, items }: { state: GameState; items: Items | null 
       )}
       {goal && plan && (
         <>
-          <Plan key={JSON.stringify(goal)} goal={goal} plan={plan} state={state} />
+          <Plan
+            key={JSON.stringify(goal)}
+            plan={plan}
+            editing={{ goal, items, state, change: setGoal }}
+          />
           {failure && <Failure failure={failure} />}
         </>
       )}
+      {goal && <ChoiceList editing={{ goal, items, state, change: setGoal }} />}
       <section>
         {goal && <h2>Jiný cíl</h2>}
         <GoalForm state={state} items={items} goal={goal} choose={choose} />
@@ -96,7 +102,8 @@ function Failure({ failure }: { failure: ApiFailure }) {
   return <p>{failure.message} Zkusím to znovu s dalším savem.</p>;
 }
 
-function Plan({ goal, plan, state }: { goal: Goal; plan: GoalPlan; state: GameState }) {
+function Plan({ plan, editing }: { plan: GoalPlan; editing: Editing }) {
+  const { goal, state } = editing;
   const [all, setAll] = useState(false);
   const [view, setView] = useState<View>("graph");
   if (plan.status === "impossible") {
@@ -135,7 +142,7 @@ function Plan({ goal, plan, state }: { goal: Goal; plan: GoalPlan; state: GameSt
       <h2>Co zbývá</h2>
       <PlanRun goal={goal} steps={open} state={state} />
       <Choice<View> legend="Zobrazení plánu" options={VIEWS} value={view} onChange={setView} />
-      {view === "graph" && <PlanMap steps={steps} activeAction={state.activeAction} />}
+      {view === "graph" && <PlanMap steps={steps} editing={editing} />}
       {view === "list" && <Steps steps={all ? open : open.slice(0, STEP_LIMIT)} />}
       {view === "list" && open.length > STEP_LIMIT && !all && (
         <button type="button" className="outline more" onClick={() => setAll(true)}>

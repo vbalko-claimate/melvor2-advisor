@@ -1,4 +1,4 @@
-import type { ActionAdvice } from "../contracts/advice.js";
+import type { ActionAdvice, Activity } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
@@ -9,6 +9,7 @@ import { collectBonuses } from "./bonuses.js";
 import type { Scout } from "./enemies.js";
 import { bestFightFor, experienceIn } from "./fight-options.js";
 import { enemyName } from "./names.js";
+import { recipeId, sourceId } from "./plan-choices.js";
 import { skillAdvice } from "./skill-advice.js";
 
 const HOUR = 3_600_000;
@@ -16,12 +17,13 @@ const HOUR = 3_600_000;
 export interface Training {
   ms: number;
   /** Co dělat a od jaké úrovně. */
-  phases: { action: string; from: number }[];
+  phases: { action: string; from: number; activity: Activity }[];
 }
 
 interface Stage {
   to: number;
   action: string;
+  activity: Activity;
   msPerXp: number;
 }
 
@@ -32,9 +34,22 @@ export class Trainer {
   readonly #scout: Scout;
   readonly #acquirer: Acquirer;
   readonly #stages = new Map<string, Stage | null>();
-  readonly #fights = new Map<GameId, { action: string; xpPerHour: number } | null>();
+  readonly #fights = new Map<
+    GameId,
+    { action: string; activity: Activity; xpPerHour: number } | null
+  >();
 
-  constructor(state: GameState, data: GameData, scout: Scout, acquirer: Acquirer) {
+  readonly #avoid: readonly GameId[];
+
+  constructor(
+    state: GameState,
+    data: GameData,
+    scout: Scout,
+    acquirer: Acquirer,
+    /** Nepřátelé, se kterými se trénovat nemá. */
+    avoid: readonly GameId[] = [],
+  ) {
+    this.#avoid = avoid;
     this.#state = state;
     this.#data = data;
     this.#scout = scout;
@@ -52,7 +67,7 @@ export class Trainer {
     const missing = experienceForLevel(target) - experience;
     return {
       ms: (missing / fight.xpPerHour) * HOUR,
-      phases: [{ action: fight.action, from: level }],
+      phases: [{ action: fight.action, from: level, activity: fight.activity }],
     };
   }
 
@@ -66,7 +81,7 @@ export class Trainer {
       const end = experienceForLevel(to);
       training.ms += stage.msPerXp * (end - xp);
       if (training.phases.at(-1)?.action !== stage.action) {
-        training.phases.push({ action: stage.action, from });
+        training.phases.push({ action: stage.action, from, activity: stage.activity });
       }
       from = to;
       xp = end;
@@ -92,13 +107,18 @@ export class Trainer {
     const to = Math.min(MAX_LEVEL, ...unlocks.filter((unlock) => unlock > from));
     const missing = experienceForLevel(to) - xp;
     const best = advice && this.#bestAction(advice.actions, state, missing);
-    const stage = best && { to, action: best.action, msPerXp: best.ms / missing };
+    const stage = best && {
+      to,
+      action: best.action,
+      activity: best.activity,
+      msPerXp: best.ms / missing,
+    };
     this.#stages.set(key, stage);
     return stage;
   }
 
   #bestAction(actions: ActionAdvice[], state: GameState, xp: number) {
-    let best: { action: string; ms: number } | null = null;
+    let best: { action: string; activity: Activity; ms: number } | null = null;
     for (const { skill, recipe: id, name, availability, xpPerHour } of actions) {
       const ms = (xp / xpPerHour.result) * HOUR;
       // Akce jdou od nejrychlejší, pomalejší už nemůžou vyhrát ani bez surovin.
@@ -111,7 +131,9 @@ export class Trainer {
       const runs = ms / made.ms;
       const costs = made.cost.map((cost) => ({ ...cost, quantity: cost.quantity * runs }));
       const total = ms + this.#acquirer.gather(costs);
-      if (Number.isFinite(total) && (!best || total < best.ms)) best = { action: name, ms: total };
+      if (Number.isFinite(total) && (!best || total < best.ms)) {
+        best = { action: name, activity: { id: recipeId(skill, id), name }, ms: total };
+      }
     }
     return best;
   }
@@ -119,10 +141,14 @@ export class Trainer {
   #byFighting(skill: GameId) {
     const known = this.#fights.get(skill);
     if (known !== undefined) return known;
-    const best = bestFightFor(skill, this.#data, this.#scout);
+    const best = bestFightFor(skill, this.#data, this.#scout, this.#avoid);
     const stance = best && this.#data.combat.stances.get(best.fight.player.stance)?.name;
     const fight = best && {
       action: `${enemyName(best.fight.enemy, this.#data)} (postoj ${stance})`,
+      activity: {
+        id: sourceId("enemy", best.fight.enemy),
+        name: enemyName(best.fight.enemy, this.#data),
+      },
       xpPerHour: experienceIn(best.fight, skill),
     };
     this.#fights.set(skill, fight);

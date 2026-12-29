@@ -131,13 +131,23 @@ Hodnoty efektů jsou v herních datech. Jak přesně běží, hra nepopisuje a p
 - **Poškození jedem odpovídá max hitu × 4 % na stupeň a interval.** Hra ho v posledním úseku napočítala asi 12 200, hrubý odhad z délky soubojů je 11 000. Vybavení v úseku neznáme, je to tedy jen řádová kontrola.
 - **Bleed od Mangrove Mantis** přišel na 0,103 zásahu, simulace dává 0,109.
 
+- **Jed, krvácení a žihadla snižuje odolnost a poškození se nezaokrouhluje.** Šance stejného efektu z více zdrojů se sčítají. Kontrola z 29. 12. porovnává skutečnost s odhadem:
+
+| Nepřítel | Zabití | Naměřeno | Odhad před T-51 | Odhad po T-51 |
+|---|---|---|---|---|
+| Bee, poškození na zabití | 2 249 | 58,6 | 61 | 57,9 |
+| Mangrove Caterpillar, poškození na zabití | 150 | 110,8 | 111 | 110,6 |
+| Royal Bee, Mackerel za hodinu | 10 | 950 | 680 | 1 010 |
+
+- **Jídlo se neplýtvá.** Jeden Mackerel vyléčil v průměru 81,99 z 82, spotřeba tedy odpovídá utrženému poškození.
+
 **Co je předpoklad:**
 
 - Tah, ve kterém efekt přišel, se do jeho trvání nepočítá.
 - Omráčení (Stun, Sleep, Freeze) zahodí rozdělaný útok a nositel promarní celé tahy.
-- Další stupeň jedu obnoví jeho trvání. Krvácení, jed a oheň nesnižuje odolnost ani brnění.
+- Další stupeň jedu jeho trvání neprodlouží (pravidlo z dekompilace).
 - Šance vyhnout se efektu násobí šanci, že přijde.
-- Mezi souboji všechny efekty zmizí. To platí i mezi vlnami dungeonu.
+- Mezi souboji zmizí všechny efekty kromě jedu, krvácení a podobných, které na postavě doběhnou (pravidlo z dekompilace). Mezi vlnami dungeonu výpočet počítá stejně.
 - Výbuch po smrti nepřítele (Explosive) zasáhne postavu hned.
 - Vysávání vrátí aspoň 1 zdraví za zásah, viz [neoficiální wiki](https://wikily.gg/melvor-idle-2/combat).
 

@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { GoalStep } from "../contracts/advice.js";
-import type { GameState } from "../contracts/game-state.js";
 import { formatDuration } from "./format.js";
 import { LaunchButton } from "./LaunchButton.js";
+import { type Editing, StepChoices } from "./PlanChoices.js";
 import { layoutPlan, type PlacedStep, type PlanEdge } from "./plan-graph.js";
 import { COMBAT, type StepState, stepStates } from "./plan-state.js";
 import { useAutomation } from "./use-automation.js";
@@ -32,10 +32,8 @@ function pathOf({ from, to, through }: PlanEdge): string {
 }
 
 /** Plán jako graf: vpravo cíl, před ním všechno, co k němu vede. Vybraný krok ukáže podrobnosti pod grafem. */
-export function PlanMap({
-  steps,
-  activeAction,
-}: Pick<GameState, "activeAction"> & { steps: GoalStep[] }) {
+export function PlanMap({ steps, editing }: { steps: GoalStep[]; editing: Editing }) {
+  const { activeAction } = editing.state;
   const automation = useAutomation();
   const [picked, setPicked] = useState<string | null>(null);
   const states = stepStates(steps, activeAction, automation?.status.skills ?? null);
@@ -112,11 +110,15 @@ export function PlanMap({
           <div className="buttons">
             <LaunchButton
               action={making}
+              product={{ id: making.item, quantity: making.quantity }}
               isRunning={
                 activeAction?.entity === making.skill && activeAction.recipe === making.recipe
               }
             />
           </div>
+        )}
+        {!current.step.done && (
+          <StepChoices key={current.step.id} step={current.step} editing={editing} />
         )}
       </div>
     </>

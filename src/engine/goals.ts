@@ -20,6 +20,7 @@ import {
   type Route,
 } from "./goal-graph.js";
 import { enemyName } from "./names.js";
+import { avoidedEnemies, withoutAvoided } from "./plan-choices.js";
 import { type ItemCost, type Preparation, Preparer } from "./preparation.js";
 import { type Report, silent } from "./progress.js";
 
@@ -55,21 +56,28 @@ interface Choice {
 /** Sestaví kroky k cíli. Každý závisí jen na stavu a na krocích před sebou. */
 export function planGoal(
   state: GameState,
-  data: GameData,
+  allData: GameData,
   goal: Goal,
-  scout = new Scout(state, data),
+  scout = new Scout(state, allData),
   cache = new PreparationCache(),
   report: Report = silent,
 ): GoalPlan {
-  const invalid = validate(goal, state, data);
+  const invalid = validate(goal, state, allData);
   if (invalid) return { status: "impossible", goal, reason: invalid };
+  const data = withoutAvoided(allData, goal.avoid);
+  const { recipes } = allData;
   const attempt = (preparations: Preparations) => {
     // Když to jinak nejde, zkusí se i kořist z boje a nakonec plán bez zásob na souboje.
     const variants = [{ supplies: true }, { supplies: true, allDrops: true }, { allDrops: true }];
     let plan: GoalPlan | null = null;
     for (const variant of variants) {
       report(variant.allDrops ? "Procházím i kořist z boje." : "Procházím cesty k cíli.");
-      const graph = new GoalGraph(state, data, scout, { ...variant, preparations });
+      const graph = new GoalGraph(state, data, scout, {
+        ...variant,
+        preparations,
+        choices: goal,
+        recipes,
+      });
       plan = new Planner(state, graph).plan(goal);
       if (plan.status === "planned") return plan;
     }
@@ -78,8 +86,16 @@ export function planGoal(
   const plan = attempt(new Map());
   const hard = hardFights(plan, scout);
   const final =
-    hard.length > 0 ? attempt(prepareFor(hard, state, data, scout, cache, report)) : plan;
+    hard.length > 0
+      ? attempt(
+          prepareFor(hard, state, data, scout, cache, report, JSON.stringify(goal.avoid ?? [])),
+        )
+      : plan;
   report("Vybírám souboje bezpečné bez dozoru.");
+  if (final.status === "impossible" && goal.avoid?.length) {
+    const reason = `${final.reason} Některé činnosti jsou vypnuté, zkus je vrátit.`;
+    return { ...final, reason };
+  }
   return withCombat(final, state, data, scout);
 }
 
@@ -91,7 +107,7 @@ function withCombat(plan: GoalPlan, state: GameState, data: GameData, scout: Sco
     if (!ready) return step;
     const gear = fight
       ? safeFight(fight.enemy, fight.style, data, scout)
-      : training && bestFightFor(training.skill, data, scout);
+      : training && bestFightFor(training.skill, data, scout, avoidedEnemies(plan.goal));
     if (!gear) return step;
     const { name, setup, needsFood } = toOption(gear, state, data, scout);
     return { ...step, combat: { name, setup, needsFood } };
@@ -118,6 +134,7 @@ function prepareFor(
   scout: Scout,
   cache: PreparationCache,
   report: Report,
+  avoided: string,
 ): Preparations {
   const found = new Map<string, readonly Preparation[]>();
   let costs: ItemCost | null = null;
@@ -143,7 +160,7 @@ function prepareFor(
     if (today.length > 0) found.set(key, today);
     if (!isEasy && searched < MAX_PREPARED) {
       searched += 1;
-      const prepared = cache.get(state, `${key} ${kills}`, () =>
+      const prepared = cache.get(state, `${key} ${kills} ${avoided}`, () =>
         preparer.prepare(enemy, kills, style),
       );
       found.set(key, [...today, ...prepared]);
@@ -247,7 +264,7 @@ class Planner {
   plan(goal: Goal): GoalPlan {
     const root = this.#root(goal);
     const quantity = goal.type === "item" ? goal.quantity : 1;
-    const nodes = this.#reachable([root]);
+    let nodes = this.#reachable([root]);
     /** Věci bez zdroje, kterých hráč nemá dost. */
     const exhausted = new Set<string>();
     while (true) {
@@ -258,6 +275,10 @@ class Planner {
       const choices = this.#choose(nodes, solutions, root, quantity);
       if (typeof choices === "string") {
         exhausted.add(choices);
+        continue;
+      }
+      if (choices.get(root)?.route && this.#graph.adopt(root, new Set(choices.keys()))) {
+        nodes = this.#reachable([root]);
         continue;
       }
       const steps = toSteps(choices, root);
@@ -537,6 +558,7 @@ function toSteps(choices: ReadonlyMap<string, Choice>, root: string): GoalStep[]
               quantity: Math.ceil(Math.min(quantity, runs * route.yields) - 1e-9),
             }
           : null,
+      activities: route?.activities ?? [],
       combat: null,
     });
     return [key];

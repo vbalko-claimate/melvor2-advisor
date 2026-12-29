@@ -136,6 +136,59 @@ describe("planGoal", () => {
     expect(result).toMatchObject({ unknownSteps: 0 });
   });
 
+  it("místo vypnuté činnosti najde jinou, a když žádná není, řekne to", () => {
+    const slow = mine("Pit", "Ore", { intervalMs: { min: 3000, max: 3000 } });
+    const world = { items: ["Ore"], recipes: [ore, slow] };
+    const [first] = stepsOf(plan(item("Ore", 10), world));
+    expect(first?.activities).toEqual([{ id: `recipe ${MINING} ${ore.id}`, name: "Vein" }]);
+    const avoid = first?.activities ?? [];
+    const [second] = stepsOf(plan({ ...item("Ore", 10), avoid }, world));
+    expect(second?.making?.recipe).toBe(slow.id);
+    const both = [...avoid, ...(second?.activities ?? [])];
+    expect(reasonOf(plan({ ...item("Ore", 10), avoid: both }, world))).toContain("jsou vypnuté");
+
+    const goal: Goal = { type: "level", skill: MINING, level: 40 };
+    const [training] = stepsOf(plan({ ...goal, avoid }, world));
+    expect(training?.note).toContain("Pit");
+    const [stuck] = stepsOf(plan({ ...goal, avoid: both }, world));
+    expect(stuck?.note).toContain("Ze zapnutých činností");
+  });
+
+  it("vlastní přípravu zařadí před zvolený krok a po splnění ji už nevrátí", () => {
+    const world = { items: ["Ore", "Net"], recipes: [ore, mine("Weave", "Net")] };
+    const goal: Goal = { type: "level", skill: MINING, level: 40 };
+    const foundNets = (value: number): GameState["statistics"] => [
+      {
+        skill: id("Bank"),
+        timeSpentMs: 0,
+        values: [{ statistic: id("BankItemFound"), object: id("Net"), value }],
+      },
+    ];
+    // Hráč už 30 síťek získal a v bance jich má 5, do dvou set jich tedy chybí 195.
+    const extra = { before: `level:${MINING}:40`, item: id("Net"), quantity: 200, until: 225 };
+    const amounts = { Net: 5 };
+    const before = plan(
+      { ...goal, prepare: [extra] },
+      { ...world, amounts, state: { statistics: foundNets(30) } },
+    );
+    expect(texts(before)).toEqual(["– Získej 200× Net", "– Vytrénuj Mining na level 40"]);
+    const [nets, training] = stepsOf(before);
+    expect(training?.dependsOn).toEqual([nets?.id]);
+    expect(nets?.making?.quantity).toBe(195);
+    // Síťky se mezitím spotřebovaly, příprava ale zůstává hotová.
+    const after = plan(
+      { ...goal, prepare: [extra] },
+      { ...world, state: { statistics: foundNets(225) } },
+    );
+    expect(texts(after)).toEqual(["– Vytrénuj Mining na level 40"]);
+    // Krok, který v plánu není, nahradí cíl.
+    const moved = plan(
+      { ...goal, prepare: [{ ...extra, before: "level:Missing:1" }] },
+      { ...world, amounts, state: { statistics: foundNets(30) } },
+    );
+    expect(texts(moved)).toEqual(texts(before));
+  });
+
   it("po změně stavu odškrtne splněné kroky a ID nechá stejná", () => {
     const before = stepsOf(plan(item("Bar", 10), smithy));
     const skills = [{ id: MINING, level: 45, experience: experienceForLevel(45) }];

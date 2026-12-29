@@ -15,6 +15,7 @@ const step = (id: string, dependsOn: string[] = [], done = false): GoalStep => (
   training: null,
   fight: null,
   making: null,
+  activities: [],
   combat: null,
 });
 

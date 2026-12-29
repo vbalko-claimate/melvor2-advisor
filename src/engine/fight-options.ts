@@ -10,6 +10,7 @@ import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { chooseEnemies, needsFood, Scout } from "./enemies.js";
 import { toOption } from "./fight-setup.js";
+import { avoidedEnemies } from "./plan-choices.js";
 
 /** Kolik nejslibnějších soubojů se přepočítá ve správném postoji. */
 const FIGHT_LIMIT = 4;
@@ -17,7 +18,9 @@ const FIGHT_LIMIT = 4;
 /** Co z plánu jde začít hned a může to splnit souboj. */
 export function wantedFights(plan: GoalPlan | null): WantedFights {
   const ready = plan?.status === "planned" ? plan.steps.filter((step) => step.ready) : [];
+  const avoid = plan ? avoidedEnemies(plan.goal) : [];
   return {
+    ...(avoid.length > 0 && { avoid }),
     skills: ready.flatMap(({ training }) => training?.skill ?? []),
     enemies: ready.flatMap(({ fight }) =>
       fight ? [{ enemy: fight.enemy, style: fight.style }] : [],
@@ -39,13 +42,16 @@ export function fightOptions(
     if (options.has(key)) return;
     options.set(key, toOption(gear, state, data, scout));
   };
-  for (const { gear } of chooseEnemies(state, data, { type: "xp" }, scout).recommended) add(gear);
+  const avoid = wanted.avoid ?? [];
+  for (const { gear } of chooseEnemies(state, data, { type: "xp" }, scout).recommended) {
+    if (!avoid.includes(gear.fight.enemy)) add(gear);
+  }
   for (const { enemy, style } of wanted.enemies) {
     const gear = safeFight(enemy, style, data, scout);
     if (gear) add(gear);
   }
   for (const skill of wanted.skills) {
-    const gear = bestFightFor(skill, data, scout);
+    const gear = bestFightFor(skill, data, scout, avoid);
     if (gear) add(gear);
   }
   return [...options.values()];
@@ -75,14 +81,19 @@ export function safeFight(
 }
 
 /** Souboj s nejvíc XP v jednom skillu. Jen nepřátelé, se kterými jde bojovat bez dozoru. */
-export function bestFightFor(skill: GameId, data: GameData, scout: Scout): GearAdvice | null {
+export function bestFightFor(
+  skill: GameId,
+  data: GameData,
+  scout: Scout,
+  avoid: readonly GameId[] = [],
+): GearAdvice | null {
   const useful = [...data.combat.stances.values()].flatMap(({ id, style, experience }) => {
     const share = experience.find((entry) => entry.skill === skill)?.perDamage ?? 0;
     return share > 0 ? [{ id, style, share }] : [];
   });
   if (useful.length === 0) return null;
   const options = [...data.enemies.values()]
-    .filter((enemy) => !scout.locked(enemy))
+    .filter((enemy) => !avoid.includes(enemy.id) && !scout.locked(enemy))
     .flatMap((enemy) => scout.styles(enemy.id))
     .filter((gear) => scout.risks(gear).length === 0)
     .flatMap((gear) =>

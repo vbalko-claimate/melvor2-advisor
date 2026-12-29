@@ -88,6 +88,22 @@ export function prepareEffect(
   };
 }
 
+/** Šance stejného efektu z různých zdrojů hra sečte a losuje jen jednou. */
+export function addEffect(ready: ReadyEffect[], added: ReadyEffect): void {
+  const index = ready.findIndex(
+    ({ key, to, trigger, turns, stacks }) =>
+      key === added.key &&
+      to === added.to &&
+      trigger === added.trigger &&
+      turns === added.turns &&
+      stacks.min === added.stacks.min &&
+      stacks.max === added.stacks.max,
+  );
+  const known = ready[index];
+  if (known) ready[index] = { ...known, chance: known.chance + added.chance };
+  else ready.push(added);
+}
+
 /** Efekty, které v souboji můžou přijít na postavu. Podle nich se vybírá obrana proti efektům. */
 export function threatsToPlayer(
   { passives, attacks }: Enemy,

@@ -172,6 +172,17 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
 - [x] **T-50 Průběh dlouhého výpočtu** · S · T-45 · UC-10
   - Výpočet hlásí průběh přes `src/engine/progress.ts`, posledních pět řádků drží `src/server/combat-service.ts`.
   - Hotovo: při hledání plánu stránka píše, co se zrovna zkouší, třeba styl, vybavení nebo zásoby. Hlášení nemění výsledek.
+- [x] **T-51 Přesnější spotřeba jídla** · S · T-32, T-48 · UC-07, UC-09
+  - V simulaci (`src/engine/simulate.ts`) přestaly na postavu působit nové efekty, jakmile utržila víc než svoje zdraví. Dlouhé souboje s jídlem proto vycházely levněji, než jsou.
+  - Hotovo: spotřeba jídla u Royal Bee i poškození za noc s Bee sedí na historii do 10 %.
+- [x] **T-52 Úpravy plánu** · M · T-28, T-34, T-49 · UC-10
+  - Pravidla jsou v `src/engine/plan-choices.ts`, ovládání v `src/web/PlanChoices.tsx`.
+  - Hotovo: u kroku jde vypnout činnost a plán najde jinou, před krok jde přidat vlastní příprava a obojí jde vzít zpátky.
+- [x] **T-53 Změna cíle za běhu** · S · T-52 · UC-10
+  - Plány drží `src/web/plan-store.ts` mimo záložku Cíle.
+  - Hotovo: přepnutí záložky plán nezahodí ani nezruší jeho výpočet a běžící hlídání jde přepnout na jiný plán přímo z Cílů.
+- [x] **T-54 Počet kusů pro doplněk** · S · T-53 · UC-10
+  - Hotovo: tlačítko Pustit ve hře u kroku plánu předá doplňku, kolik kusů ještě chybí.
 
 ## Kudy začít
 Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Hunting má vlastní výpočet, Farming a Ranching přehled na pozadí a odchylky od měření se appka učí opravovat (T-29 až T-31). Souboje počítají i s bojovými efekty (T-32) a nejlepší z nich je i mezi návrhy na obrazovce Teď (T-33). Bez modelu zůstávají loupeže v Thievingu. Zdroje bonusů jsou přečtené, výjimky vyjmenovává plán. Pravidla z dekompilace se podle T-02 používají a ověřují na historii. Appka umí spočítat celý souboj s nepřítelem v současném vybavení (T-23) a najít nejlepší vlastněnou sestavu (T-24), vybrat nepřítele podle cíle a navrhnout další kus (T-25) a ukázat to na obrazovce Vybavení (T-26). K levelu, předmětu, dungeonu i questu umí sestavit kroky (T-27) a ukázat je na obrazovce Cíle (T-28). Všechny naplánované tasky jsou hotové.

@@ -17,6 +17,8 @@ export interface WatchRequest {
 export interface LaunchRequest {
   skill: GameId;
   name: string;
+  /** Kolik kusů ještě chybí. Doplněk podle toho může výrobu omezit. */
+  product?: { id: GameId; quantity: number };
 }
 
 export interface AutomationRun {

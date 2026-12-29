@@ -655,6 +655,32 @@ describe("bojové efekty", () => {
     expect(duel([use("Venom")], [avoidance]).killTimeMs).toBe(8000);
   });
 
+  it("odolnost poškození z jedu snižuje", () => {
+    const tough = modifier("FlatResistance", 0.5, { on: "Enemy" });
+    const [plain, weakened] = [duel([], [tough]), duel([use("Venom")], [tough])];
+    // Tři intervaly po 5 místo 10.
+    expect(plain.player.maxHitDealt).toBeLessThan(25);
+    expect(weakened.killTimeMs).toBeGreaterThan(duel([use("Venom")]).killTimeMs);
+  });
+
+  it("jed nepřítele působí v dlouhém souboji pořád a doznívá i po něm", () => {
+    const sure = modifier("FlatHitChance", 1, { on: "Enemy" });
+    const venom = use("Venom", { owner: "Enemy", trigger: "attack" });
+    const extra = (hitpoints: number) => {
+      const long = modifier("FlatMaxHitpoints", hitpoints, { on: "Enemy" });
+      const [with_, without] = [duel([venom], [sure, long]), duel([], [sure, long])];
+      return (with_.damageTakenPerKill - without.damageTakenPerKill) / with_.killTimeMs;
+    };
+    // Postava by v dlouhém souboji bez jídla dávno umřela, jed ji ale zraňuje dál.
+    expect(extra(100_000)).toBeGreaterThan(0.8 * extra(0));
+    expect(extra(100_000)).toBeGreaterThan(0);
+  });
+
+  it("šance stejného efektu ze dvou zdrojů se sečtou", () => {
+    const half = use("Venom", { chance: 0.5 });
+    expect(duel([half, half]).killTimeMs).toBe(duel([use("Venom")]).killTimeMs);
+  });
+
   it("výbuch po smrti nepřítele zraní postavu", () => {
     const blast = duel([use("Blast", { owner: "Enemy", trigger: "death" })]);
     expect(blast.damageTakenPerKill - duel([]).damageTakenPerKill).toBeCloseTo(40);

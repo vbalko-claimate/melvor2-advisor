@@ -1,3 +1,4 @@
+import type { GameId } from "../contracts/common.js";
 import type { Attack, EffectAmount } from "../contracts/game-data.js";
 import type { ReadyEffect } from "./effects.js";
 import type { Change, ReadyFighter } from "./fighters.js";
@@ -60,10 +61,11 @@ export function simulate(
   opponent: Side,
   recompute: Recompute,
   maxFights: number,
+  spawnMs = 0,
 ): SimulationResult {
   const stats = new StatsByEffects(recompute);
   // Každá strana losuje zvlášť, takže lepší obrana náhodně nezmění dobu zabití.
-  // Postava v simulaci neumírá, jinak by nešla změřit délka souboje.
+  // Postavu drží naživu jídlo, jinak by nešla změřit délka souboje.
   const you = new Combatant(player, seededRandom(1), true);
   const foe = new Combatant(opponent, seededRandom(2), false);
   you.foe = foe;
@@ -104,10 +106,11 @@ export function simulate(
       else foe.act(now);
     }
     foe.die();
+    if (!you.fell) survived++;
+    you.rest(now, spawnMs);
     fights++;
     time += now;
     taken += you.lost;
-    if (you.lowest > 0) survived++;
   }
   return {
     winnable: true,
@@ -143,6 +146,8 @@ class Combatant {
   readonly #random: () => number;
   readonly #immortal: boolean;
   readonly #effects = new Map<string, Active>();
+  /** Efekty, které přejdou do dalšího souboje. */
+  readonly #lingering = new Set<string>();
   #attack: PossibleAttack | undefined;
   #hit = 0;
   #landed = false;
@@ -156,7 +161,8 @@ class Combatant {
   /** Efekty měnící staty se od posledního přepočtu změnily. */
   changed = true;
   health = 0;
-  lowest = 0;
+  /** Zdraví, které bylo potřeba doplnit jídlem, protože by postava jinak umřela. */
+  #fed = 0;
   hardestHit = 0;
   /** Čas dalšího zásahu a dalšího poškození z efektů od začátku souboje. */
   nextMs = 0;
@@ -169,21 +175,39 @@ class Combatant {
   }
 
   get lost(): number {
-    return this.stats.maxHitpoints - this.health;
+    return this.#fed + this.stats.maxHitpoints - this.health;
+  }
+
+  get fell(): boolean {
+    return this.#fed > 0;
   }
 
   reset(): void {
     if (this.#effects.size > 0) this.changed = true;
-    this.#effects.clear();
+    for (const key of [...this.#effects.keys()]) {
+      if (!this.#lingering.has(key)) this.#effects.delete(key);
+    }
+    this.#lingering.clear();
     this.#stunned = false;
     this.#armourBroken = false;
     this.#lastDealt = 0;
-    this.nextTickMs = Number.POSITIVE_INFINITY;
+    this.#planTick();
+  }
+
+  /** Jed a podobné efekty na postavě běží i po smrti nepřítele, čas se počítá od dalšího souboje. */
+  rest(now: number, spawnMs: number): void {
+    const end = now + spawnMs;
+    while (this.nextTickMs <= end) this.tick(this.nextTickMs);
+    for (const [key, active] of this.#effects) {
+      if (active.ticksLeft <= 0) continue;
+      active.nextTickMs -= end;
+      this.#lingering.add(key);
+    }
   }
 
   restore(): void {
     this.health = this.stats.maxHitpoints;
-    this.lowest = this.health;
+    this.#fed = 0;
     this.#ward = this.stats.ward;
     this.nextMs = 0;
   }
@@ -252,13 +276,12 @@ class Combatant {
     for (const [key, active] of this.#effects) {
       if (active.nextTickMs > now) continue;
       const { effect } = active.use;
-      const { damageTaken = 0 } = this.stats.effects.get(effect.id) ?? {};
-      const lost = this.#lose(whole(active.perTick * Math.max(0, 1 + damageTaken)));
+      const lost = this.#lose(this.#weakened(active.perTick, effect.id));
       const { lifesteal = 0 } = active.source.stats.effects.get(effect.id) ?? {};
-      if (lifesteal > 0) active.source.#heal(whole(lost * lifesteal));
+      if (lifesteal > 0 && active.source.health > 0) active.source.#heal(whole(lost * lifesteal));
       active.nextTickMs += effect.ticks?.intervalMs ?? Number.POSITIVE_INFINITY;
       if (--active.ticksLeft <= 0) this.#remove(key, active);
-      if (this.health <= 0 && !this.#immortal) break;
+      if (this.health <= 0) break;
     }
     this.#planTick();
     this.refresh();
@@ -320,8 +343,19 @@ class Combatant {
   #lose(damage: number): number {
     const lost = this.#immortal ? damage : Math.min(this.health, damage);
     this.health -= lost;
-    this.lowest = Math.min(this.lowest, this.health);
+    while (this.#immortal && this.health <= 0) {
+      this.health += this.stats.maxHitpoints;
+      this.#fed += this.stats.maxHitpoints;
+    }
     return lost;
+  }
+
+  /** Poškození z efektu snižuje odolnost i brnění. Historie sedí, jen když se nezaokrouhluje. */
+  #weakened(damage: number, effect: GameId): number {
+    const { effects, resistance, armour } = this.stats;
+    const { damageTaken = 0 } = effects.get(effect) ?? {};
+    const left = damage * Math.max(0, 1 + damageTaken) * (1 - resistance);
+    return Math.max(1, left - (this.#armourBroken ? 0 : armour));
   }
 
   #heal(amount: number): void {
@@ -373,9 +407,10 @@ class Combatant {
     if (effect.ticks && effect.amount) {
       const { intervalMs, count } = effect.ticks;
       const added = stacks - (known?.stacks ?? 0);
-      const one = amountOf(effect.amount, source, this, source.#random);
+      const one = rawAmount(effect.amount, source, this, source.#random);
       active.perTick = (known?.perTick ?? 0) + one * added;
-      active.ticksLeft = count;
+      // Další stupeň trvání neprodlouží.
+      active.ticksLeft = known?.ticksLeft ?? count;
       active.nextTickMs = known?.nextTickMs ?? now + intervalMs;
     }
     this.#effects.set(key, active);
@@ -454,13 +489,15 @@ class Combatant {
   }
 }
 
-function amountOf(
+const amountOf = (...from: Parameters<typeof rawAmount>) => whole(rawAmount(...from));
+
+function rawAmount(
   { of, type, value }: EffectAmount,
   source: Combatant,
   bearer: Combatant,
   random: () => number,
 ): number {
-  return whole((of === "source" ? source : bearer).base(type, random) * value);
+  return (of === "source" ? source : bearer).base(type, random) * value;
 }
 
 const whole = (value: number) => Math.trunc(value + 1e-9);

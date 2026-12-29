@@ -401,6 +401,10 @@ describe("HTTP server", () => {
       expect((await send("watch", wrong)).status).toBe(400);
     }
     expect((await send("launch", { ...action, name: "" })).status).toBe(400);
+    for (const quantity of [0, 1.5, "5"]) {
+      const product = { id: "MelvorBase:Rope", quantity };
+      expect((await send("launch", { ...action, product })).status).toBe(400);
+    }
     expect((await send("jinam", null)).status).toBe(404);
     // Cizí stránka smí bez svolení poslat jen prostý text.
     expect((await send("stop", null, { "Content-Type": "text/plain" })).status).toBe(403);

@@ -213,6 +213,8 @@ Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP, a 
 - Doplňuje se nasazené jídlo. Když ho vyrobit nejde, vybere se jiné, které vyléčí nejvíc za čas výroby. Co jde získat jen z boje, se nepočítá.
 - Kvůli souboji, který by postava nepřežila ani s jídlem, se nic nevyrábí. Zásoby na průchod dungeonem a na trénink bojových skillů plán zatím nepočítá.
 - Když by zásoby na dnešní sestavu trvaly přes hodinu, hledá se i příprava na lepší a vybere se rychlejší cesta.
+- Plán jde upravit (`src/engine/plan-choices.ts`) a úpravy jsou součástí cíle, takže podle nich jede i automatika. Vypnutá činnost zmizí ze zdrojů předmětů, z tréninku i z návrhů pro tenhle cíl. Co přímo chce quest nebo cíl, vypnout nejde. Když bez vypnuté činnosti cesta není, plán to řekne.
+- Vlastní příprava je krok navíc před zvoleným krokem, např. 200 síťek před Huntingem. Splnění se pozná podle počtu kusů, které postava za celou hru získala. Podle zásoby v bance by se příprava po každé spotřebě vrátila.
 - Připravují se nejvýš dva souboje z plánu, další mají jen upozornění. První hledání trvá asi 45 s, u nejtěžších nepřátel přes minutu a půl, výsledek platí 15 minut.
 - Výsledek nemusí být nejlepší možný. Hledání zkouší jen několik dob přípravy a trénink počítá v dnešním vybavení.
 

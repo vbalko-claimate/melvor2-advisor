@@ -28,6 +28,7 @@ import { findGaps } from "../engine/gaps.js";
 import { parseGoal } from "../engine/goal-input.js";
 import { nextSteps } from "../engine/next-steps.js";
 import { passiveAdvice } from "../engine/passive.js";
+import { withoutAvoided } from "../engine/plan-choices.js";
 import { skillAdvice, skillCoverage, unsupportedReason } from "../engine/skill-advice.js";
 import { unattended } from "../engine/unattended.js";
 import { applyMeasurements, checkAction } from "../measurement/apply-measurements.js";
@@ -39,8 +40,8 @@ import type { StateLookup, StateService } from "./state-service.js";
 
 export const HOST = "127.0.0.1";
 const HEARTBEAT_MS = 15_000;
-/** Cíl má pár desítek znaků, delší tělo nemá důvod. */
-const BODY_LIMIT = 4_096;
+/** Cíl s vlastními úpravami má nejvýš několik tisíc znaků. */
+const BODY_LIMIT = 16_384;
 
 const MAX_VISIT_HOURS = 168;
 const MAX_UNATTENDED_HOURS = 72;
@@ -189,14 +190,15 @@ async function handle(
       const measurements = service.measurements(state.characterId);
       const withFights = url.searchParams.get("fights") === "1" && !excludedSkills.includes(COMBAT);
       const found = withFights ? await fights.options(state, data, wantedFights(goalPlan)) : [];
-      const gaps = findGaps(state, data, excludedSkills);
+      const open = withoutAvoided(data, goal?.avoid);
+      const gaps = findGaps(state, open, excludedSkills);
       const chores = findChores(state, data, { excludedSkills, now: Date.now() });
       const options = { excludedSkills, goalPlan, fights: found, gaps };
       const checked = <T extends NextStep | UnattendedOption>(step: T): T =>
         step.kind === "skill" ? { ...step, action: checkAction(step.action, measurements) } : step;
       const included = !withFights ? "skipped" : found.length > 0 ? "included" : "none";
       if (isUnattended) {
-        const result = unattended(state, data, { ...options, durationMs: hours * 3_600_000 });
+        const result = unattended(state, open, { ...options, durationMs: hours * 3_600_000 });
         const advice: ApiRoutes["GET /api/advice/unattended"] = {
           ...result,
           options: result.options.map(checked),
@@ -208,7 +210,7 @@ async function handle(
         return sendData(response, advice, state.savedAt);
       }
       const advice: ApiRoutes["GET /api/advice/next"] = {
-        steps: nextSteps(state, data, options).map(checked),
+        steps: nextSteps(state, open, options).map(checked),
         fights: included,
         gaps,
         chores,

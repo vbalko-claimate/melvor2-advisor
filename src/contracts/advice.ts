@@ -236,6 +236,8 @@ export interface FightOption {
 
 /** Skilly a nepřátelé, které teď potřebuje cíl. */
 export interface WantedFights {
+  /** Nepřátelé, se kterými se trénovat nemá. */
+  avoid?: GameId[];
   skills: GameId[];
   /** Styl je vyplněný, když ho krok vyžaduje. */
   enemies: { enemy: GameId; style: GameId | null }[];
@@ -456,7 +458,32 @@ export interface EnemyReport {
   unavailable: { enemy: GameId; reason: string }[];
 }
 
-export type Goal =
+/** Činnost, kterou jde v plánu vypnout. ID má tvar „druh ID“, u receptu „recipe skill recept“. */
+export interface Activity {
+  id: string;
+  name: string;
+}
+
+/** Věci, které si hráč nechá připravit před zvoleným krokem. */
+export interface ExtraStep {
+  /** ID kroku. Když v plánu chybí, příprava se udělá před cílem. */
+  before: string;
+  item: GameId;
+  /** Kolik jich hráč chtěl mít v bance. */
+  quantity: number;
+  /** Hotovo je, až postava za celou hru získá tolik kusů. */
+  until: number;
+}
+
+/** Jak si hráč plán upravil. */
+export interface PlanChoices {
+  avoid?: Activity[];
+  prepare?: ExtraStep[];
+}
+
+export type Goal = GoalTarget & PlanChoices;
+
+export type GoalTarget =
   | { type: "level"; skill: GameId; level: number }
   | { type: "item"; item: GameId; quantity: number }
   | { type: "dungeon"; dungeon: GameId }
@@ -499,6 +526,8 @@ export interface GoalStep {
   fight: GoalFight | null;
   /** Vyplněné u předmětů, které dává jedna činnost ve skillu. */
   making: GoalMaking | null;
+  /** Co se v kroku dělá a jde nahradit něčím jiným. */
+  activities: Activity[];
   /** Bezpečný souboj, který krok na řadě splní. Null, když žádný takový není. */
   combat: Pick<FightOption, "name" | "setup" | "needsFood"> | null;
 }

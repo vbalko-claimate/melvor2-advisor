@@ -662,6 +662,7 @@ describe("nextSteps", () => {
       training: { skill: MINING, level: 55 },
       fight: null,
       making: null,
+      activities: [],
       combat: null,
       ...changes,
     });
@@ -812,6 +813,7 @@ describe("nextSteps se souboji", () => {
     training: null,
     fight: null,
     making: null,
+    activities: [],
     combat: null,
     ...changes,
   });

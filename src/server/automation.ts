@@ -45,9 +45,13 @@ export function parseWatch(value: unknown): WatchRequest | null {
 
 export function parseLaunch(value: unknown): LaunchRequest | null {
   if (!isRecord(value)) return null;
-  const { skill, name } = value;
+  const { skill, name, product } = value;
   if (!isGameId(skill) || typeof name !== "string" || !name || name.length > MAX_NAME) return null;
-  return { skill, name };
+  if (product === undefined) return { skill, name };
+  if (!isRecord(product)) return null;
+  const { id, quantity } = product;
+  if (!isGameId(id) || !Number.isSafeInteger(quantity) || Number(quantity) < 1) return null;
+  return { skill, name, product: { id, quantity: Number(quantity) } };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

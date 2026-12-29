@@ -31,7 +31,7 @@ import {
   spellMaxHit,
 } from "./combat.js";
 import { isConditionMet, type Situation } from "./conditions.js";
-import { EFFECT_STATS, effectName, prepareEffect, type ReadyEffect } from "./effects.js";
+import { addEffect, EFFECT_STATS, effectName, prepareEffect, type ReadyEffect } from "./effects.js";
 import { clamp } from "./numbers.js";
 import { statLabel } from "./stat-labels.js";
 
@@ -324,7 +324,7 @@ export function matchFighters(
       refuse(source, `efekt ${effectName(use, data)} výpočet zatím neumí.`);
       continue;
     }
-    ready[use.owner === "Player" ? "player" : "opponent"].push(effect);
+    addEffect(ready[use.owner === "Player" ? "player" : "opponent"], effect);
     known.push({
       source: `${source}: ${effect.effect.name}`,
       stat: "EffectChance",
@@ -508,11 +508,12 @@ class Stats {
   }
 
   #effectDefences(): ReadyFighter["effects"] {
+    const damageTaken = this.#sum("PercentDamageTaken", { ...this.#ownScope(), Effect: null });
     const read = (id: GameId | null): EffectDefence => {
       const scope = { ...this.#ownScope(), Effect: id };
       return {
         avoidance: Math.min(1, this.#sum("AvoidanceChance", scope)),
-        damageTaken: this.#sum("PercentDamageTaken", scope, EFFECT_STATS),
+        damageTaken: this.#sum("PercentDamageTaken", scope, EFFECT_STATS) + damageTaken,
         lifesteal: this.#sum("EffectLifesteal", scope),
       };
     };

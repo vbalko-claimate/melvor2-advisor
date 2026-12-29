@@ -1,4 +1,11 @@
-import type { FightEstimate, GoalFight, GoalTraining } from "../contracts/advice.js";
+import type {
+  Activity,
+  ExtraStep,
+  FightEstimate,
+  GoalFight,
+  GoalTraining,
+  PlanChoices,
+} from "../contracts/advice.js";
 import type { GameId, Quantity } from "../contracts/common.js";
 import type {
   Dungeon,
@@ -22,6 +29,7 @@ import { Supplier } from "./fight-supplies.js";
 import { ownedQuantities } from "./gear.js";
 import { enemyName, itemName, plainName } from "./names.js";
 import { passiveAdvice } from "./passive.js";
+import { avoidedEnemies, missingOf, recipeId, sourceId } from "./plan-choices.js";
 import type { Preparation } from "./preparation.js";
 import { checkRequirements, statisticValue } from "./requirements.js";
 import { canSustain, skillAdvice, supportedSkills, unsupportedReason } from "./skill-advice.js";
@@ -60,6 +68,8 @@ export interface Route {
   risky: boolean;
   /** Kolik soubojů s jedním nepřítelem znamená jedno provedení. */
   fight: GoalFight | null;
+  /** Co jde vypnout, aby plán hledal jinou cestu. Prázdné, když to přímo chce cíl nebo quest. */
+  activities: Activity[];
   /** Činnost ve skillu, která to dá. */
   recipe: Pick<Recipe, "skill" | "id" | "name"> | null;
   note: (runs: number) => string | null;
@@ -91,6 +101,7 @@ export const fightKey = ({ enemy, style }: Pick<GoalFight, "enemy" | "style">): 
 
 const HOPELESS = "podle výpočtu na to nestačí ani 128 hodin přípravy";
 
+const extraKey = ({ item, until }: ExtraStep): string => `extra:${item}:${until}`;
 export const itemKey = (item: GameId): string => `item:${item}`;
 
 export const count = (value: number): string =>
@@ -117,6 +128,7 @@ const route = (changes: Partial<Route>): Route => ({
   random: false,
   risky: false,
   fight: null,
+  activities: [],
   recipe: null,
   note: () => null,
   ...changes,
@@ -148,6 +160,9 @@ export class GoalGraph {
   readonly #builders = new Map<string, () => GoalNode>();
   readonly #recipes = new Map<GameId, Recipe[]>();
   readonly #pools = new Map<GameId, BonusPool>();
+  readonly #allRecipes: GameData["recipes"];
+  /** Přípravy od hráče, které ještě nejsou hotové. */
+  readonly #extras: ExtraStep[] = [];
   #crops: ReadonlyMap<GameId, number> | null = null;
   readonly #made = new Map<Recipe, Omit<Route, "yields"> & { products: Quantity[] }>();
   readonly #quests = new Set<GameId>();
@@ -163,7 +178,16 @@ export class GoalGraph {
       allDrops = false,
       preparations = new Map(),
       supplies = false,
-    }: { allDrops?: boolean; preparations?: Preparations; supplies?: boolean } = {},
+      choices = {},
+      recipes = data.recipes,
+    }: {
+      allDrops?: boolean;
+      preparations?: Preparations;
+      supplies?: boolean;
+      choices?: PlanChoices;
+      /** Všechny recepty i s vypnutými. Bez nich by nešlo splnit, co přímo chce quest. */
+      recipes?: GameData["recipes"];
+    } = {},
   ) {
     const acquirer = new Acquirer(state, data, scout);
     this.#supplier = supplies ? new Supplier(state, data, acquirer) : null;
@@ -172,7 +196,11 @@ export class GoalGraph {
     this.#state = state;
     this.#data = data;
     this.#scout = scout;
-    this.#trainer = new Trainer(state, data, scout, acquirer);
+    this.#trainer = new Trainer(state, data, scout, acquirer, avoidedEnemies(choices));
+    this.#allRecipes = recipes;
+    for (const extra of choices.prepare ?? []) {
+      if (missingOf(state, extra) > 0) this.#extras.push(extra);
+    }
     for (const recipe of [...data.recipes.values()].flatMap((own) => [...own.values()])) {
       for (const item of new Set(recipe.products.map((product) => product.item))) {
         this.#recipes.set(item, [...(this.#recipes.get(item) ?? []), recipe]);
@@ -187,8 +215,25 @@ export class GoalGraph {
       if (!build) throw new Error(`Neznámý uzel ${key}.`);
       node = build();
       this.#nodes.set(key, node);
+      for (const extra of this.#extras) if (extra.before === key) this.#prepare(node, extra);
     }
     return node;
+  }
+
+  /** Přípravy, jejichž krok v plánu není, se udělají před cílem. Vrátí, jestli nějaké byly. */
+  adopt(root: string, planned: ReadonlySet<string>): boolean {
+    const lost = this.#extras.filter((extra) => !planned.has(extraKey(extra)));
+    for (const extra of lost) this.#prepare(this.node(root), extra);
+    return lost.length > 0;
+  }
+
+  #prepare(node: GoalNode, extra: ExtraStep): void {
+    const key = extraKey(extra);
+    const { item } = extra;
+    const owned = ownedQuantities(this.#state).get(item) ?? 0;
+    const needs = [{ id: item, quantity: owned + missingOf(this.#state, extra) }];
+    this.#add(key, "Vlastní příprava", false, [route({ ms: 0, needs })], true);
+    node.routes = node.routes.map((own) => ({ ...own, requires: [...own.requires, key] }));
   }
 
   item(item: GameId): string {
@@ -245,7 +290,7 @@ export class GoalGraph {
   /** Jedno provedení akce se vším, co k ní chybí. */
   action(skill: GameId, id: GameId): string {
     const key = `action:${skill}:${id}`;
-    const recipe = this.#data.recipes.get(skill)?.get(id);
+    const recipe = this.#allRecipes.get(skill)?.get(id);
     this.#add(key, `${plainName(skill)}: ${recipe?.name ?? plainName(id)}`, false, () => {
       if (!recipe) return [];
       const { products: _, ...made } = this.#production(recipe);
@@ -433,11 +478,21 @@ export class GoalGraph {
 
   #training(skill: GameId, level: number): Route {
     const training = this.#trainer.train(skill, level);
-    if (!training) return route({ note: () => this.#background(skill, level) });
+    if (!training) {
+      const known = this.#data.recipes.get(skill)?.size ?? 0;
+      const isLimited = known < (this.#allRecipes.get(skill)?.size ?? 0);
+      const reason = "Ze zapnutých činností ho teď trénovat nejde.";
+      return route({ note: () => (isLimited ? reason : this.#background(skill, level)) });
+    }
     const phases = training.phases.map(({ action, from }, index) =>
       index === 0 ? action : `od levelu ${from} ${action}`,
     );
-    return route({ ms: training.ms, note: () => `Nejrychleji: ${phases.join(", ")}.` });
+    const activities = new Map(training.phases.map(({ activity }) => [activity.id, activity]));
+    return route({
+      ms: training.ms,
+      activities: [...activities.values()],
+      note: () => `Nejrychleji: ${phases.join(", ")}.`,
+    });
   }
 
   /** Farming a Ranching rostou samy, takže do času cíle nepatří. Stačí říct, kdy to asi bude. */
@@ -730,17 +785,21 @@ export class GoalGraph {
 
   #itemRoutes(item: GameId): Route[] {
     const has = (list: readonly Quantity[]) => list.find(({ id }) => id === item)?.quantity ?? 0;
-    const offers = this.#data.offers.flatMap(({ type, items, costs, requirements }) => {
+    const offers = this.#data.offers.flatMap(({ id, type, items, costs, requirements }) => {
       if (has(items) <= 0) return [];
       const requires = this.#requireAll(requirements);
       const verb = type === "shop" ? "Kup" : "Vylepši na";
-      return [route({ verb, ms: 0, yields: has(items), needs: costs, requires })];
+      const activities = [
+        { id: sourceId("offer", id), name: `${verb} ${itemName(item, this.#data)}` },
+      ];
+      return [route({ verb, ms: 0, yields: has(items), needs: costs, requires, activities })];
     });
     const dungeons = [...this.#data.dungeons.values()].flatMap((dungeon) => {
       if (has(dungeon.rewards) <= 0) return [];
       const own = this.#dungeon(dungeon);
       const note = (runs: number) => `Dungeon ${dungeon.name}, ${count(runs)}×. ${own.note(runs)}`;
-      return [{ ...own, yields: has(dungeon.rewards), note }];
+      const activities = [{ id: sourceId("dungeon", dungeon.id), name: dungeon.name }];
+      return [{ ...own, yields: has(dungeon.rewards), note, activities }];
     });
     const routes = [
       ...(this.#recipes.get(item) ?? []).flatMap((recipe) => this.#craft(recipe, item)),
@@ -760,6 +819,7 @@ export class GoalGraph {
     return [
       {
         ...made,
+        activities: [{ id: recipeId(recipe.skill, recipe.id), name: recipe.name }],
         yields,
         random: !main,
         verb: main && recipe.ingredients.length > 0 ? "Vyrob" : "Získej",
@@ -804,6 +864,7 @@ export class GoalGraph {
       return [
         route({
           ms: chest ? 0 : null,
+          activities: [{ id: sourceId("origin", origin.id), name: origin.name }],
           yields,
           needs: origin.costs,
           requires: this.#requireAll(origin.requirements),
@@ -857,7 +918,8 @@ export class GoalGraph {
         [`Padá z ${enemy.name}, v průměru za ${count(runs)} zabití.`, kill.note(runs)]
           .filter(Boolean)
           .join(" ");
-      return [{ ...kill, yields, random: true, note }];
+      const activities = [{ id: sourceId("enemy", enemy.id), name: enemy.name }];
+      return [{ ...kill, yields, random: true, note, activities }];
     });
   }
 
@@ -1038,7 +1100,7 @@ export class GoalGraph {
         };
       }
       case "recipe": {
-        const recipe = data.recipes.get(goal.skill)?.get(goal.recipe);
+        const recipe = this.#allRecipes.get(goal.skill)?.get(goal.recipe);
         const main = recipe?.products.find(({ group }) => group === "main")?.item ?? null;
         const name = recipe?.name ?? plainName(goal.recipe);
         return {
