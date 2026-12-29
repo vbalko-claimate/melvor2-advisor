@@ -16,6 +16,7 @@ import { experienceForLevel, MAX_LEVEL } from "../save-reader/experience.js";
 import { experienceIn } from "./fight-options.js";
 import { COMBAT } from "./fighters.js";
 import { plainName } from "./names.js";
+import { recipeId } from "./plan-choices.js";
 import { canSustain, skillAdvice, supportedSkills } from "./skill-advice.js";
 
 const MAX_STEPS = 3;
@@ -57,6 +58,12 @@ export function nextSteps(
   const levels = state.skills.flatMap(({ level }) => level ?? []);
   const averageLevel = levels.reduce((sum, level) => sum + level, 0) / Math.max(1, levels.length);
   const ready = goalPlan?.status === "planned" ? goalPlan.steps.filter((step) => step.ready) : [];
+  /** Na tuhle činnost plán chystá suroviny. */
+  const planned = new Map(
+    ready.flatMap(({ training, activities }) =>
+      training ? [[training.skill, activities?.[0]?.id ?? null] as const] : [],
+    ),
+  );
   const wanted = new Map(
     ready.flatMap(({ training }) => (training ? [[training.skill, training.level] as const] : [])),
   );
@@ -70,7 +77,16 @@ export function nextSteps(
     .filter((skill) => !excludedSkills.includes(skill))
     .flatMap(
       (skill) =>
-        stepFor(skill, state, data, averageLevel, wanted.get(skill) ?? null, makings, gaps) ?? [],
+        stepFor(
+          skill,
+          state,
+          data,
+          averageLevel,
+          wanted.get(skill) ?? null,
+          planned.get(skill) ?? null,
+          makings,
+          gaps,
+        ) ?? [],
     );
   return [...skills, ...(fight ? [fight] : [])]
     .sort((a, b) => b.score - a.score || subject(a).localeCompare(subject(b)))
@@ -86,6 +102,7 @@ function stepFor(
   data: GameData,
   averageLevel: number,
   goalLevel: number | null,
+  planned: string | null,
   makings: readonly Making[],
   gaps: readonly Gap[],
 ): SkillStep | null {
@@ -95,6 +112,11 @@ function stepFor(
   if (!advice) return null;
   const { level } = skill;
   const best = advice.actions.find(({ recipe }) => recipe === advice.recommended);
+  const trained =
+    advice.actions.find(
+      ({ recipe, availability, supplies }) =>
+        recipeId(id, recipe) === planned && availability === "met" && !supplies?.missing.length,
+    ) ?? best;
   const items = gaps.flatMap(({ need, ...gap }) =>
     need.type === "item" && need.source.skill === id ? [{ need, ...gap }] : [],
   );
@@ -112,7 +134,7 @@ function stepFor(
     const reasons = [
       making
         ? makingReason(making)
-        : goalLevel === null || !isBest
+        : goalLevel === null || action !== trained
           ? null
           : goalReason(skill, goalLevel, action),
       isBest ? unlockReason(skill, action, advice.upcoming) : null,
@@ -145,6 +167,7 @@ function stepFor(
   const useful = advice.actions.filter(
     (action) =>
       action === best ||
+      (goalLevel !== null && action === trained) ||
       makingOf(action) ||
       items.some(({ need }) => need.source.recipe === action.recipe),
   );

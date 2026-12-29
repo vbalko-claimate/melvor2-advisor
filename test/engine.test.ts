@@ -20,6 +20,7 @@ import type {
 } from "../src/contracts/game-data.js";
 import type { GameState, SlayerTask } from "../src/contracts/game-state.js";
 import { nextSteps } from "../src/engine/next-steps.js";
+import { recipeId } from "../src/engine/plan-choices.js";
 import { checkRequirements, combineStatuses } from "../src/engine/requirements.js";
 import { skillAdvice, skillCoverage } from "../src/engine/skill-advice.js";
 import { unattended } from "../src/engine/unattended.js";
@@ -680,6 +681,18 @@ describe("nextSteps", () => {
     expect(second?.action.skill).toBe(CRAFT);
     // Na krok, který ještě čeká, se nečeká ani v návrzích.
     expect(withStep({ ready: false }).map(({ reason }) => reason)).not.toContain("goal");
+    // Trénuje se tím, na co plán chystal suroviny, i když něco jiného dává víc XP.
+    const slow: Recipe = { ...ore, id: id("Slow"), name: "Slow", baseExperience: 1 };
+    const goal = { type: "level", skill: MINING, level: 55 } as const;
+    const nameWith = (recipe: Recipe) => {
+      const activities = [{ id: recipeId(MINING, recipe.id), name: recipe.name }];
+      const steps = [step({ activities })];
+      const goalPlan = { status: "planned", goal, steps, estimatedMs: 0, unknownSteps: 0 } as const;
+      const options = { excludedSkills: [], goalPlan };
+      const found = nextSteps(stateWith(levels(50, 10)), dataWith([ore, slow]), options);
+      return skillSteps(found).find(({ reason }) => reason === "goal")?.action.name;
+    };
+    expect([nameWith(ore), nameWith(slow)]).toEqual(["Ore", "Slow"]);
   });
 
   it("navrhne výrobu z plánu, i když nedává nejvíc XP", () => {

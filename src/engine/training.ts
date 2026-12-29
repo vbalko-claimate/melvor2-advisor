@@ -1,5 +1,5 @@
 import type { ActionAdvice, Activity } from "../contracts/advice.js";
-import type { GameId } from "../contracts/common.js";
+import type { GameId, Quantity } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { experienceForLevel, MAX_LEVEL } from "../save-reader/experience.js";
@@ -15,7 +15,12 @@ import { skillAdvice } from "./skill-advice.js";
 const HOUR = 3_600_000;
 
 export interface Training {
+  /** I se sháněním surovin. */
   ms: number;
+  /** Jen samotný trénink. */
+  ownMs: number;
+  /** Kolik surovin se průměrně spotřebuje. Měny jen tehdy, když je jich dost. */
+  costs: Quantity[];
   /** Co dělat a od jaké úrovně. */
   phases: { action: string; from: number; activity: Activity }[];
 }
@@ -25,6 +30,10 @@ interface Stage {
   action: string;
   activity: Activity;
   msPerXp: number;
+  ownMsPerXp: number;
+  costsPerXp: Quantity[];
+  /** Co zbude v bance na další úsek. */
+  stock: ReadonlyMap<GameId, number>;
 }
 
 /** Odhaduje, jak dlouho trvá dostat skill na danou úroveň. */
@@ -65,32 +74,47 @@ export class Trainer {
     const fight = this.#byFighting(skill);
     if (!fight) return null;
     const missing = experienceForLevel(target) - experience;
+    const ms = (missing / fight.xpPerHour) * HOUR;
     return {
-      ms: (missing / fight.xpPerHour) * HOUR,
+      ms,
+      ownMs: ms,
+      costs: [],
       phases: [{ action: fight.action, from: level, activity: fight.activity }],
     };
   }
 
   #byActions(skill: GameId, experience: number, level: number, target: number): Training | null {
-    const training: Training = { ms: 0, phases: [] };
+    const training: Training = { ms: 0, ownMs: 0, costs: [], phases: [] };
+    const costs = new Map<GameId, number>();
     let xp = experience;
+    let stock: ReadonlyMap<GameId, number> = this.#acquirer.stock();
     for (let from = level; from < target; ) {
-      const stage = this.#stage(skill, xp, from);
+      const stage = this.#stage(skill, xp, from, stock);
       if (!stage) return null;
       const to = Math.min(target, stage.to);
       const end = experienceForLevel(to);
       training.ms += stage.msPerXp * (end - xp);
+      training.ownMs += stage.ownMsPerXp * (end - xp);
+      for (const { id, quantity } of stage.costsPerXp) {
+        costs.set(id, (costs.get(id) ?? 0) + quantity * (end - xp));
+      }
       if (training.phases.at(-1)?.action !== stage.action) {
         training.phases.push({ action: stage.action, from, activity: stage.activity });
       }
       from = to;
       xp = end;
+      stock = stage.stock;
     }
-    return training;
+    return { ...training, costs: [...costs].map(([id, quantity]) => ({ id, quantity })) };
   }
 
   /** Nejrychlejší akce od dané úrovně, dokud se neodemkne další. */
-  #stage(skill: GameId, xp: number, from: number): Stage | null {
+  #stage(
+    skill: GameId,
+    xp: number,
+    from: number,
+    stock: ReadonlyMap<GameId, number>,
+  ): Stage | null {
     const key = `${skill} ${from}`;
     const known = this.#stages.get(key);
     if (known !== undefined) return known;
@@ -106,19 +130,34 @@ export class Trainer {
       );
     const to = Math.min(MAX_LEVEL, ...unlocks.filter((unlock) => unlock > from));
     const missing = experienceForLevel(to) - xp;
-    const best = advice && this.#bestAction(advice.actions, state, missing);
+    const best = advice && this.#bestAction(advice.actions, state, missing, stock);
     const stage = best && {
       to,
       action: best.action,
       activity: best.activity,
+      stock: best.stock,
       msPerXp: best.ms / missing,
+      ownMsPerXp: best.ownMs / missing,
+      costsPerXp: best.costs.map(({ id, quantity }) => ({ id, quantity: quantity / missing })),
     };
     this.#stages.set(key, stage);
     return stage;
   }
 
-  #bestAction(actions: ActionAdvice[], state: GameState, xp: number) {
-    let best: { action: string; activity: Activity; ms: number } | null = null;
+  #bestAction(
+    actions: ActionAdvice[],
+    state: GameState,
+    xp: number,
+    stock: ReadonlyMap<GameId, number>,
+  ) {
+    let best: {
+      action: string;
+      activity: Activity;
+      ms: number;
+      ownMs: number;
+      costs: Quantity[];
+      stock: ReadonlyMap<GameId, number>;
+    } | null = null;
     for (const { skill, recipe: id, name, availability, xpPerHour } of actions) {
       const ms = (xp / xpPerHour.result) * HOUR;
       // Akce jdou od nejrychlejší, pomalejší už nemůžou vyhrát ani bez surovin.
@@ -130,9 +169,11 @@ export class Trainer {
       if (!made) continue;
       const runs = ms / made.ms;
       const costs = made.cost.map((cost) => ({ ...cost, quantity: cost.quantity * runs }));
-      const total = ms + this.#acquirer.gather(costs);
+      const left = new Map(stock);
+      const total = ms + this.#acquirer.gather(costs, left);
       if (Number.isFinite(total) && (!best || total < best.ms)) {
-        best = { action: name, activity: { id: recipeId(skill, id), name }, ms: total };
+        const activity = { id: recipeId(skill, id), name };
+        best = { action: name, activity, ms: total, ownMs: ms, costs, stock: left };
       }
     }
     return best;

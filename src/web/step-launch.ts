@@ -9,7 +9,7 @@ export const skillOf = ({ making, training, combat }: GoalStep): GameId | null =
 
 /** Čím krok ve hře pustit, nebo proč to teď nejde. */
 export function actionFor(
-  { making }: GoalStep,
+  { making, activities }: GoalStep,
   { skill, recommended, actions }: SkillAdvice,
   avoid: readonly Activity[],
 ): { action: ActionAdvice; refusal: null } | { action: null; refusal: string } {
@@ -19,7 +19,11 @@ export function actionFor(
     !avoid.some(({ id }) => id === recipeId(skill, recipe));
   if (!making) {
     const usable = actions.filter((action) => isUsable(action) && isAllowed(action));
-    const action = usable.find(({ recipe }) => recipe === recommended) ?? usable[0];
+    const action =
+      // Na tuhle činnost plán chystal suroviny.
+      usable.find(({ recipe }) => recipeId(skill, recipe) === activities?.[0]?.id) ??
+      usable.find(({ recipe }) => recipe === recommended) ??
+      usable[0];
     return action
       ? { action, refusal: null }
       : { action: null, refusal: "Teď tu není nic, co by šlo pustit." };

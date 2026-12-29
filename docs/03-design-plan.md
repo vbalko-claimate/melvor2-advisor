@@ -194,7 +194,8 @@ Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP, a 
 
 - Kořist z boje se zkouší jen u věcí bez jiného zdroje, nebo když bez ní plán nevyjde. Souboj se počítá u čtyř nejslibnějších dostupných nepřátel, a když mezi nimi není bezpečný, i u čtyř zamčených.
 - Cesta s neznámým časem nebo s nebezpečným soubojem má při výběru přirážku 20 hodin. V čase kroku přirážka není.
-- Trénink vybírá po každém odemknutí nejrychlejší akci i se sháněním surovin. U bojových skillů nejrychlejší bezpečný souboj ve vhodném postoji.
+- Suroviny, které na trénink chybí, jsou v plánu vlastní kroky před ním, s rezervou 5 %. Když zásoby stačí, nic se nepřidá. Vyšší level stejného skillu už spotřebu do nižšího obsahuje, takže se nepočítá dvakrát. Automatika trénuje tou činností, na kterou se suroviny chystaly. Když by kvůli surovinám plán nevyšel, sestaví se bez nich.
+- Trénink vybírá po každém odemknutí nejrychlejší akci i se sháněním surovin. Co spotřebuje jeden úsek, s tím už další nepočítá. U bojových skillů nejrychlejší bezpečný souboj ve vhodném postoji.
 - Všechny časy vycházejí z dnešních levelů, bonusů a vybavení, u vzdálených cílů jsou proto spíš horní odhad. XP získané cestou plán od tréninku neodečítá.
 - Farming a Ranching do času nepatří, protože běží na pozadí. U levelu plán napíše, za jak dlouho ho přinese to, co tam běží teď, u plodiny, jak dlouho roste.
 - Čas nemají slayer úkoly, techniky ani hodnosti v guildách. Podmínky astrologických událostí a tratí z questů appka nezná a říká to.
@@ -210,7 +211,7 @@ Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP, a 
 
 - Cíl „Slayer úkol“ hledá přípravu na všechna zbývající zabití najednou. Jídlo, runy i střelivo musí vystačit na celý zbytek, co chybí, to si plán nechá vyrobit. Nejtvrdší zásah i tady nesmí ani s 15% rezervou přesáhnout čtvrtinu zdraví, při které postava sama jí. Přežití bez jídla se nečeká: na Royal Bee by k němu nestačilo ani 128 hodin přípravy.
 - Zásoby na souboje (`src/engine/fight-supplies.ts`) patří do plánu jako běžné suroviny: jídlo s poloviční rezervou, runy a střelivo s 20% rezervou. K tomu má v bance zůstat zásoba aspoň na hodinu, jinak souboj bez dozoru začít nejde. Když tolik nezbývá, doplní se na dvě hodiny, aby se výroba a souboj nestřídaly po pár minutách.
-- Doplňuje se nasazené jídlo. Když ho vyrobit nejde, vybere se jiné, které vyléčí nejvíc za čas výroby. Co jde získat jen z boje, se nepočítá.
+- Doplňuje se nasazené jídlo. Když ho vyrobit nejde, vybere se jiné, které vyléčí nejvíc za čas výroby. Co jde získat jen z boje, se nepočítá. Střelivo, na které je potřeba vyšší level, plán doplňuje taky, když ho kvůli souboji stejně získává.
 - Kvůli souboji, který by postava nepřežila ani s jídlem, se nic nevyrábí. Zásoby na průchod dungeonem a na trénink bojových skillů plán zatím nepočítá.
 - Když by zásoby na dnešní sestavu trvaly přes hodinu, hledá se i příprava na lepší a vybere se rychlejší cesta.
 - Plán jde upravit (`src/engine/plan-choices.ts`) a úpravy jsou součástí cíle, takže podle nich jede i automatika. Vypnutá činnost zmizí ze zdrojů předmětů, z tréninku i z návrhů pro tenhle cíl. Co přímo chce quest nebo cíl, vypnout nejde. Když bez vypnuté činnosti cesta není, plán to řekne.

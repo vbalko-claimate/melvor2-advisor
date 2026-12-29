@@ -84,14 +84,20 @@ export class Supplier {
   }
 
   /** `kills` je předem známý počet soubojů, 0 u náhodné kořisti. */
-  forFight(fight: Consumed, uses: readonly Quantity[], kills: number): FightSupplies {
+  forFight(
+    fight: Consumed,
+    uses: readonly Quantity[],
+    kills: number,
+    /** Kusy, které plán teprve získá. Doplnit půjdou, i když na ně hráč teď nemá level. */
+    prepared: ReadonlySet<GameId> = new Set(),
+  ): FightSupplies {
     const food = this.food();
     const eaten = food ? fight.damageTakenPerKill / this.#healing(food) : 0;
     const all = [
       ...uses.map(({ id, quantity }) => ({ id, quantity, reserve: AMMO_RESERVE })),
       ...(food && eaten > 0 ? [{ id: food, quantity: eaten, reserve: FOOD_RESERVE }] : []),
     ];
-    const consumed = all.filter(({ id }) => this.isObtainable(id));
+    const consumed = all.filter(({ id }) => prepared.has(id) || this.isObtainable(id));
     return {
       isComplete:
         consumed.length === all.length && (food !== null || fight.damageTakenPerKill <= 0),

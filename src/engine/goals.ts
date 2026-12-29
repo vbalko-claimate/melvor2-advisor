@@ -76,8 +76,15 @@ export function planGoal(
   const data = withoutAvoided(allData, goal.avoid);
   const { recipes } = allData;
   const attempt = (preparations: Preparations) => {
-    // Když to jinak nejde, zkusí se i kořist z boje a nakonec plán bez zásob na souboje.
-    const variants = [{ supplies: true }, { supplies: true, allDrops: true }, { allDrops: true }];
+    // Když to jinak nejde, vynechají se suroviny na trénink, pak se zkusí i kořist z boje
+    // a nakonec plán bez zásob na souboje.
+    const variants = [
+      { supplies: true, materials: true },
+      { supplies: true },
+      { supplies: true, materials: true, allDrops: true },
+      { supplies: true, allDrops: true },
+      { allDrops: true },
+    ];
     let plan: GoalPlan | null = null;
     for (const variant of variants) {
       report(variant.allDrops ? "Procházím i kořist z boje." : "Procházím cesty k cíli.");
@@ -357,7 +364,7 @@ class Planner {
         const inputs = inputsOf(route);
         const entry = { key, route, left: inputs.size };
         for (const input of inputs) waiting.set(input, [...(waiting.get(input) ?? []), entry]);
-        if (inputs.size === 0) offer(key, combine(node, route, solutions));
+        if (inputs.size === 0) offer(key, combine(node, route, solutions, this.#owned));
       }
     }
     while (root === null || !solutions.has(root)) {
@@ -382,7 +389,8 @@ class Planner {
       for (const entry of waiting.get(next) ?? []) {
         entry.left -= 1;
         const node = nodes.get(entry.key);
-        if (entry.left === 0 && node) offer(entry.key, combine(node, entry.route, solutions));
+        if (entry.left === 0 && node)
+          offer(entry.key, combine(node, entry.route, solutions, this.#owned));
       }
     }
     return solutions;
@@ -397,6 +405,8 @@ class Planner {
   ): Map<string, Choice> | string {
     const demand = new Map([[root, quantity]]);
     const choices = new Map<string, Choice>();
+    /** Suroviny na trénink podle skillu. Vyšší level počítá i spotřebu do nižšího. */
+    const trained = new Map<string, number>();
     const ordered = [...solutions].sort(([, a], [, b]) => b.rank - a.rank);
     for (const [key, solution] of ordered) {
       const wanted = demand.get(key);
@@ -424,7 +434,14 @@ class Planner {
       choices.set(key, { node, quantity: wanted, runs, route });
       for (const input of route.requires) demand.set(input, 1);
       for (const { id, quantity: each } of route.needs) {
-        demand.set(itemKey(id), (demand.get(itemKey(id)) ?? 0) + each * runs);
+        let added = each * runs;
+        if (node.training) {
+          const shared = `${node.training.skill} ${id}`;
+          const counted = trained.get(shared) ?? 0;
+          trained.set(shared, Math.max(counted, added));
+          added = Math.max(0, added - counted);
+        }
+        demand.set(itemKey(id), (demand.get(itemKey(id)) ?? 0) + added);
       }
     }
     return choices;
@@ -492,9 +509,10 @@ const penalty = ({ ms, risky }: Route): number =>
   (ms === null ? UNKNOWN_MS : 0) + (risky ? UNKNOWN_MS : 0);
 
 function combine(
-  { item }: GoalNode,
+  { item, training }: GoalNode,
   route: Route,
   solutions: ReadonlyMap<string, Solution>,
+  owned: ReadonlyMap<GameId, number>,
 ): Omit<Solution, "rank"> {
   // Společné předpoklady by se při sčítání počítaly opakovaně, proto se bere nejdražší.
   let lock = 0;
@@ -506,7 +524,9 @@ function combine(
     floor = Math.max(floor, solution?.cost ?? 0);
   }
   for (const { id, quantity } of route.needs) {
-    work += (solutions.get(itemKey(id))?.unit ?? 0) * quantity;
+    // Trénink se dělá jednou, takže na něj jdou použít zásoby.
+    const missing = training ? Math.max(0, quantity - (owned.get(id) ?? 0)) : quantity;
+    work += (solutions.get(itemKey(id))?.unit ?? 0) * missing;
   }
   lock += penalty(route);
   const unit = item ? work / route.yields : 0;

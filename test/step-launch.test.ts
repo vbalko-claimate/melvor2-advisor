@@ -38,4 +38,15 @@ describe("actionFor", () => {
     expect(actionFor(training, all, avoid).action?.name).toBe("Arrows");
     expect(actionFor(training, advice([action("Bow", ["Log"])]), []).action).toBeNull();
   });
+
+  it("trénink dá přednost činnosti, na kterou plán chystal suroviny", () => {
+    const planned = {
+      making: null,
+      activities: [{ id: recipeId(SKILL, id("Arrows")), name: "Arrows" }],
+    } as unknown as GoalStep;
+    const all = advice([action("Bow"), action("Arrows")]);
+    expect(actionFor(planned, all, []).action?.name).toBe("Arrows");
+    const empty = advice([action("Bow"), action("Arrows", ["Shaft"])]);
+    expect(actionFor(planned, empty, []).action?.name).toBe("Bow");
+  });
 });

@@ -74,9 +74,16 @@ export class Acquirer {
     return best ?? null;
   }
 
-  /** Za jak dlouho jde sehnat všechno najednou. Nekonečno znamená, že to teď nejde. */
-  gather(costs: readonly Quantity[]): number {
-    const stock = new Map(this.#owned);
+  /** Kolik čeho hráč má, i s penězi. */
+  stock(): Map<GameId, number> {
+    return new Map(this.#owned);
+  }
+
+  /**
+   * Za jak dlouho jde sehnat všechno najednou. Nekonečno znamená, že to teď nejde.
+   * Co se použije, ze zásob ubude.
+   */
+  gather(costs: readonly Quantity[], stock = this.stock()): number {
     let ms = 0;
     for (const { id, quantity } of costs) ms += this.#obtain(id, quantity, stock, new Set());
     return ms;

@@ -206,6 +206,52 @@ describe("planGoal", () => {
     expect(texts(moved)).toEqual(texts(before));
   });
 
+  describe("suroviny na trénink", () => {
+    // Tavení dá desetkrát víc XP než těžba, ale spotřebuje dvě rudy.
+    const smelt = mine("Smelt", "Bar", {
+      baseExperience: 100,
+      ingredients: quantities({ Ore: 2 }),
+    });
+    const world = { items: ["Ore", "Bar"], recipes: [ore, smelt] };
+    const goalAt = (value: number): Goal => ({ type: "level", skill: MINING, level: value });
+    const runsTo = (value: number) => (experienceForLevel(value) - experienceForLevel(30)) / 100;
+
+    it("chybějící suroviny jsou vlastní krok s rezervou a čas tréninku je neobsahuje", () => {
+      const result = plan(goalAt(40), world);
+      const [gathering, training] = stepsOf(result);
+      const needed = Math.ceil(runsTo(40) * 2 * 1.05);
+      expect(gathering?.measure?.target).toBe(needed);
+      expect(training?.dependsOn).toEqual([gathering?.id]);
+      expect([gathering?.ready, training?.ready]).toEqual([true, false]);
+      expect(training?.estimatedMs).toBeCloseTo(runsTo(40) * 1000);
+      expect(training?.note).toContain("Smelt");
+      expect(training?.activities[0]?.id).toBe(`recipe ${MINING} ${smelt.id}`);
+    });
+
+    it("když zásoby stačí, nic nepřidá", () => {
+      const amounts = { Ore: Math.ceil(runsTo(40) * 2) };
+      expect(texts(plan(goalAt(40), { ...world, amounts }))).toEqual([
+        "– Vytrénuj Mining na level 40",
+      ]);
+    });
+
+    it("dva levely stejného skillu nezapočítají spotřebu dvakrát", () => {
+      const tool = mine("Tool", "Tool", { requirements: [level(MINING, 35)] });
+      const gem = mine("Gem", "Gem", {
+        ingredients: quantities({ Tool: 1 }),
+        requirements: [level(MINING, 40)],
+      });
+      const both = { items: [...world.items, "Tool", "Gem"], recipes: [ore, smelt, tool, gem] };
+      const steps = stepsOf(plan(item("Gem"), both));
+      const levels = steps
+        .filter(({ training }) => training)
+        .map(({ training }) => training?.level);
+      expect(levels).toEqual([35, 40]);
+      const gathering = steps.find(({ id: key }) => key === `item:${id("Ore")}`);
+      expect(gathering?.measure?.target).toBe(Math.ceil(runsTo(40) * 2 * 1.05));
+    });
+  });
+
   it("po změně stavu odškrtne splněné kroky a ID nechá stejná", () => {
     const before = stepsOf(plan(item("Bar", 10), smithy));
     const skills = [{ id: MINING, level: 45, experience: experienceForLevel(45) }];

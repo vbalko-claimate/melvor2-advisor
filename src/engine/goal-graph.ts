@@ -37,6 +37,8 @@ import { canSustain, skillAdvice, supportedSkills, unsupportedReason } from "./s
 import { Trainer } from "./training.js";
 
 const HOUR = 3_600_000;
+/** Spotřeba je průměr. S rezervou suroviny před koncem tréninku nedojdou kvůli smůle. */
+const MATERIAL_RESERVE = 1.05;
 /** U kolika nejslibnějších nepřátel se kvůli kořisti počítá souboj. */
 const ENEMY_LIMIT = 4;
 const HITPOINTS: GameId = "MelvorBase:Hitpoints";
@@ -159,6 +161,8 @@ export class GoalGraph {
   readonly #trainer: Trainer;
   /** Null, když se zásoby na souboje nemají plánovat. */
   readonly #supplier: Supplier | null;
+  /** Jestli mají být suroviny na trénink vlastní kroky. */
+  readonly #materials: boolean;
   readonly #nodes = new Map<string, GoalNode>();
   readonly #builders = new Map<string, () => GoalNode>();
   readonly #recipes = new Map<GameId, Recipe[]>();
@@ -181,12 +185,14 @@ export class GoalGraph {
       allDrops = false,
       preparations = new Map(),
       supplies = false,
+      materials = false,
       choices = {},
       recipes = data.recipes,
     }: {
       allDrops?: boolean;
       preparations?: Preparations;
       supplies?: boolean;
+      materials?: boolean;
       choices?: PlanChoices;
       /** Všechny recepty i s vypnutými. Bez nich by nešlo splnit, co přímo chce quest. */
       recipes?: GameData["recipes"];
@@ -194,6 +200,7 @@ export class GoalGraph {
   ) {
     const acquirer = new Acquirer(state, data, scout);
     this.#supplier = supplies ? new Supplier(state, data, acquirer) : null;
+    this.#materials = materials;
     this.#preparations = preparations;
     this.#allDrops = allDrops;
     this.#state = state;
@@ -493,11 +500,22 @@ export class GoalGraph {
       index === 0 ? action : `od levelu ${from} ${action}`,
     );
     const activities = new Map(training.phases.map(({ activity }) => [activity.id, activity]));
+    const needs = this.#materials ? this.#shortages(training.costs) : [];
+    const gathered = needs.length > 0 ? " Suroviny, které na to chybí, plán připraví předem." : "";
     return route({
-      ms: training.ms,
+      ms: this.#materials ? training.ownMs : training.ms,
+      needs,
       activities: [...activities.values()],
-      note: () => `Nejrychleji: ${phases.join(", ")}.`,
+      note: () => `Nejrychleji: ${phases.join(", ")}.${gathered}`,
     });
+  }
+
+  /** Suroviny, na které zásoby nestačí. Peníze trénink jen utrácí, shánět je nemusí. */
+  #shortages(costs: readonly Quantity[]): Quantity[] {
+    const owned = ownedQuantities(this.#state);
+    return costs
+      .filter(({ id, quantity }) => this.#data.items.has(id) && quantity > (owned.get(id) ?? 0))
+      .map(({ id, quantity }) => ({ id, quantity: Math.ceil(quantity * MATERIAL_RESERVE) }));
   }
 
   /** Farming a Ranching rostou samy, takže do času cíle nepatří. Stačí říct, kdy to asi bude. */
@@ -665,7 +683,15 @@ export class GoalGraph {
     }
     const note = (runs: number) =>
       [isMissing ? null : outfit, this.#meal(preparation, runs)].filter(Boolean).join(" ");
-    const { needs, stock } = this.#supplies(enemy.id, preparation.style, fight, uses, kills);
+    const prepared = new Set(items.map(({ id }) => id));
+    const { needs, stock } = this.#supplies(
+      enemy.id,
+      preparation.style,
+      fight,
+      uses,
+      kills,
+      prepared,
+    );
     requires.push(...stock);
     return route({
       ms: HOUR / fight.killsPerHour,
@@ -745,9 +771,10 @@ export class GoalGraph {
     fight: FightEstimate,
     uses: readonly Quantity[],
     kills: number,
+    prepared?: ReadonlySet<GameId>,
   ): { needs: Quantity[]; stock: string[]; isComplete: boolean } {
     if (!this.#supplier) return { needs: [], stock: [], isComplete: false };
-    const { perKill, stock, isComplete } = this.#supplier.forFight(fight, uses, kills);
+    const { perKill, stock, isComplete } = this.#supplier.forFight(fight, uses, kills, prepared);
     if (stock.length === 0) return { needs: perKill, stock: [], isComplete };
     const key = `stock:${enemy}:${style}:${kills}`;
     this.#add(key, "Zásoby na souboje", false, [route({ ms: 0, needs: stock })], true);

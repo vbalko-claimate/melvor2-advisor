@@ -137,6 +137,10 @@ describe("stepStates", () => {
     expect(states("Leather")).toMatchObject({ level: "automatic", leather: "running" });
     expect(states("Rope")).toMatchObject({ level: "running", leather: "automatic" });
     expect(states(null, null)).toMatchObject({ level: "ready", buy: "ready", later: "later" });
+    // Trénink běží ze zásob, i když se na jeho konec suroviny teprve chystají.
+    const waiting = step("wait");
+    const crafting = { ...waiting, training: { skill: CRAFTING, level: 45 } };
+    expect(stepStates([crafting], active("Rope") as never, [CRAFTING]).get("wait")).toBe("running");
   });
 
   it("souboj půjde sám, jen když na něj má postava všechno na sobě", () => {

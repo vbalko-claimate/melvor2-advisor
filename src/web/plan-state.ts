@@ -55,7 +55,9 @@ function runningStep(
     ) ??
     ready.find(({ fight }) => fight && nameFromId(fight.enemy) === active.name) ??
     ready.find(({ combat }) => active.entity === COMBAT && combat?.name === active.name) ??
-    ready.find(({ training }) => training?.skill === active.entity)
+    ready.find(({ training }) => training?.skill === active.entity) ??
+    // Trénink může běžet ze zásob, i když na celý zbytek ještě nestačí.
+    steps.find(({ done, training }) => !done && training?.skill === active.entity)
   );
 }
 
