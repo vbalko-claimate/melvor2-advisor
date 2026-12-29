@@ -1,13 +1,20 @@
-import type { Goal, GoalFight, GoalPlan, GoalStep } from "../contracts/advice.js";
+import type {
+  Goal,
+  GoalFight,
+  GoalPlan,
+  GoalStep,
+  StepMeasure,
+  StepSource,
+} from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameData, Requirement } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
+import { experienceForLevel } from "../save-reader/experience.js";
 import { Acquirer } from "./acquisition.js";
 import { Scout } from "./enemies.js";
 import { bestFightFor, safeFight } from "./fight-options.js";
 import { toOption } from "./fight-setup.js";
 import { Supplier } from "./fight-supplies.js";
-import { ownedQuantities } from "./gear.js";
 import {
   count,
   DUNGEON_COMPLETED,
@@ -20,9 +27,11 @@ import {
   type Route,
 } from "./goal-graph.js";
 import { enemyName } from "./names.js";
+import { ownedQuantities } from "./owned.js";
 import { avoidedEnemies, withoutAvoided } from "./plan-choices.js";
 import { type ItemCost, type Preparation, Preparer } from "./preparation.js";
 import { type Report, silent } from "./progress.js";
+import { measurer } from "./step-progress.js";
 
 /** Přirážka za neznámý čas nebo příliš silného nepřítele, ať má přednost jistější cesta. */
 const UNKNOWN_MS = 20 * 3_600_000;
@@ -240,10 +249,12 @@ export function itemCosts(state: GameState, data: GameData, scout: Scout): ItemC
 
 class Planner {
   readonly #graph: GoalGraph;
+  readonly #state: GameState;
   readonly #owned: ReadonlyMap<GameId, number>;
 
   constructor(state: GameState, graph: GoalGraph) {
     this.#graph = graph;
+    this.#state = state;
     const owned = ownedQuantities(state);
     for (const { id, quantity } of state.currencies) owned.set(id, quantity);
     this.#owned = owned;
@@ -281,7 +292,7 @@ class Planner {
         nodes = this.#reachable([root]);
         continue;
       }
-      const steps = toSteps(choices, root);
+      const steps = toSteps(choices, root, this.#state);
       const open = steps.filter(({ done }) => !done);
       return {
         status: "planned",
@@ -503,7 +514,31 @@ function combine(
   return { lock, unit, cost: Math.max(floor, lock + unit), stockOnly: false };
 }
 
-function toSteps(choices: ReadonlyMap<string, Choice>, root: string): GoalStep[] {
+/** Jeden kus nebo jedno splnění průběh nemá. */
+function measureOf(
+  { node, quantity }: Choice,
+  lower: Choice | null,
+  amountOf: (source: StepSource) => number,
+): StepMeasure | null {
+  const { item, training, counter } = node;
+  const of = (source: StepSource, target: number, from = 0): StepMeasure | null =>
+    target > 1
+      ? { source, target, value: Math.min(target, Math.max(from, amountOf(source))) }
+      : null;
+  if (item) return of({ type: "item", item }, Math.ceil(quantity - 1e-9));
+  if (training) {
+    // Vyšší level začíná tam, kde skončí předchozí krok stejného skillu.
+    const from = lower?.route ? experienceForLevel(lower.node.ladder?.height ?? 1) : 0;
+    const source: StepSource = { type: "experience", skill: training.skill };
+    return of(source, experienceForLevel(training.level), from);
+  }
+  if (!counter) return null;
+  const from = lower?.route ? (lower.node.counter?.target ?? 0) : 0;
+  return of(counter.source, counter.target, from);
+}
+
+function toSteps(choices: ReadonlyMap<string, Choice>, root: string, state: GameState): GoalStep[] {
+  const measure = measurer(state);
   const ladders = new Map<string, Choice[]>();
   for (const choice of choices.values()) {
     const group = choice.node.ladder?.group;
@@ -558,6 +593,7 @@ function toSteps(choices: ReadonlyMap<string, Choice>, root: string): GoalStep[]
               quantity: Math.ceil(Math.min(quantity, runs * route.yields) - 1e-9),
             }
           : null,
+      measure: route && measureOf(choice, lower ?? null, measure),
       activities: route?.activities ?? [],
       combat: null,
     });

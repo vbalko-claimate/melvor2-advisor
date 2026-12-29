@@ -5,6 +5,7 @@ import type {
   GoalFight,
   GoalTraining,
   PlanChoices,
+  StepSource,
 } from "../contracts/advice.js";
 import type { GameId, Quantity } from "../contracts/common.js";
 import type {
@@ -26,8 +27,8 @@ import { type BonusPool, collectBonuses } from "./bonuses.js";
 import { type Scout, SHORTAGES } from "./enemies.js";
 import { findArea } from "./fight.js";
 import { Supplier } from "./fight-supplies.js";
-import { ownedQuantities } from "./gear.js";
 import { enemyName, itemName, plainName } from "./names.js";
+import { ownedQuantities } from "./owned.js";
 import { passiveAdvice } from "./passive.js";
 import { avoidedEnemies, missingOf, recipeId, sourceId } from "./plan-choices.js";
 import type { Preparation } from "./preparation.js";
@@ -91,6 +92,8 @@ export interface GoalNode {
   /** Stejná věc na různé výši, např. dva levely jednoho skillu. */
   ladder: { group: string; height: number } | null;
   training?: GoalTraining;
+  /** Počítadlo ve hře. Předměty a levely ho mají i bez něj. */
+  counter?: { source: StepSource; target: number };
 }
 
 /** Jak se připravit na souboje, na které hráč teď nemá. */
@@ -283,7 +286,9 @@ export class GoalGraph {
             };
           })
         : [];
-    this.#add(key, label, task === null, routes, false, hopeless ? reason : undefined);
+    const source: StepSource = { type: "slayerTask", enemy: id };
+    const counter = task ? { source, target: task.total } : undefined;
+    this.#add(key, label, task === null, routes, false, hopeless ? reason : undefined, counter);
     return key;
   }
 
@@ -611,7 +616,11 @@ export class GoalGraph {
         routes: [route({ note: () => (met ? null : `Zbývá ${count(missing)}.`) })],
       };
     };
-    return { key: `${group}:${value}`, build };
+    const counter = {
+      source: { type: "statistic" as const, statistic, object: object ?? null },
+      target: value,
+    };
+    return { key: `${group}:${value}`, build: (met: boolean) => ({ ...build(met), counter }) };
   }
 
   #access(enemy: Enemy): Requirement[] {
@@ -1021,7 +1030,15 @@ export class GoalGraph {
               goals: [...stock.goals, goalKey],
             });
           }
-          this.#add(goalKey, `${prefix} ${label}`, met, chosen);
+          const source: StepSource = {
+            type: "questGoal",
+            quest: quest.id,
+            step: stepIndex,
+            task: taskIndex,
+            goal: goal.id,
+          };
+          const counter = { source, target: goal.count };
+          this.#add(goalKey, `${prefix} ${label}`, met, chosen, false, undefined, counter);
           return goalKey;
         });
         this.#addTask(task, key, prefix, done, before, goals, takeSupply);
@@ -1055,6 +1072,7 @@ export class GoalGraph {
     routes: Route[] | (() => Route[]),
     hidden = false,
     blocked = "appka nezná způsob, jak to splnit",
+    counter?: GoalNode["counter"],
   ): void {
     this.#register(key, () => ({
       key,
@@ -1066,6 +1084,7 @@ export class GoalGraph {
       routes: met ? [] : typeof routes === "function" ? routes() : routes,
       blocked,
       ladder: null,
+      ...(counter && { counter }),
     }));
   }
 

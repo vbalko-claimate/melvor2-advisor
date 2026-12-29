@@ -7,8 +7,8 @@ import { production } from "./action-advice.js";
 import { ASTROLOGY, constellationNodes } from "./astrology.js";
 import { collectBonuses } from "./bonuses.js";
 import { COMBAT } from "./fighters.js";
-import { ownedQuantities } from "./gear.js";
 import { itemName, plainName } from "./names.js";
+import { ownedQuantities } from "./owned.js";
 import { checkRequirements } from "./requirements.js";
 import { canSustain, skillAdvice, supportedSkills } from "./skill-advice.js";
 

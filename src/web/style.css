@@ -729,6 +729,7 @@ dd {
 }
 .node {
   position: absolute;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -739,6 +740,23 @@ dd {
   line-height: 1.25;
   text-align: left;
   cursor: pointer;
+}
+.node span span {
+  display: inline-block;
+  white-space: nowrap;
+}
+.node > i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 5px;
+  background: var(--good);
+}
+.node.yours > i {
+  background: var(--hot);
+}
+.node.running > i {
+  background: var(--bg);
 }
 .node.ready {
   border-color: var(--good);

@@ -197,6 +197,8 @@ Server naslouchá na `127.0.0.1` a savy kontroluje každou sekundu. `/api/events
 | `POST /api/goals/plan` | `character`, tělo `Goal` | UC-10 |
 | `GET /api/progress` | – | UC-10 |
 
+`GoalStep.measure` říká, které číslo ve hře krok měří, kde bylo při sestavení plánu a kam má dojít. Obrazovka Cíle z něj při každém uložení hry spočítá procenta a zbývající čas, i když se plán ještě přepočítává. U tréninku si prohlížeč pamatuje, s kolika XP krok začal.
+
 `GET /api/goals` vyjmenuje dungeony a questy, které hra nabízí a hráč je nemá hotové. Zvolený cíl i s úpravami plánu (`avoid`, `prepare`) si pamatuje prohlížeč pro každou postavu zvlášť, server ho neukládá. Nesplnitelný cíl není chyba, vrátí se `GoalPlan` se stavem `impossible`.
 
 Rady k boji a plán k cíli trvají i vteřiny, proto se počítají mimo hlavní vlákno a server mezitím odpovídá. Výsledek se pamatuje pro daný save. Když se prohlížeč přestane ptát dřív, než výpočet začne, výpočet se zahodí.

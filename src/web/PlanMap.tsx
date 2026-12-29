@@ -1,14 +1,15 @@
 import { useState } from "react";
 import type { GoalStep } from "../contracts/advice.js";
-import { formatDuration } from "./format.js";
+import { formatDuration, formatLeft } from "./format.js";
 import { LaunchButton } from "./LaunchButton.js";
 import { type Editing, StepChoices } from "./PlanChoices.js";
 import { layoutPlan, type PlacedStep, type PlanEdge } from "./plan-graph.js";
 import { COMBAT, type StepState, stepStates } from "./plan-state.js";
+import type { StepProgress } from "./step-progress.js";
 import { useAutomation } from "./use-automation.js";
 
 const WIDTH = 176;
-const HEIGHT = 108;
+const HEIGHT = 116;
 const GAP_X = 40;
 const GAP_Y = 18;
 
@@ -32,7 +33,15 @@ function pathOf({ from, to, through }: PlanEdge): string {
 }
 
 /** Plán jako graf: vpravo cíl, před ním všechno, co k němu vede. Vybraný krok ukáže podrobnosti pod grafem. */
-export function PlanMap({ steps, editing }: { steps: GoalStep[]; editing: Editing }) {
+export function PlanMap({
+  steps,
+  progress,
+  editing,
+}: {
+  steps: GoalStep[];
+  progress: ReadonlyMap<string, StepProgress>;
+  editing: Editing;
+}) {
   const { activeAction } = editing.state;
   const automation = useAutomation();
   const [picked, setPicked] = useState<string | null>(null);
@@ -68,6 +77,8 @@ export function PlanMap({ steps, editing }: { steps: GoalStep[]; editing: Editin
           </svg>
           {placed.map((entry) => {
             const { step } = entry;
+            const own = progress.get(step.id);
+            const percent = step.done ? null : shownPercent(own, stateOf(step));
             return (
               <button
                 key={step.id}
@@ -81,8 +92,12 @@ export function PlanMap({ steps, editing }: { steps: GoalStep[]; editing: Editin
                 <strong>{step.description}</strong>
                 <span>
                   {LABELS[stateOf(step)] && <b>{LABELS[stateOf(step)]}</b>}
-                  {timeOf(step)}
+                  <span>
+                    {percent !== null && `${percent} %, `}
+                    {timeOf(own)}
+                  </span>
                 </span>
+                {percent !== null && <i style={{ width: `${percent}%` }} />}
               </button>
             );
           })}
@@ -91,6 +106,7 @@ export function PlanMap({ steps, editing }: { steps: GoalStep[]; editing: Editin
       <div className="node-detail" aria-live="polite">
         <h3>{current.step.description}</h3>
         {current.step.note && <p>{current.step.note}</p>}
+        <StepStatus step={current.step} progress={progress.get(current.step.id)} />
         <p className="soft">
           {before.length > 0 ? `Nejdřív: ${namesOf(before)}. ` : "Můžeš začít hned. "}
           {after.length > 0 ? `Potom půjde: ${namesOf(after)}.` : "Tohle je cíl."}
@@ -148,7 +164,29 @@ const DETAILS: Record<StepState, string> = {
   later: "",
 };
 
-function timeOf({ estimatedMs }: GoalStep): string {
-  if (estimatedMs === null) return "čas neznám";
-  return estimatedMs > 0 ? formatDuration(estimatedMs) : "hned";
+/** Nula u kroku, na který ještě nedošlo, nic neříká. */
+function shownPercent(progress: StepProgress | undefined, state: StepState): number | null {
+  const percent = progress?.percent ?? null;
+  return percent === 0 && state !== "running" ? null : percent;
+}
+
+const timeOf = (progress: StepProgress | undefined): string =>
+  progress?.percent === 100 ? "hotovo" : formatLeft(progress?.leftMs ?? null);
+
+/** Průběh vybraného kroku. Mění se s každým uložením hry, čtečka ho proto sama neohlašuje. */
+function StepStatus({ step, progress }: { step: GoalStep; progress: StepProgress | undefined }) {
+  if (step.done || !progress || progress.percent === null) return null;
+  const { percent, leftMs } = progress;
+  const time = leftMs ? `, zbývá asi ${formatDuration(leftMs)}` : "";
+  return (
+    <div aria-live="off">
+      <p>
+        <strong>Hotovo {percent} %</strong>
+        {percent < 100 && time}
+      </p>
+      <div className="bar">
+        <i style={{ width: `${percent}%` }} />
+      </div>
+    </div>
+  );
 }

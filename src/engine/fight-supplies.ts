@@ -4,7 +4,7 @@ import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import type { Acquirer } from "./acquisition.js";
 import { COMBAT } from "./fighters.js";
-import { ownedQuantities } from "./gear.js";
+import { ownedQuantities } from "./owned.js";
 
 const HOUR = 3_600_000;
 /** Rezerva jídla, protože jednotlivý souboj může dopadnout hůř než průměr. */

@@ -154,6 +154,23 @@ describe("planGoal", () => {
     expect(stuck?.note).toContain("Ze zapnutých činností");
   });
 
+  it("ke kroku řekne, podle čeho ve hře se měří a kde začíná", () => {
+    const world = { items: ["Ore", "Net"], recipes: [ore, mine("Weave", "Net")] };
+    const [many] = stepsOf(plan(item("Net", 20), { ...world, amounts: { Net: 5 } }));
+    expect(many?.measure).toEqual({
+      source: { type: "item", item: id("Net") },
+      value: 5,
+      target: 20,
+    });
+    const [single] = stepsOf(plan(item("Net", 1), world));
+    expect(single?.measure).toBeNull();
+    const [training] = stepsOf(plan({ type: "level", skill: MINING, level: 40 }, world));
+    expect(training?.measure).toMatchObject({
+      source: { type: "experience", skill: MINING },
+      target: experienceForLevel(40),
+    });
+  });
+
   it("vlastní přípravu zařadí před zvolený krok a po splnění ji už nevrátí", () => {
     const world = { items: ["Ore", "Net"], recipes: [ore, mine("Weave", "Net")] };
     const goal: Goal = { type: "level", skill: MINING, level: 40 };

@@ -4,7 +4,9 @@ import type { GameId } from "../contracts/common.js";
 import type { GameState } from "../contracts/game-state.js";
 import { readSettings } from "./Automation.js";
 import { ActionButton, Busy } from "./Busy.js";
+import { formatDuration } from "./format.js";
 import { isAutomatic, isSameGoal, isSameTarget, stepStates } from "./plan-state.js";
+import type { StepProgress } from "./step-progress.js";
 import { type Automation, useAutomation } from "./use-automation.js";
 import { readExcludedSkills } from "./use-next-steps.js";
 
@@ -12,11 +14,13 @@ import { readExcludedSkills } from "./use-next-steps.js";
 export function PlanRun({
   goal,
   steps,
+  progress,
   state,
 }: {
   goal: Goal;
   /** Jen nehotové kroky. */
   steps: GoalStep[];
+  progress: ReadonlyMap<string, StepProgress>;
   state: GameState;
 }) {
   const automation = useAutomation();
@@ -38,7 +42,7 @@ export function PlanRun({
         <>
           <p>
             <strong>{run.dryRun ? "Plán běží jen nanečisto." : "Plán běží."}</strong>{" "}
-            {progress(steps, state, automation)}
+            {situation(steps, state, automation, progress)}
           </p>
           {isOutdated && <p>Běží ještě podle plánu před úpravou.</p>}
           {run.launching && (
@@ -103,14 +107,21 @@ function offer(steps: GoalStep[], { activeAction }: GameState, { status }: Autom
 }
 
 /** Co ve hře běží a na co plán čeká. */
-function progress(steps: GoalStep[], { activeAction }: GameState, { status }: Automation): string {
+function situation(
+  steps: GoalStep[],
+  { activeAction }: GameState,
+  { status }: Automation,
+  progress: ReadonlyMap<string, StepProgress>,
+): string {
   const states = stepStates(steps, activeAction, status.skills);
   const named = (wanted: string) =>
     steps.filter(({ id }) => states.get(id) === wanted).map(({ description }) => description);
-  const [running] = named("running");
+  const running = steps.find(({ id }) => states.get(id) === "running");
+  const { percent = null, leftMs = null } = (running && progress.get(running.id)) ?? {};
   const yours = named("yours");
   return [
-    running && `Právě běží krok ${running}.`,
+    running &&
+      `Právě běží krok ${running.description}${percent === null ? "" : `, hotovo ${percent} %`}${leftMs ? `, zbývá asi ${formatDuration(leftMs)}` : ""}.`,
     !running && activeAction && `Ve hře běží ${activeAction.name}, to do plánu nepatří.`,
     !activeAction && "Ve hře teď nic neběží.",
     yours.length > 0 && `Na tebe čeká: ${yours.join(", ")}.`,

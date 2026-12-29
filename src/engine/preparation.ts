@@ -9,8 +9,9 @@ import { estimateFight, findArea } from "./fight.js";
 import { bestFightFor, experienceIn } from "./fight-options.js";
 import { FOOD_RESERVE, type Supplier } from "./fight-supplies.js";
 import { COMBAT, matchFighters } from "./fighters.js";
-import { bestGear, ownedQuantities, usesPerKill } from "./gear.js";
+import { bestGear, usesPerKill } from "./gear.js";
 import { plainName } from "./names.js";
+import { ownedQuantities } from "./owned.js";
 import { type Report, silent } from "./progress.js";
 
 const HOUR = 3_600_000;

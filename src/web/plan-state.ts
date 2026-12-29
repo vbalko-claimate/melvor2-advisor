@@ -60,7 +60,8 @@ export const isSameGoal = (a: Goal | null, b: Goal | null): boolean =>
   a !== null && b !== null && keyOf(a) === keyOf(b);
 /** Stejný cíl, i kdyby si hráč plán mezitím upravil. */
 export const isSameTarget = (a: Goal | null, b: Goal | null): boolean =>
-  a !== null && b !== null && keyOf(targetOf(a)) === keyOf(targetOf(b));
-const targetOf = ({ avoid: _, prepare: __, ...target }: Goal): Goal => target;
+  a !== null && b !== null && targetKey(a) === targetKey(b);
+/** Klíč cíle bez úprav plánu. */
+export const targetKey = ({ avoid: _, prepare: __, ...target }: Goal): string => keyOf(target);
 const keyOf = (goal: Goal) =>
   JSON.stringify(Object.entries(goal).sort(([a], [b]) => (a < b ? -1 : 1)));

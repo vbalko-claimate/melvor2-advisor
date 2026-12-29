@@ -3,7 +3,7 @@ import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { ASTROLOGY, constellationNodes } from "./astrology.js";
-import { ownedQuantities } from "./gear.js";
+import { ownedQuantities } from "./owned.js";
 import { FARMING, passiveAdvice } from "./passive.js";
 
 interface ChoreOptions {

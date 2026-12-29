@@ -5,16 +5,18 @@ import type { GameState } from "../contracts/game-state.js";
 import { MAX_LEVEL } from "../save-reader/experience.js";
 import type { ApiFailure } from "./api.js";
 import { Busy } from "./Busy.js";
-import { formatDuration, formatNumber, nameFromId } from "./format.js";
+import { formatDuration, formatLeft, formatNumber, nameFromId } from "./format.js";
 import { Picker, type PickerOption } from "./Picker.js";
 import { ChoiceList, type Editing } from "./PlanChoices.js";
 import { PlanMap } from "./PlanMap.js";
 import { PlanRun } from "./PlanRun.js";
 import { Progress } from "./Progress.js";
 import { Choice } from "./Skills.js";
+import type { StepProgress } from "./step-progress.js";
 import type { Items } from "./use-character.js";
 import { IN_DUNGEON, toOption, useEnemies } from "./use-combat.js";
 import { useGoal, useGoalOptions, useGoalPlan } from "./use-goal.js";
+import { useStepProgress } from "./use-step-progress.js";
 
 /** Zamčená akce se vybírá u skillu, ve formuláři by jich bylo moc. */
 type GoalType = Exclude<Goal["type"], "action">;
@@ -38,6 +40,7 @@ const VIEWS: [View, string][] = [
   ["graph", "Graf"],
   ["list", "Seznam"],
 ];
+const NO_STEPS: GoalStep[] = [];
 /** Kolik zbývajících kroků ukázat, než si hráč řekne o všechny. */
 const STEP_LIMIT = 10;
 
@@ -104,6 +107,8 @@ function Failure({ failure }: { failure: ApiFailure }) {
 
 function Plan({ plan, editing }: { plan: GoalPlan; editing: Editing }) {
   const { goal, state } = editing;
+  const steps = plan.status === "impossible" ? NO_STEPS : plan.steps;
+  const progress = useStepProgress(state, goal, steps);
   const [all, setAll] = useState(false);
   const [view, setView] = useState<View>("graph");
   if (plan.status === "impossible") {
@@ -114,9 +119,10 @@ function Plan({ plan, editing }: { plan: GoalPlan; editing: Editing }) {
       </>
     );
   }
-  const { steps, estimatedMs, unknownSteps } = plan;
+  const { unknownSteps } = plan;
   const open = steps.filter(({ done }) => !done);
   const done = steps.filter((step) => step.done);
+  const estimatedMs = open.reduce((sum, { id }) => sum + (progress.get(id)?.leftMs ?? 0), 0);
   // Poslední krok je vždycky samotný cíl.
   const title = steps.at(-1)?.description;
   if (open.length === 0) {
@@ -140,10 +146,12 @@ function Plan({ plan, editing }: { plan: GoalPlan; editing: Editing }) {
         <i style={{ width: `${(done.length / steps.length) * 100}%` }} />
       </div>
       <h2>Co zbývá</h2>
-      <PlanRun goal={goal} steps={open} state={state} />
+      <PlanRun goal={goal} steps={open} progress={progress} state={state} />
       <Choice<View> legend="Zobrazení plánu" options={VIEWS} value={view} onChange={setView} />
-      {view === "graph" && <PlanMap steps={steps} editing={editing} />}
-      {view === "list" && <Steps steps={all ? open : open.slice(0, STEP_LIMIT)} />}
+      {view === "graph" && <PlanMap steps={steps} progress={progress} editing={editing} />}
+      {view === "list" && (
+        <Steps steps={all ? open : open.slice(0, STEP_LIMIT)} progress={progress} />
+      )}
       {view === "list" && open.length > STEP_LIMIT && !all && (
         <button type="button" className="outline more" onClick={() => setAll(true)}>
           Ukázat všech {open.length} kroků
@@ -152,31 +160,41 @@ function Plan({ plan, editing }: { plan: GoalPlan; editing: Editing }) {
       {done.length > 0 && (
         <details>
           <summary>Hotové kroky ({done.length})</summary>
-          <Steps steps={done} />
+          <Steps steps={done} progress={progress} />
         </details>
       )}
     </>
   );
 }
 
-function Steps({ steps }: { steps: GoalStep[] }) {
+function Steps({
+  steps,
+  progress,
+}: {
+  steps: GoalStep[];
+  progress: ReadonlyMap<string, StepProgress>;
+}) {
   return (
     <ol className="steps">
-      {steps.map(({ id, description, note, estimatedMs, done, ready }) => (
-        <li key={id}>
-          <Mark done={done} />
-          <div>
-            <strong>{description}</strong>
-            {ready && <span className="good"> na řadě</span>}
-            {note && <small>{note}</small>}
-          </div>
-          {!done && (
-            <span className={estimatedMs === null ? "soft" : undefined}>
-              {estimatedMs === null ? "čas neznám" : formatDuration(estimatedMs)}
-            </span>
-          )}
-        </li>
-      ))}
+      {steps.map(({ id, description, note, done, ready }) => {
+        const { percent = null, leftMs = null } = progress.get(id) ?? {};
+        return (
+          <li key={id}>
+            <Mark done={done} />
+            <div>
+              <strong>{description}</strong>
+              {ready && <span className="good"> na řadě</span>}
+              {note && <small>{note}</small>}
+            </div>
+            {!done && (
+              <span className={leftMs === null ? "soft" : undefined}>
+                {percent !== null && percent > 0 && `${percent} %, `}
+                {percent === 100 ? "hotovo" : formatLeft(leftMs)}
+              </span>
+            )}
+          </li>
+        );
+      })}
     </ol>
   );
 }

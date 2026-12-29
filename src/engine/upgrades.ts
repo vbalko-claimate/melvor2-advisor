@@ -6,7 +6,8 @@ import { Acquirer } from "./acquisition.js";
 import { collectOtherBonuses } from "./bonuses.js";
 import { Scout } from "./enemies.js";
 import { COMBAT, FISTS } from "./fighters.js";
-import { bestGear, compareFights, ownedQuantities } from "./gear.js";
+import { bestGear, compareFights } from "./gear.js";
+import { ownedQuantities } from "./owned.js";
 import { checkRequirements, combineStatuses } from "./requirements.js";
 
 /** Menší zlepšení se ztratí v nepřesnosti simulace. */

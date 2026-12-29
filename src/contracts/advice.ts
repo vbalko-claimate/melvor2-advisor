@@ -526,10 +526,27 @@ export interface GoalStep {
   fight: GoalFight | null;
   /** Vyplněné u předmětů, které dává jedna činnost ve skillu. */
   making: GoalMaking | null;
+  /** Null u kroků, které jsou buď hotové, nebo ne. */
+  measure: StepMeasure | null;
   /** Co se v kroku dělá a jde nahradit něčím jiným. */
   activities: Activity[];
   /** Bezpečný souboj, který krok na řadě splní. Null, když žádný takový není. */
   combat: Pick<FightOption, "name" | "setup" | "needsFood"> | null;
+}
+
+/** Číslo ve hře, podle kterého se pozná, jak je krok daleko. */
+export type StepSource =
+  | { type: "item"; item: GameId }
+  | { type: "experience"; skill: GameId }
+  | { type: "slayerTask"; enemy: GameId }
+  | { type: "statistic"; statistic: GameId; object: GameId | null }
+  | { type: "questGoal"; quest: GameId; step: number; task: number; goal: string };
+
+export interface StepMeasure {
+  source: StepSource;
+  /** Kde krok začínal při sestavení plánu. Platí k tomu `estimatedMs`. */
+  value: number;
+  target: number;
 }
 
 export interface GoalMaking {

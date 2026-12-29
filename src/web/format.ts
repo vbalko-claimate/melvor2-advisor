@@ -70,6 +70,12 @@ export function formatAge(milliseconds: number): string {
   return formatDays(hours);
 }
 
+/** Zbývající čas kroku nebo plánu. */
+export function formatLeft(milliseconds: number | null): string {
+  if (milliseconds === null) return "čas neznám";
+  return milliseconds > 0 ? formatDuration(milliseconds) : "hned";
+}
+
 function formatDays(hours: number): string {
   const days = Math.floor(hours / 24);
   return days < 5 ? `${days} dny` : `${formatNumber(days)} dní`;

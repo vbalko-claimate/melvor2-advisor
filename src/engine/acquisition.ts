@@ -5,7 +5,7 @@ import type { GameState } from "../contracts/game-state.js";
 import { production } from "./action-advice.js";
 import { type BonusPool, collectBonuses } from "./bonuses.js";
 import type { Scout } from "./enemies.js";
-import { ownedQuantities } from "./gear.js";
+import { ownedQuantities } from "./owned.js";
 import { checkRequirements, combineStatuses } from "./requirements.js";
 
 const HOUR = 3_600_000;
