@@ -4,19 +4,19 @@ import type { GameId } from "../contracts/common.js";
 import type { GameState } from "../contracts/game-state.js";
 import { MAX_LEVEL } from "../save-reader/experience.js";
 import type { ApiFailure } from "./api.js";
+import { Busy } from "./Busy.js";
 import { formatDuration, formatNumber, nameFromId } from "./format.js";
+import { Picker, type PickerOption } from "./Picker.js";
 import { PlanMap } from "./PlanMap.js";
+import { PlanRun } from "./PlanRun.js";
 import { Choice } from "./Skills.js";
 import type { Items } from "./use-character.js";
-import { useEnemies } from "./use-combat.js";
+import { IN_DUNGEON, toOption, useEnemies } from "./use-combat.js";
 import { useGoal, useGoalOptions, useGoalPlan } from "./use-goal.js";
 
 /** Zamčená akce se vybírá u skillu, ve formuláři by jich bylo moc. */
 type GoalType = Exclude<Goal["type"], "action">;
-interface Option {
-  id: GameId;
-  name: string;
-}
+type Option = PickerOption<GameId>;
 
 const TYPES: [GoalType, string][] = [
   ["level", "Level"],
@@ -24,7 +24,13 @@ const TYPES: [GoalType, string][] = [
   ["dungeon", "Dungeon"],
   ["quest", "Quest"],
   ["enemy", "Nepřítel"],
+  ["slayerTask", "Slayer úkol"],
 ];
+/** Podle čeho jde výběr zúžit. */
+const FILTERS: Partial<Record<GoalType, { label: string; none: string }>> = {
+  item: { label: "Druh", none: "Ostatní" },
+  enemy: { label: "Oblast", none: IN_DUNGEON },
+};
 type View = "graph" | "list";
 const VIEWS: [View, string][] = [
   ["graph", "Graf"],
@@ -58,10 +64,10 @@ export function Goals({ state, items }: { state: GameState; items: Items | null 
         <div aria-busy="true">
           <h1>Hledám cestu k cíli</h1>
           <p className="soft">
-            U velkých cílů to trvá několik vteřin, u nepřítele, na kterého ještě nemáš, asi půl
-            minuty.
+            U velkých cílů to trvá několik vteřin, u nepřítele, na kterého ještě nemáš, i přes
+            minutu.
           </p>
-          <div className="skeleton" />
+          <Busy key={JSON.stringify(goal)} text="Zkouším cesty a sestavy." />
         </div>
       )}
       {goal && !plan && failure && (
@@ -72,7 +78,7 @@ export function Goals({ state, items }: { state: GameState; items: Items | null 
       )}
       {goal && plan && (
         <>
-          <Plan key={JSON.stringify(goal)} plan={plan} />
+          <Plan key={JSON.stringify(goal)} goal={goal} plan={plan} state={state} />
           {failure && <Failure failure={failure} />}
         </>
       )}
@@ -88,7 +94,7 @@ function Failure({ failure }: { failure: ApiFailure }) {
   return <p>{failure.message} Zkusím to znovu s dalším savem.</p>;
 }
 
-function Plan({ plan }: { plan: GoalPlan }) {
+function Plan({ goal, plan, state }: { goal: Goal; plan: GoalPlan; state: GameState }) {
   const [all, setAll] = useState(false);
   const [view, setView] = useState<View>("graph");
   if (plan.status === "impossible") {
@@ -125,8 +131,9 @@ function Plan({ plan }: { plan: GoalPlan }) {
         <i style={{ width: `${(done.length / steps.length) * 100}%` }} />
       </div>
       <h2>Co zbývá</h2>
+      <PlanRun goal={goal} steps={open} state={state} />
       <Choice<View> legend="Zobrazení plánu" options={VIEWS} value={view} onChange={setView} />
-      {view === "graph" && <PlanMap steps={steps} />}
+      {view === "graph" && <PlanMap steps={steps} activeAction={state.activeAction} />}
       {view === "list" && <Steps steps={all ? open : open.slice(0, STEP_LIMIT)} />}
       {view === "list" && open.length > STEP_LIMIT && !all && (
         <button type="button" className="outline more" onClick={() => setAll(true)}>
@@ -201,11 +208,21 @@ function GoalForm({
   const choices: Record<GoalType, Option[]> = {
     level: state.skills.map(({ id }) => ({ id, name: nameFromId(id) })).sort(byName),
     item: Object.entries(items ?? {})
-      .map(([id, { name }]) => ({ id: id as GameId, name }))
+      .map(([id, { name, slot }]) => ({
+        id: id as GameId,
+        name,
+        group: slot && nameFromId(slot),
+      }))
       .sort(byName),
     dungeon: options?.dungeons ?? [],
     quest: options?.quests ?? [],
-    enemy: enemies,
+    enemy: enemies.map(toOption),
+    slayerTask: state.slayerTasks
+      .filter(({ killed, total }) => killed < total)
+      .map(({ enemy, killed, total }) => ({
+        id: enemy,
+        name: `${enemies.find(({ id }) => id === enemy)?.name ?? nameFromId(enemy)}, zbývá ${formatNumber(total - killed)}×`,
+      })),
   };
   const id = picked[type] ?? null;
   const current = state.skills.find((skill) => skill.id === id)?.level ?? null;
@@ -220,7 +237,10 @@ function GoalForm({
   return (
     <form className="row controls" onSubmit={submit}>
       <Choice legend="Druh cíle" options={TYPES} value={type} onChange={changeType} />
-      <Select
+      <Picker
+        key={type}
+        required
+        filter={FILTERS[type]}
         label={type === "level" ? "Skill" : (TYPES.find(([key]) => key === type)?.[1] ?? "")}
         options={choices[type]}
         value={id}
@@ -279,37 +299,7 @@ function toGoal(type: GoalType, id: GameId, level: number, quantity: number): Go
     case "quest":
       return { type, quest: id };
     case "enemy":
+    case "slayerTask":
       return { type, enemy: id };
   }
-}
-
-function Select({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: Option[];
-  value: GameId | null;
-  onChange(id: GameId): void;
-}) {
-  return (
-    <label htmlFor="goal-target">
-      {label}
-      <select
-        id="goal-target"
-        required
-        value={value ?? ""}
-        onChange={(event) => onChange(event.target.value as GameId)}
-      >
-        {!value && <option value="">vyber</option>}
-        {options.map(({ id, name }) => (
-          <option key={id} value={id}>
-            {name}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
 }

@@ -371,7 +371,13 @@ describe("HTTP server", () => {
       const answer = await get(`/api/automation/${path}`, headers, "POST", JSON.stringify(body));
       return { status: answer.status, ...JSON.parse(answer.body) };
     };
-    const wanted = { hours: 8, excludedSkills: [id("Combat")], dryRun: true, goal: null };
+    const wanted = {
+      hours: 8,
+      excludedSkills: [id("Combat")],
+      dryRun: true,
+      goal: null,
+      startNow: false,
+    };
     const context = { advisorUrl: `http://${HOST}:${port}`, characterId: CHARACTER_ID };
     expect(await json("/api/automation")).toMatchObject({ data: { skills: [id("Mining")] } });
     expect((await send("watch", wanted)).status).toBe(200);
@@ -389,6 +395,7 @@ describe("HTTP server", () => {
       { ...wanted, hours: "8" },
       { ...wanted, excludedSkills: ["--now"] },
       { ...wanted, goal: { type: "nesmysl" } },
+      { ...wanted, startNow: true },
       null,
     ]) {
       expect((await send("watch", wrong)).status).toBe(400);

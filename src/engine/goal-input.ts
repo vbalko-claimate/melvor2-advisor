@@ -22,6 +22,7 @@ export function parseGoal(value: unknown): Goal | null {
     case "quest":
       return isId(quest) ? { type, quest } : null;
     case "enemy":
+    case "slayerTask":
       return isId(enemy) ? { type, enemy } : null;
     case "action":
       return isId(skill) && isId(recipe) ? { type, skill, recipe } : null;

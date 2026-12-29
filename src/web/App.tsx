@@ -4,6 +4,7 @@ import { Alert } from "./Alert.js";
 import { Automation } from "./Automation.js";
 import type { ApiFailure } from "./api.js";
 import { Bank } from "./Bank.js";
+import { Busy, WorkingBar } from "./Busy.js";
 import { Character } from "./Character.js";
 import { Equipment, type SuggestedFight } from "./Equipment.js";
 import { formatAge, formatNumber, nameFromId } from "./format.js";
@@ -150,6 +151,7 @@ function Header({ state, view }: { state: GameState; view: CharacterView }) {
           {formatNumber(quantity)} {nameFromId(id)}
         </span>
       ))}
+      <WorkingBar />
       <Age savedAt={state.savedAt} />
     </header>
   );
@@ -209,8 +211,7 @@ function Waiting({ failure }: { failure: ApiFailure | null }) {
   return (
     <div aria-busy="true">
       <h1>Načítám postavu</h1>
-      <div className="skeleton" />
-      <div className="skeleton" />
+      <Busy text="Čtu save a herní data." />
     </div>
   );
 }

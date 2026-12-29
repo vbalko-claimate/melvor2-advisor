@@ -22,11 +22,19 @@ export class FightCache {
   }
 
   options(state: GameState, data: GameData, wanted: WantedFights): Promise<FightOption[]> {
-    const { characterId, equipment, skills } = state;
+    const { characterId, equipment, skills, food, spell, stances } = state;
     const worn = equipment.map(({ slot, item }) => [slot, item]);
     // Vyšší level může odemknout vybavení i oblast.
     const levels = skills.map(({ level }) => level);
-    const key = JSON.stringify([data.sourceFingerprint, worn, levels, wanted]);
+    const key = JSON.stringify([
+      data.sourceFingerprint,
+      worn,
+      food,
+      spell,
+      stances,
+      levels,
+      wanted,
+    ]);
     const savedAt = Date.parse(state.savedAt);
     const known = this.#entries.get(characterId);
     if (known?.key === key && Math.abs(savedAt - known.savedAt) < REFRESH_MS) return known.options;

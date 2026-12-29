@@ -92,8 +92,12 @@ describe("boj", () => {
 
   it("odolnost má strop, který zvedne jen výhoda stylu, a zásah dá aspoň 1", () => {
     expect(resistance(9000, 1000)).toBe(0.7);
-    expect(resistance(9000, 1000, 0.15)).toBeCloseTo(0.805);
+    expect(resistance(9000, 1000, { triangle: 0.15 })).toBeCloseTo(0.805);
     expect(resistance(0, 0)).toBe(0);
+    // Pevný i procentní bonus se počítají ještě pod stropem, trojúhelník až nad ním.
+    expect(resistance(500, 500, { flat: 0.1, percent: 0.1 })).toBeCloseTo(0.66);
+    expect(resistance(500, 500, { flat: 0.1, percent: 0.5, triangle: 0.1 })).toBeCloseTo(0.77);
+    expect(resistance(100, 900, { flat: -0.5 })).toBe(0);
     expect(damageAfterResistance(1, 0.7)).toBe(1);
     expect(maxHit(100, { percent: 0.1, flat: 5, triangle: -0.1 })).toBe(103);
   });
@@ -117,7 +121,10 @@ describe("boj", () => {
     // Proti magii se obranná úroveň skládá z Defence a Magic.
     expect(Math.floor(combatRating(0.3 * 46 + 0.7 * 47, 79))).toBe(7965);
     // Odolnost postavy snižuje nevýhoda Ranged proti Melee.
-    const own = [resistance(436, 367, -0.15), resistance(436, 1173, -0.15)] as const;
+    const own = [
+      resistance(436, 367, { triangle: -0.15 }),
+      resistance(436, 1173, { triangle: -0.15 }),
+    ] as const;
     expect(own[0]).toBeCloseTo(0.46, 2);
     expect(own[1]).toBeCloseTo(0.23, 2);
     expect(Math.floor(baseMaxHit(16, -23) * (1 - own[0]))).toBe(14);
@@ -150,7 +157,10 @@ describe("boj", () => {
     // Obranný postoj přidává 3 k Defence.
     expect(hitChance(1953, combatRating(49, 59))).toBeCloseTo(0.14, 2);
     expect(hitChance(8004, combatRating(49, 72))).toBeCloseTo(0.51, 2);
-    const own = [resistance(647, 367, 0.15), resistance(647, 1173, 0.15)] as const;
+    const own = [
+      resistance(647, 367, { triangle: 0.15 }),
+      resistance(647, 1173, { triangle: 0.15 }),
+    ] as const;
     expect(Math.floor(baseMaxHit(16, -23) * (1 - own[0]))).toBe(6);
     expect(Math.floor(baseMaxHit(46, 85) * (1 - own[1]))).toBe(89);
     // Fire Wave: výhoda Magic proti Melee 10 %, u Caterpillara i ohně proti vzduchu 15 %.

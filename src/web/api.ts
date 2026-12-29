@@ -1,4 +1,5 @@
 import type { ApiErrorCode, ApiResponse, ApiRoutes } from "../contracts/api.js";
+import { track } from "./pending.js";
 
 type GetRoute = Extract<keyof ApiRoutes, `GET ${string}`>;
 type PostRoute = Extract<keyof ApiRoutes, `POST ${string}`>;
@@ -13,11 +14,17 @@ export interface ApiFailure {
 export type ApiResult<T> =
   { ok: true; data: T; stateSavedAt: string | null } | { ok: false; error: ApiFailure };
 
+/** Pravidelné dotazy na pozadí. Kvůli nim stránka nehlásí, že počítá. */
+const QUIET: ReadonlySet<string> = new Set(["/api/automation"]);
+
 export const get = <R extends GetRoute>(
   path: PathOf<R>,
   parameters: Parameters = {},
   signal?: AbortSignal,
-) => send<R>(path, parameters, signal ? { signal } : {});
+) => {
+  const work = send<R>(path, parameters, signal ? { signal } : {});
+  return QUIET.has(path) ? work : track(work);
+};
 
 export const post = <R extends PostRoute>(
   path: PathOf<R>,
@@ -25,12 +32,14 @@ export const post = <R extends PostRoute>(
   body: unknown,
   signal?: AbortSignal,
 ) =>
-  send<R>(path, parameters, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    ...(signal && { signal }),
-  });
+  track(
+    send<R>(path, parameters, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      ...(signal && { signal }),
+    }),
+  );
 
 async function send<R extends keyof ApiRoutes>(
   path: string,

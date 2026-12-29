@@ -70,6 +70,19 @@ export function sourceData() {
                     Element: null,
                   },
                 },
+                {
+                  Stat: { StatsType: id("Character"), Name: "PercentMaxHit" },
+                  Value: 0.2,
+                  Condition: {
+                    Type: id("FightingSlayerTask"),
+                    Data: {
+                      IsOr: false,
+                      Component: { Entity: id("Slayer"), Component: "Tasks" },
+                      PlayerStyle: id("Ranged"),
+                    },
+                  },
+                  LocalContext: { Component: { Entity: id("Combat"), Component: "Player" } },
+                },
               ],
               CombatEffect: [{}],
             },

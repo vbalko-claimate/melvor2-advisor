@@ -13,11 +13,14 @@ import type { EnemySummary } from "../contracts/api.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameState } from "../contracts/game-state.js";
 import type { ApiFailure } from "./api.js";
+import { Busy } from "./Busy.js";
 import { FightBreakdown } from "./FightBreakdown.js";
 import { formatDecimal, formatDuration, formatNumber, nameFromId } from "./format.js";
+import { FilterSelect, Picker, SearchField } from "./Picker.js";
 import { Choice } from "./Skills.js";
+import { matches } from "./search.js";
 import type { Items } from "./use-character.js";
-import { useCombat, useEnemies, useSnapshot } from "./use-combat.js";
+import { IN_DUNGEON, toOption, useCombat, useEnemies, useSnapshot } from "./use-combat.js";
 import { usePlanner } from "./use-goal.js";
 
 type GoalType = EnemyGoal["type"];
@@ -31,6 +34,13 @@ const GOALS: [GoalType, string][] = [
 ];
 /** Kolik řádků ukázat, než si hráč řekne o všechny. */
 const LIST_LIMIT = 8;
+
+const SOURCES: Record<UpgradeAdvice["source"]["type"], string> = {
+  craft: "Výroba",
+  shop: "Obchod",
+  upgrade: "Vylepšení",
+  drop: "Kořist",
+};
 
 /** Souboj z obrazovky Teď. */
 export interface SuggestedFight {
@@ -56,6 +66,7 @@ export function Equipment({
   const [picked, setPicked] = useState(suggested?.enemy ?? null);
 
   const names = new Map(enemies.map(({ id, name }) => [id, name]));
+  const areas = new Map(enemies.map(({ id, area }) => [id, area]));
   const nameOf: NameOf = (id) => items?.[id]?.name ?? names.get(id) ?? nameFromId(id);
   const { characterId } = state;
   const plan = usePlanner(characterId);
@@ -89,7 +100,7 @@ export function Equipment({
       {!(enemy && gear.data) && (
         <>
           <h1>{enemy ? `Co si vzít na ${nameOf(enemy)}` : "S kým bojovat"}</h1>
-          {enemy && <Loading failure={gear.failure} text="Zkouším sestavy." />}
+          {enemy && <Loading key={enemy} failure={gear.failure} text="Zkouším sestavy." />}
         </>
       )}
 
@@ -108,7 +119,13 @@ export function Equipment({
               }}
             />
           )}
-          <EnemySelect enemies={enemies} value={enemy} onChange={pick} />
+          <Picker
+            label="Nepřítel"
+            options={enemies.map(toOption)}
+            value={enemy}
+            onChange={pick}
+            filter={{ label: "Oblast", none: IN_DUNGEON }}
+          />
           {outdated && (
             <button type="button" className="outline" onClick={refresh}>
               Přepočítat podle nového savu
@@ -117,9 +134,21 @@ export function Equipment({
         </div>
         {!query && <p>Vyber předmět, který chceš získat.</p>}
         {query && !list.data && (
-          <Loading failure={list.failure} text="Porovnávám nepřátele, trvá to pár vteřin." />
+          <Loading
+            key={goal}
+            failure={list.failure}
+            text="Porovnávám nepřátele, trvá to pár vteřin."
+          />
         )}
-        {list.data && <Enemies report={list.data} chosen={enemy} nameOf={nameOf} pick={pick} />}
+        {list.data && (
+          <Enemies
+            report={list.data}
+            chosen={enemy}
+            nameOf={nameOf}
+            areaOf={(id) => areas.get(id) ?? null}
+            pick={pick}
+          />
+        )}
       </section>
 
       {enemy && (
@@ -128,7 +157,11 @@ export function Equipment({
           {upgrades.data ? (
             <Upgrades key={enemy} report={upgrades.data} nameOf={nameOf} />
           ) : (
-            <Loading failure={upgrades.failure} text="Zkouším kusy, které ještě nemáš." />
+            <Loading
+              key={enemy}
+              failure={upgrades.failure}
+              text="Zkouším kusy, které ještě nemáš."
+            />
           )}
         </section>
       )}
@@ -140,47 +173,8 @@ function Loading({ failure, text }: { failure: ApiFailure | null; text: string }
   if (failure) return <p>{failure.message}</p>;
   return (
     <div aria-busy="true">
-      <p className="soft">{text}</p>
-      <div className="skeleton" />
+      <Busy text={text} />
     </div>
-  );
-}
-
-function EnemySelect({
-  enemies,
-  value,
-  onChange,
-}: {
-  enemies: EnemySummary[];
-  value: GameId | null;
-  onChange(enemy: GameId): void;
-}) {
-  const areas = [...new Set(enemies.map(({ area }) => area))].sort((a, b) =>
-    // Nepřátelé bez oblasti až na konec.
-    a === null ? 1 : b === null ? -1 : a.localeCompare(b),
-  );
-  return (
-    <label htmlFor="enemy">
-      Nepřítel
-      <select
-        id="enemy"
-        value={value ?? ""}
-        onChange={(event) => onChange(event.target.value as GameId)}
-      >
-        {!value && <option value="">vyber</option>}
-        {areas.map((area) => (
-          <optgroup key={area ?? ""} label={area ?? "Jen v dungeonu"}>
-            {enemies
-              .filter((enemy) => enemy.area === area)
-              .map(({ id, name }) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-          </optgroup>
-        ))}
-      </select>
-    </label>
   );
 }
 
@@ -198,23 +192,7 @@ function DropSelect({
   const drops = [...new Set(enemies.flatMap((enemy) => enemy.drops))]
     .map((id) => ({ id, name: nameOf(id) }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  return (
-    <label htmlFor="drop">
-      Co má padnout
-      <select
-        id="drop"
-        value={value ?? ""}
-        onChange={(event) => onChange(event.target.value as GameId)}
-      >
-        {!value && <option value="">vyber</option>}
-        {drops.map(({ id, name }) => (
-          <option key={id} value={id}>
-            {name}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
+  return <Picker label="Co má padnout" options={drops} value={value} onChange={onChange} />;
 }
 
 function Gear({
@@ -432,27 +410,56 @@ function Enemies({
   report,
   chosen,
   nameOf,
+  areaOf,
   pick,
 }: {
   report: EnemyReport;
   chosen: GameId | null;
   nameOf: NameOf;
+  areaOf(enemy: GameId): string | null;
   pick(enemy: GameId): void;
 }) {
-  const { goal, recommended, risky, unavailable } = report;
-  const found = recommended.length + risky.length > 0;
-  if (goal.type === "slayerTask" && !found && unavailable.length === 0) {
+  const [query, setQuery] = useState("");
+  const [style, setStyle] = useState("");
+  const { goal } = report;
+  const all = [...report.recommended, ...report.risky];
+  const styles = [...new Set(all.map(({ gear }) => gear.style))];
+  const chosenStyle = styles.find((id) => id === style);
+  const isFiltered = query.trim() !== "" || chosenStyle !== undefined;
+  const isNamed = (enemy: GameId) => matches(query, nameOf(enemy), areaOf(enemy));
+  const fits = ({ enemy, gear }: EnemyAdvice) =>
+    isNamed(enemy) && (!chosenStyle || gear.style === chosenStyle);
+  const recommended = report.recommended.filter(fits);
+  const risky = report.risky.filter(fits);
+  const unavailable = report.unavailable.filter(({ enemy }) => isNamed(enemy));
+  const found = all.length > 0;
+  if (goal.type === "slayerTask" && !found && report.unavailable.length === 0) {
     return <p>Teď nemáš žádný rozdělaný slayer úkol.</p>;
   }
   return (
     <>
-      {recommended.length === 0 && (
+      {all.length + report.unavailable.length > LIST_LIMIT && (
+        <div className="row controls">
+          <SearchField label="Hledat nepřítele nebo oblast" value={query} onChange={setQuery} />
+          <FilterSelect
+            label="Styl"
+            options={styles.map((id) => [id, nameFromId(id)])}
+            value={chosenStyle ?? ""}
+            onChange={setStyle}
+          />
+        </div>
+      )}
+      {isFiltered && recommended.length + risky.length === 0 && (
+        <p>Žádný nepřítel, se kterým teď jde bojovat, filtru neodpovídá.</p>
+      )}
+      {report.recommended.length === 0 && (
         <p>K tomuhle cíli teď nemáš nepřítele, se kterým by šlo bezpečně bojovat bez dozoru.</p>
       )}
       {recommended.length > 0 && (
         <EnemyTable
           key={`good ${goal.type}`}
           title="Bezpečně i bez dozoru"
+          showAll={isFiltered}
           goal={goal}
           list={recommended}
           chosen={chosen}
@@ -464,6 +471,7 @@ function Enemies({
         <EnemyTable
           key={`risky ${goal.type}`}
           title="Jen s dozorem"
+          showAll={isFiltered}
           goal={goal}
           list={risky}
           chosen={chosen}
@@ -507,6 +515,7 @@ function valueText({ type }: EnemyGoal, { valuePerHour, estimatedMs, task }: Ene
 
 function EnemyTable({
   title,
+  showAll,
   goal,
   list,
   chosen,
@@ -514,6 +523,8 @@ function EnemyTable({
   pick,
 }: {
   title: string;
+  /** Při hledání se nic neschovává. */
+  showAll: boolean;
   goal: EnemyGoal;
   list: EnemyAdvice[];
   chosen: GameId | null;
@@ -521,7 +532,7 @@ function EnemyTable({
   pick(enemy: GameId): void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const visible = expanded ? list : list.slice(0, LIST_LIMIT);
+  const visible = expanded || showAll ? list : list.slice(0, LIST_LIMIT);
   return (
     <section>
       <h3>{title}</h3>
@@ -569,11 +580,46 @@ function EnemyTable({
 
 function Upgrades({ report, nameOf }: { report: UpgradeReport; nameOf: NameOf }) {
   const [expanded, setExpanded] = useState(false);
-  const { upgrades, unreachable } = report;
-  const visible = expanded ? upgrades : upgrades.slice(0, LIST_LIMIT);
+  const [query, setQuery] = useState("");
+  const [type, setType] = useState("");
+  const [source, setSource] = useState("");
+  const types = [...new Set(report.upgrades.map((upgrade) => upgrade.type))];
+  const sources = [...new Set(report.upgrades.map((upgrade) => upgrade.source.type))];
+  // Pro jiného nepřítele může vybraný druh chybět.
+  const chosenType = types.find((id) => id === type);
+  const chosenSource = sources.find((id) => id === source);
+  const isFiltered = Boolean(query.trim() || chosenType || chosenSource);
+  const upgrades = report.upgrades.filter(
+    (upgrade) =>
+      matches(query, nameOf(upgrade.item), sourceText(upgrade, nameOf)) &&
+      (!chosenType || upgrade.type === chosenType) &&
+      (!chosenSource || upgrade.source.type === chosenSource),
+  );
+  const unreachable = report.unreachable.filter(({ item }) => matches(query, nameOf(item)));
+  const visible = expanded || isFiltered ? upgrades : upgrades.slice(0, LIST_LIMIT);
   return (
     <>
-      {upgrades.length === 0 && <p>Nic, co teď umíš získat, by proti němu znatelně nepomohlo.</p>}
+      {report.upgrades.length > LIST_LIMIT && (
+        <div className="row controls">
+          <SearchField label="Hledat předmět nebo zdroj" value={query} onChange={setQuery} />
+          <FilterSelect
+            label="Druh"
+            options={types.map((id) => [id, nameFromId(id)])}
+            value={chosenType ?? ""}
+            onChange={setType}
+          />
+          <FilterSelect
+            label="Jak ho získat"
+            options={sources.map((id) => [id, SOURCES[id]])}
+            value={chosenSource ?? ""}
+            onChange={setSource}
+          />
+        </div>
+      )}
+      {isFiltered && upgrades.length === 0 && <p>Filtru nic neodpovídá.</p>}
+      {report.upgrades.length === 0 && (
+        <p>Nic, co teď umíš získat, by proti němu znatelně nepomohlo.</p>
+      )}
       {upgrades.length > 0 && (
         <table>
           <thead>

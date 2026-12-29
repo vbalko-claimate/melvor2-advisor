@@ -416,13 +416,27 @@ export interface TriggeredEffect extends EffectUse {
     | "attackedFirstHit"
     | "attackedEvaded"
     | "death";
-  /** Styl nebo postoj, který musí postava používat. */
-  when: { dimension: "CombatStyle" | "AttackStance"; id: GameId }[];
+  /** Null u efektu, který platí vždycky. */
+  condition: FightCondition | null;
 }
+
+/** Podmínka bonusu nebo efektu. Vyhodnocuje se znovu pro každý souboj. */
+export type FightCondition =
+  /** Nepřítel je úkol kteréhokoli Slayer mastera. Null `style` znamená jakýkoli styl. */
+  | { type: "slayerTask"; style: GameId | null }
+  | { type: "area"; area: GameId | null; category: GameId | null }
+  /** Null znamená kteroukoli modlitbu. */
+  | { type: "prayer"; prayer: GameId | null }
+  | { type: "stance"; stance: GameId }
+  | { type: "style"; style: GameId }
+  | { type: "spell"; spell: GameId }
+  | { type: "slotEquipped"; slot: GameId };
 
 export interface CombatArea {
   id: GameId;
   name: string;
+  /** Druh oblasti, např. Slayer Zones. Null, když ho data neuvádějí. */
+  category: GameId | null;
   enemies: GameId[];
   darkness: number;
   passives: GameId[];
@@ -606,6 +620,8 @@ export interface Modifier {
   scope: { dimension: string; id: GameId }[];
   /** Skill, jehož úrovní se hodnota násobí. Null u pevné hodnoty. */
   perLevelOf: GameId | null;
+  /** Podmínka, kterou appka umí vyhodnotit v souboji. */
+  condition: FightCondition | null;
   /** True, pokud má podmínku nebo škálování, které appka neumí. */
   unsupportedCondition: boolean;
 }

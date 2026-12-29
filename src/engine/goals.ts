@@ -4,6 +4,8 @@ import type { GameData, Requirement } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { Acquirer } from "./acquisition.js";
 import { Scout } from "./enemies.js";
+import { bestFightFor, safeFight } from "./fight-options.js";
+import { toOption } from "./fight-setup.js";
 import { ownedQuantities } from "./gear.js";
 import {
   count,
@@ -12,15 +14,18 @@ import {
   GoalGraph,
   type GoalNode,
   itemKey,
+  openTask,
   type Preparations,
   type Route,
 } from "./goal-graph.js";
+import { enemyName } from "./names.js";
 import { type ItemCost, type Preparation, Preparer } from "./preparation.js";
 
 /** Přirážka za neznámý čas nebo příliš silného nepřítele, ať má přednost jistější cesta. */
 const UNKNOWN_MS = 20 * 3_600_000;
 /** Kolik soubojů z jednoho plánu se připravuje. Na další dojde, až budou blíž. */
 const MAX_PREPARED = 2;
+const KILL_STEP = 20;
 const PREPARATION_MS = 15 * 60_000;
 
 /** Nejlevnější známé splnění uzlu. Vše, na čem závisí, má nižší pořadí. */
@@ -62,7 +67,24 @@ export function planGoal(
   };
   const plan = attempt(new Map());
   const hard = hardFights(plan, scout);
-  return hard.length > 0 ? attempt(prepareFor(hard, state, data, scout, cache)) : plan;
+  const final = hard.length > 0 ? attempt(prepareFor(hard, state, data, scout, cache)) : plan;
+  return withCombat(final, state, data, scout);
+}
+
+/** Ke krokům na řadě doplní souboj bez dozoru, který je splní. */
+function withCombat(plan: GoalPlan, state: GameState, data: GameData, scout: Scout): GoalPlan {
+  if (plan.status !== "planned") return plan;
+  const steps = plan.steps.map((step) => {
+    const { ready, fight, training } = step;
+    if (!ready) return step;
+    const gear = fight
+      ? safeFight(fight.enemy, fight.style, data, scout)
+      : training && bestFightFor(training.skill, data, scout);
+    if (!gear) return step;
+    const { name, setup, needsFood } = toOption(gear, state, data, scout);
+    return { ...step, combat: { name, setup, needsFood } };
+  });
+  return { ...plan, steps };
 }
 
 /** Souboje z plánu, na které hráč teď nemá. */
@@ -94,7 +116,7 @@ function prepareFor(
   let searched = 0;
   for (const fight of fights) {
     const { enemy, style } = fight;
-    const kills = Math.max(1, Math.ceil(fight.kills));
+    const kills = roundedKills(fight.kills);
     const key = fightKey(fight);
     const today = preparer.today(enemy, kills, style);
     if (today.length > 0) {
@@ -109,6 +131,10 @@ function prepareFor(
   }
   return found;
 }
+
+/** U dlouhých úkolů po dvaceti, aby se příprava nehledala znovu po každém zabití. */
+const roundedKills = (kills: number) =>
+  kills > KILL_STEP ? Math.ceil(kills / KILL_STEP) * KILL_STEP : Math.max(1, Math.ceil(kills));
 
 /** Nalezená příprava platí dál, i když se save mění. Co už je hotové, pozná plán sám. */
 export class PreparationCache {
@@ -140,6 +166,10 @@ function validate(goal: Goal, state: GameState, data: GameData): string | null {
       return data.quests.has(goal.quest) ? null : "Tenhle quest v herních datech není.";
     case "enemy":
       return data.enemies.has(goal.enemy) ? null : "Tenhle nepřítel v herních datech není.";
+    case "slayerTask":
+      return openTask(state, goal.enemy)
+        ? null
+        : `Slayer úkol na ${enemyName(goal.enemy, data)} teď nemáš, nebo už je splněný.`;
     case "action":
       return data.recipes.get(goal.skill)?.has(goal.recipe)
         ? null
@@ -228,6 +258,8 @@ class Planner {
         return this.#graph.item(goal.item);
       case "enemy":
         return this.#graph.victory(goal.enemy);
+      case "slayerTask":
+        return this.#graph.slayerTask(goal.enemy);
       case "action":
         return this.#graph.action(goal.skill, goal.recipe);
       default:
@@ -475,6 +507,17 @@ function toSteps(choices: ReadonlyMap<string, Choice>, root: string): GoalStep[]
       ready: route !== null && dependsOn.every((id) => steps.get(id)?.done),
       training: node.training ?? null,
       fight: route?.fight ? { ...route.fight, kills: Math.ceil(route.fight.kills * runs) } : null,
+      making:
+        node.item && route?.recipe
+          ? {
+              skill: route.recipe.skill,
+              recipe: route.recipe.id,
+              name: route.recipe.name,
+              item: node.item,
+              quantity: Math.ceil(Math.min(quantity, runs * route.yields) - 1e-9),
+            }
+          : null,
+      combat: null,
     });
     return [key];
   };

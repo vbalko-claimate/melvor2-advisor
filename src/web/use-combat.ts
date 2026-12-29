@@ -53,6 +53,11 @@ export function useCombat<P extends CombatPath>(
   };
 }
 
+/** Skupina nepřátel bez vlastní oblasti. */
+export const IN_DUNGEON = "Jen v dungeonu";
+
+export const toOption = ({ id, name, area }: EnemySummary) => ({ id, name, group: area });
+
 export function useEnemies(): EnemySummary[] {
   const [enemies, setEnemies] = useState<EnemySummary[]>([]);
   useEffect(() => {

@@ -6,6 +6,7 @@ import { AlertSetting } from "./Alert.js";
 import { Away } from "./Away.js";
 import { actionTitle } from "./action-title.js";
 import { Breakdown } from "./Breakdown.js";
+import { Busy } from "./Busy.js";
 import { Chores } from "./Chores.js";
 import type { SuggestedFight } from "./Equipment.js";
 import { FightBreakdown } from "./FightBreakdown.js";
@@ -95,8 +96,11 @@ function Suggestions({ state, items, compareGear, excluded, setExcluded }: Conte
       {!loaded && (
         <div aria-busy={!failure}>
           <h1>Co dělat teď</h1>
-          {!failure && goal && <p className="soft">Počítám i cestu k tvému cíli.</p>}
-          {failure ? <p>{failure.message}</p> : <div className="skeleton" />}
+          {failure ? (
+            <p>{failure.message}</p>
+          ) : (
+            <Busy text={goal ? "Hledám návrhy, počítám i cestu k tvému cíli." : "Hledám návrhy."} />
+          )}
         </div>
       )}
       {loaded && !current && (

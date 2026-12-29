@@ -26,6 +26,7 @@ export const bonus = (name: string, value: number): Modifier => ({
   target: { entity: id("Combat"), component: "Player" },
   scope: [],
   perLevelOf: null,
+  condition: null,
   unsupportedCondition: false,
 });
 

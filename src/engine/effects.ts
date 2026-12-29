@@ -32,6 +32,7 @@ const CHANGING_STATS = new Set([
   "FlatEvasionRating",
   "FlatPowerRating",
   "FlatProtectionRating",
+  "FlatResistance",
   "MinHitBasedOnMaxHit",
   "PercentAccuracyRating",
   "PercentAttackInterval",
@@ -43,6 +44,7 @@ const CHANGING_STATS = new Set([
   "PercentMaxHit",
   "PercentPowerRating",
   "PercentProtectionRating",
+  "PercentResistance",
 ]);
 /** Staty, které platí pro jeden druh efektu, ne pro bojovníka. */
 export const EFFECT_STATS = "MelvorBase:CombatEffect";

@@ -1,0 +1,98 @@
+import { useState } from "react";
+import type { Goal, GoalStep } from "../contracts/advice.js";
+import type { GameId } from "../contracts/common.js";
+import type { GameState } from "../contracts/game-state.js";
+import { readSettings } from "./Automation.js";
+import { ActionButton, Busy } from "./Busy.js";
+import { isAutomatic, isSameGoal, stepStates } from "./plan-state.js";
+import { type Automation, useAutomation } from "./use-automation.js";
+import { readExcludedSkills } from "./use-next-steps.js";
+
+/** Spuštění plánu a co se s ním zrovna děje. Bez doplňku se neukáže. */
+export function PlanRun({
+  goal,
+  steps,
+  state,
+}: {
+  goal: Goal;
+  /** Jen nehotové kroky. */
+  steps: GoalStep[];
+  state: GameState;
+}) {
+  const automation = useAutomation();
+  const [failure, setFailure] = useState<string | null>(null);
+  if (!automation) return null;
+  const { run, log } = automation.status;
+  const isMine = run !== null && isSameGoal(run.goal, goal);
+  const stop = async () => setFailure((await automation.stop())?.message ?? null);
+  const start = async () =>
+    setFailure((await automation.watch(requestFor(goal, state)))?.message ?? null);
+  return (
+    <div className="plan-run" aria-live="polite">
+      {isMine ? (
+        <>
+          <p>
+            <strong>{run.dryRun ? "Plán běží jen nanečisto." : "Plán běží."}</strong>{" "}
+            {progress(steps, state, automation)}
+          </p>
+          {run.launching && (
+            <Busy text={`Pouštím ${run.launching}, nech myš i klávesnici v klidu.`} />
+          )}
+          {log[0] && <p className="soft">{log[0].text}</p>}
+        </>
+      ) : (
+        <p>{offer(steps, state, automation)}</p>
+      )}
+      {(isMine || !run) && (
+        <ActionButton
+          key={isMine ? "stop" : "start"}
+          busyText={isMine ? "Zastavuji plán" : "Spouštím plán"}
+          onClick={isMine ? stop : start}
+        >
+          {isMine ? "Zastavit plán" : "Spustit plán"}
+        </ActionButton>
+      )}
+      {failure && <p role="alert">{failure}</p>}
+    </div>
+  );
+}
+
+/** Doba a povolené skilly se berou z Automatiky. */
+function requestFor(goal: Goal, { characterId }: GameState) {
+  const { hours, excluded } = readSettings();
+  const skills = [...readExcludedSkills(characterId), ...(excluded as GameId[])];
+  return {
+    hours: Number(hours),
+    excludedSkills: [...new Set(skills)],
+    dryRun: false,
+    goal,
+    startNow: true,
+  };
+}
+
+function offer(steps: GoalStep[], { activeAction }: GameState, { status }: Automation): string {
+  if (status.run) return "Hlídání teď běží bez tohohle plánu. Nejdřív ho v Automatice vypni.";
+  const able = steps.filter((step) => isAutomatic(step, status.skills)).length;
+  if (able === 0) {
+    return `Všechno, co zbývá, je na tobě. Automatika tě na kroky upozorní a běžící akci nechá doběhnout, potom bude pouštět jiné návrhy. Poběží ${readSettings().hours} h, dobu změníš v Automatice.`;
+  }
+  const now = activeAction ? `, i místo akce ${activeAction.name}` : "";
+  return `Samo se pustí ${able} z ${steps.length} zbývajících kroků. Začne hned${now}. Na ostatní kroky tě upozorní. Poběží ${readSettings().hours} h, dobu změníš v Automatice.`;
+}
+
+/** Co ve hře běží a na co plán čeká. */
+function progress(steps: GoalStep[], { activeAction }: GameState, { status }: Automation): string {
+  const states = stepStates(steps, activeAction, status.skills);
+  const named = (wanted: string) =>
+    steps.filter(({ id }) => states.get(id) === wanted).map(({ description }) => description);
+  const [running] = named("running");
+  const yours = named("yours");
+  return [
+    running && `Právě běží krok ${running}.`,
+    !running && activeAction && `Ve hře běží ${activeAction.name}, to do plánu nepatří.`,
+    !activeAction && "Ve hře teď nic neběží.",
+    yours.length > 0 && `Na tebe čeká: ${yours.join(", ")}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}

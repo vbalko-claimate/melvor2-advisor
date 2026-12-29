@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ActionAdvice } from "../contracts/advice.js";
+import { ActionButton } from "./Busy.js";
 import { useAutomation } from "./use-automation.js";
 
 /** Pustí akci ve hře. Bez doplňku nebo u skillu, který doplněk neumí, se neukáže. */
@@ -21,9 +22,9 @@ export function LaunchButton({
   return (
     <>
       {!isRunning && (
-        <button
-          type="button"
-          className="outline"
+        <ActionButton
+          busy={launching}
+          busyText="Pouštím"
           disabled={run?.launching != null}
           onClick={async () => {
             setAsked({ name, refusal: null });
@@ -31,8 +32,8 @@ export function LaunchButton({
             setAsked({ name, refusal: failure?.message ?? null });
           }}
         >
-          {launching ? "Pouštím…" : "Pustit ve hře"}
-        </button>
+          Pustit ve hře
+        </ActionButton>
       )}
       <span role="status" className="launch-status">
         {launching && "Nech chvíli v klidu myš i klávesnici."}

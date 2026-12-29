@@ -481,11 +481,124 @@ dd {
 .empty code {
   overflow-wrap: anywhere;
 }
-.skeleton {
-  height: 22px;
+.spinner {
+  display: inline-block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 3px solid var(--line);
+  border-top-color: var(--hot);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+.outline .spinner {
+  margin-inline-end: 9px;
+  vertical-align: -3px;
+}
+.busy {
   margin-top: 16px;
-  border-radius: 6px;
+}
+.busy p {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.busy-bar {
+  height: 6px;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: 3px;
   background: var(--zone);
+}
+.busy-bar::after {
+  display: block;
+  width: 35%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--hot);
+  content: "";
+  animation: sweep 1.4s ease-in-out infinite;
+}
+/* Rychlé odpovědi by jinak jen problikly. */
+.working {
+  display: contents;
+}
+.working span {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  animation: appear 0.2s 0.4s both;
+}
+.working .busy-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 3;
+  height: 4px;
+  margin: 0;
+  border-radius: 0;
+  animation: appear 0.2s 0.4s both;
+}
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes sweep {
+  from {
+    translate: -100%;
+  }
+  to {
+    translate: 286%;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 4s;
+  }
+  .busy-bar::after {
+    width: 100%;
+    opacity: 0.6;
+    animation: none;
+  }
+}
+.picker {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  width: min(100%, 300px);
+}
+.picker-list {
+  position: absolute;
+  inset: 100% 0 auto;
+  z-index: 2;
+  margin-top: 4px;
+  border: 1.5px solid var(--soft);
+  border-radius: 6px;
+  background: var(--bg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+}
+.picker-list [role="listbox"] {
+  max-height: 320px;
+  overflow-y: auto;
+}
+.picker-list [role="option"] {
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.picker-list [role="option"] small {
+  display: block;
+  color: var(--soft);
+}
+.picker-list [aria-selected="true"] {
+  background: var(--zone);
+}
+.picker-list p {
+  padding: 8px 12px;
 }
 .launch-status {
   align-self: center;
@@ -630,7 +743,35 @@ dd {
 .node.ready {
   border-color: var(--good);
 }
-.node[aria-pressed="true"] {
+.node.running {
+  border-color: var(--good);
+  background: var(--good);
+  color: var(--bg);
+}
+.node.yours {
+  border-style: dashed;
+  border-color: var(--hot);
+}
+.node.ready b {
+  color: var(--good);
+}
+.node.yours b {
+  color: var(--hot);
+}
+.node.running[aria-pressed="true"] {
+  outline: 2px solid var(--hot);
+  outline-offset: 2px;
+}
+.plan-run {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin: 8px 0 16px;
+}
+.plan-run p {
+  margin: 0;
+}
+.node[aria-pressed="true"]:not(.running) {
   border-color: var(--hot);
   background: var(--zone);
 }

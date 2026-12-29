@@ -9,6 +9,8 @@ export interface WatchRequest {
   /** Jen zapisuje, co by pustil. */
   dryRun: boolean;
   goal: Goal | null;
+  /** Pustí první krok plánu hned, i místo běžící akce. */
+  startNow: boolean;
 }
 
 /** Akce, kterou má pustit hned místo té běžící. */
@@ -22,6 +24,8 @@ export interface AutomationRun {
   /** Null, když jen pouští jednu akci. */
   endsAt: IsoDateTime | null;
   dryRun: boolean;
+  /** Plán, podle kterého jede. */
+  goal: Goal | null;
   /** Akce, kterou právě pouští. */
   launching: string | null;
 }

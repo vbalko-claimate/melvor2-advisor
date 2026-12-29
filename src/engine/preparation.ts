@@ -1,14 +1,14 @@
 import type { FightEstimate, GearAdvice, IdleCheck } from "../contracts/advice.js";
-import type { GameId } from "../contracts/common.js";
+import type { GameId, Quantity } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { EquippedItem, GameState } from "../contracts/game-state.js";
 import { experienceForLevel, levelForExperience } from "../save-reader/experience.js";
 import { type BonusPool, collectOtherBonuses } from "./bonuses.js";
-import type { Scout } from "./enemies.js";
-import { estimateFight } from "./fight.js";
+import { AUTO_EAT_THRESHOLD, HIT_RESERVE, type Scout } from "./enemies.js";
+import { estimateFight, findArea } from "./fight.js";
 import { bestFightFor, experienceIn } from "./fight-options.js";
-import { COMBAT } from "./fighters.js";
-import { bestGear, ownedQuantities } from "./gear.js";
+import { COMBAT, matchFighters } from "./fighters.js";
+import { bestGear, ownedQuantities, usesPerKill } from "./gear.js";
 
 const HOUR = 3_600_000;
 const WEAPON = "MelvorBase:Weapon" as GameId;
@@ -16,10 +16,6 @@ const AMMO = "MelvorBase:Ammo" as GameId;
 const HITPOINTS = "MelvorBase:Hitpoints" as GameId;
 /** Kolik času na trénink i na jednotlivé kusy se postupně zkouší. */
 const BUDGETS = [0, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128].map((hours) => hours * HOUR);
-/** Postava se sama nají pod čtvrtinou zdraví, takže silnější zásah ji může zabít. */
-const AUTO_EAT_THRESHOLD = 0.25;
-/** Rezerva na jed a krvácení mezi zásahem a jídlem. */
-const HIT_RESERVE = 1.15;
 /** O kolik musí nejsilnější rána přesáhnout brnění. Jinak by souboj stál jen na efektech. */
 const ARMOUR_RESERVE = 1.25;
 /** Delší souboj s jídlem je moc nejistý. */
@@ -28,6 +24,13 @@ const MAX_FIGHT_MS = 10 * 60_000;
 const FOOD_RESERVE = 1.5;
 /** Na hledání zbytečných kusů a levelů stačí míň soubojů. */
 const TRIAL_FIGHTS = 200;
+/** Jak drahé kusy smí být, jako podíl doby přípravy. */
+const SHARES = [1, 0.1, 0];
+/** Kvůli menšímu zrychlení nestojí za to se převlékat. */
+const SWAP_GAIN = 1.03;
+const SWAP_GAIN_MS = 60_000;
+const isQuickEnough = (worn: number, best: number) =>
+  worn <= Math.max(best * SWAP_GAIN, best + SWAP_GAIN_MS);
 /** Kolik střeliva nebo run se počítá navíc. */
 const AMMO_RESERVE = 1.2;
 
@@ -42,6 +45,8 @@ export interface Preparation {
   equipment: EquippedItem[];
   fight: FightEstimate;
   food: IdleCheck["food"];
+  /** Runy a střelivo na jedno zabití. */
+  uses: Quantity[];
 }
 
 /** Za jak dlouho jde předmět získat. Nekonečno, když to appka neumí. */
@@ -81,7 +86,8 @@ export class Preparer {
     // Když nestačí ani největší příprava, menší nemá smysl zkoušet.
     const longest = BUDGETS.at(-1) ?? 0;
     for (const variant of this.#attempt(enemy, kills, only, longest)) {
-      best.set(variant.style, variant);
+      const known = best.get(variant.style);
+      if (!known || variant.total < known.total) best.set(variant.style, variant);
     }
     if (best.size === 0) return [];
     for (const budget of BUDGETS.slice(0, -1)) {
@@ -102,22 +108,39 @@ export class Preparer {
     return this.#scout.styles(enemy).flatMap(({ style, equipment, fight }) => {
       if (only && style !== only) return [];
       const gear = { equipment, spell: fight.spell, stance: fight.player.stance };
-      const variant = this.#variant(enemy, kills, style, new Map(), gear);
+      const best = this.#variant(enemy, kills, style, new Map(), gear);
+      const worn = this.#worn(enemy, kills, style);
+      const variant = worn && (!best || isQuickEnough(worn.total, best.total)) ? worn : best;
       return variant ? [this.#result(variant, enemy, kills)] : [];
     });
+  }
+
+  /** To, co má hráč na sobě. S jídlem rozhoduje čas, ne šance přežít bez něj. */
+  #worn(enemy: GameId, kills: number, style: GameId): Variant | null {
+    const { equipment, spell } = this.#state;
+    const now = estimateFight(this.#state, this.#data, enemy, {
+      other: this.#other,
+      fights: TRIAL_FIGHTS,
+    });
+    if (!now || this.#data.combat.stances.get(now.player.stance)?.style !== style) return null;
+    const gear = { equipment, spell, stance: now.player.stance };
+    return this.#variant(enemy, kills, style, new Map(), gear);
   }
 
   #attempt(enemy: GameId, kills: number, only: GameId | null, budget: number): Variant[] {
     const styles = [...new Set([...this.#data.combat.stances.values()].map(({ style }) => style))];
     const pool = this.#items().filter(({ cost }) => cost <= budget);
-    const bank = [
-      ...this.#state.bank,
-      ...pool.map(({ id, quantity }) => ({ id, quantity, tab: 0 })),
-    ];
-    return styles.flatMap((style) => {
+    // Nejrychlejší sestava bývá zbytečně drahá, proto se zkouší i levnější nákupy a samotné levely.
+    const pools = [...new Set(SHARES.map((share) => budget * share))].map((limit) =>
+      pool.filter(({ cost }) => limit > 0 && cost <= limit),
+    );
+    const choices = pools.filter(({ length }, index) => pools[index - 1]?.length !== length);
+    const tasks = styles.flatMap((style) => choices.map((items) => ({ style, items })));
+    return tasks.flatMap(({ style, items }) => {
       if (only && style !== only) return [];
       const levels = this.#levelsAfter(style, budget);
-      const state = { ...this.#withLevels(levels), bank };
+      const added = items.map(({ id, quantity }) => ({ id, quantity, tab: 0 }));
+      const state = { ...this.#withLevels(levels), bank: [...this.#state.bank, ...added] };
       const options = { effort: "quick", other: this.#other } as const;
       const gear = bestGear(state, this.#data, enemy, options)?.styles.find(
         (entry) => entry.style === style,
@@ -229,6 +252,9 @@ export class Preparer {
       const ammo = this.#data.items.get(item)?.equipment?.ammoType;
       return [{ id: item, quantity: ammo ? Math.ceil(attacks) : 1 }];
     });
+    const foe = this.#data.enemies.get(enemy);
+    const area = findArea(this.#data, enemy) ?? null;
+    const matched = foe && matchFighters(state, this.#data, foe, area, this.#other);
     return {
       style,
       items,
@@ -238,6 +264,7 @@ export class Preparer {
       equipment: gear.equipment,
       fight: exact,
       food: this.#food(exact),
+      uses: matched ? usesPerKill(matched, state, this.#data, exact.killTimeMs) : [],
     };
   }
 

@@ -1,10 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Item } from "../src/contracts/game-data.js";
 import type { GameState } from "../src/contracts/game-state.js";
 import { Scout } from "../src/engine/enemies.js";
 import { PreparationCache } from "../src/engine/goals.js";
 import { type ItemCost, type Preparation, Preparer } from "../src/engine/preparation.js";
-import { combat, gear, quantities, rat, setUp, sword, weapon } from "./support/combat-data.js";
+import {
+  combat,
+  gear,
+  quantities,
+  rat,
+  setUp,
+  sword,
+  weapon,
+  worn,
+} from "./support/combat-data.js";
 import { id } from "./support/game-data-source.js";
 
 const HOUR = 3_600_000;
@@ -38,6 +47,7 @@ function preparer(prices: Record<string, number>, extra: Item[] = []) {
       {
         id: id("Cave"),
         name: "Cave",
+        category: null,
         enemies: [golem.id],
         darkness: 0,
         passives: [],
@@ -52,6 +62,13 @@ function preparer(prices: Record<string, number>, extra: Item[] = []) {
 }
 
 describe("Preparer", () => {
+  it("nezávisí na tom, jak rychle počítač zrovna počítá", () => {
+    const clock = vi.spyOn(performance, "now");
+    expect(preparer({ Hammer: HOUR }).prepare(golem.id, 1)).not.toEqual([]);
+    expect(clock).not.toHaveBeenCalled();
+    clock.mockRestore();
+  });
+
   it("dnešní sestava na brnění nestačí, silnější zbraň ano", () => {
     const own = preparer({ Hammer: HOUR, Useless: HOUR });
     expect(own.today(golem.id, 1)).toEqual([]);
@@ -60,6 +77,23 @@ describe("Preparer", () => {
     expect(best?.items).toEqual([{ id: hammer.id, quantity: 1 }]);
     expect(best?.fight.player.maxHitDealt).toBeGreaterThan(75);
     expect(best?.food?.item).toBe(plain.id);
+  });
+
+  it("kvůli pár vteřinám se před jedním soubojem nepřevléká", () => {
+    const ring = gear("Power", "Offhand", { stats: { MeleeStrengthBonus: 60 } });
+    const today = (kills: number) => {
+      const { own, known } = setUp({ items: [sword, plain, ring], amounts: { Bread: 5000 } });
+      const { foe } = setUp({ items: [] });
+      const state = { ...own, equipment: [worn("Weapon", "Sword")] };
+      const data = { ...known, enemies: new Map([[foe.id, foe]]) };
+      const [best] = new Preparer(state, data, new Scout(state, data), () => NEVER).today(
+        foe.id,
+        kills,
+      );
+      return best?.equipment.flatMap(({ item }) => item ?? []);
+    };
+    expect(today(1)).toEqual([sword.id]);
+    expect(today(1000)).toEqual(expect.arrayContaining([sword.id, ring.id]));
   });
 
   it("co nejde získat, do přípravy nedá", () => {

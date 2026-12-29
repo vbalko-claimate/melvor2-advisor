@@ -27,7 +27,7 @@ Vynechané jsou útoky postavy na Mangrove Stridera (střídaly se dva postoje s
 
 ## Poškození
 - **Základ pro Melee a Ranged:** `⌊10 × (2,2 + úroveň ÷ 10 + (úroveň + 17) × bonus síly ÷ 640)⌋`
-- **Odolnost:** `ochrana ÷ (ochrana + síla útočníka)`, kde ochrana je součet `ProtectionRatings` a síla `PowerRatings`. Je nejvýš 70 %, na tenhle strop ale žádné měření nedosáhlo. U postavy se pak násobí úpravou z trojúhelníku stylů (±15 %), u nepřítele ne.
+- **Odolnost:** `ochrana ÷ (ochrana + síla útočníka)`, kde ochrana je součet `ProtectionRatings` a síla `PowerRatings`. Přičte se pevný bonus, vynásobí se procentním a výsledek je nejvýš 70 %. Na tenhle strop žádné měření nedosáhlo a pevný bonus v herních datech zatím není. U postavy se pak násobí úpravou z trojúhelníku stylů (±15 %), u nepřítele ne.
 - **Max hit:** základ se upraví trojúhelníkem stylů (±10 %), vynásobí procentem útoku a sníží o odolnost cíle. Každý krok se zaokrouhluje dolů.
 - **Min hit** se odolností snižuje stejně, nejméně na 1.
 - **Základ pro Magic:** `⌊max hit kouzla × (1 + bonus poškození) × (1 + (úroveň + 1) ÷ 200)⌋`. Výhoda živlu (±15 %) se násobí s trojúhelníkem stylů, nesčítá.
@@ -141,12 +141,12 @@ Hodnoty efektů jsou v herních datech. Jak přesně běží, hra nepopisuje a p
 - Výbuch po smrti nepřítele (Explosive) zasáhne postavu hned.
 - Vysávání vrátí aspoň 1 zdraví za zásah, viz [neoficiální wiki](https://wikily.gg/melvor-idle-2/combat).
 
-Výpočet neumí Asphyxiate, efekty nabíjené útoky (Chaining), Protected, Scent of Blood, Exsanguinate a efekty, které uprostřed souboje přidají ward. Z 192 nepřátel se to týká čtyř: Blood Hound, Shambling Beast (1. fáze), Rassal a Malformed Blood Titan (3. fáze). U nich zůstává bezpečnost `unknown`.
+Výpočet neumí Asphyxiate, efekty nabíjené útoky (Chaining), Protected, Scent of Blood a efekty, které uprostřed souboje přidají ward. Z 192 nepřátel se to týká tří: Blood Hound, Shambling Beast (1. fáze) a Malformed Blood Titan (3. fáze). U nich zůstává bezpečnost `unknown`.
 
 ### Co ověřené není
 - Kritické zásahy, ward, vliv brnění na poškození, tma a imunita. Pravidla jsou z dekompilace, historie k nim nemá dost dat.
 - Vysávání životů, odražené poškození, omráčení a většina ostatních efektů. Historie k nim nemá dost dat.
-- Bonusy s podmínkou se nepočítají. Rozpis je uvádí v `notApplied`.
+- Bonusy s podmínkou (např. na úkol od Slayer mastera) a bonusy k odolnosti. Pravidla jsou z dekompilace, kontrolní souboje žádný takový bonus neměly.
 - Přežití se počítá pro jeden souboj s plným zdravím a bez jídla.
 - Vzorec kouzla s `úroveň` místo `úroveň + 1` dává na snímcích stejná čísla.
 - Procentní bonusy k max hitu, přesnosti a úhybu a zvláštní útoky v sadě nejsou.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EnemyGoal } from "../src/contracts/advice.js";
 import type { Enemy, GameData, Item, Recipe } from "../src/contracts/game-data.js";
+import type { GameState } from "../src/contracts/game-state.js";
 import { checkGear, chooseEnemies, Scout } from "../src/engine/enemies.js";
 import { fightOptions } from "../src/engine/fight-options.js";
 import { bestGear } from "../src/engine/gear.js";
@@ -14,6 +15,7 @@ import {
   setUp,
   sword,
   weapon,
+  worn,
 } from "./support/combat-data.js";
 import { id } from "./support/game-data-source.js";
 
@@ -51,6 +53,7 @@ function world(enemies: Enemy[], setup: Partial<Setup> = {}, level = 1) {
   const areas = enemies.map((enemy) => ({
     id: id(`${enemy.name}Area`),
     name: `${enemy.name}Area`,
+    category: null,
     enemies: [enemy.id],
     darkness: 0,
     passives: [],
@@ -94,6 +97,57 @@ describe("fightOptions", () => {
         { enemy: id("Mouse"), name: "Mouse", area: "MouseArea", food: { item: bread.id } },
       ]);
     }
+  });
+
+  it("řekne, co před soubojem změnit, a jídlo počítá jen to nasazené", () => {
+    const cheese = plain("Cheese", { healing: 10 });
+    const only = (state: Partial<GameState>) => {
+      const { own, known } = world([named("Mouse")], {
+        items: [sword, bread, cheese],
+        amounts: { Bread: 5000, Cheese: 1 },
+        state,
+      });
+      return fightOptions(own, known, NOTHING)[0];
+    };
+    const food = (item: string) => [{ entity: id("Combat"), item: id(item) }];
+    const equipment = [worn("Weapon", "Sword")];
+
+    expect(only({ food: food("Cheese") })?.setup).toEqual([
+      "vezmi si Sword",
+      "nasaď do boje jídlo Bread",
+    ]);
+    expect(only({ equipment })?.setup).toEqual(["nasaď do boje jídlo Bread"]);
+    const ready = only({ equipment, food: food("Bread") });
+    expect(ready).toMatchObject({ setup: [], wornFood: { item: bread.id } });
+    expect(ready?.wornFood).toEqual(ready?.food);
+
+    const stance = ready?.gear.fight.player.stance === id("Stab") ? "Slash" : "Stab";
+    const stances = [{ weaponType: id("Sword"), stance: id(stance) }];
+    const other = only({ equipment, food: food("Bread"), stances });
+    expect(other?.stance.isChosen).toBe(other?.gear.fight.player.stance === id(stance));
+  });
+
+  it("souboj, který jde přežít jen s jídlem, přidá jen kvůli cíli", () => {
+    const tough = named("Tough", {
+      levels: quantities({ Hitpoints: 120, Attack: 20, Strength: 1, Defence: 1 }),
+    });
+    const { own, known } = world([tough]);
+    const wanted = { skills: [], enemies: [{ enemy: tough.id, style: null }] };
+    expect(fightOptions(own, known, NOTHING)).toEqual([]);
+    expect(fightOptions(own, known, wanted)).toMatchObject([{ enemy: tough.id, needsFood: true }]);
+    const hungry = world([tough], { amounts: { Bread: 1 } });
+    expect(fightOptions(hungry.own, hungry.known, wanted)).toEqual([]);
+
+    // Zásah těsně pod čtvrtinou zdraví je bez rezervy na krvácení a jed moc.
+    const scout = new Scout(own, known);
+    const [gear] = scout.styles(tough.id);
+    if (!gear) throw new Error("bez sestavy");
+    const hitting = (share: number) => {
+      const hardestHitTaken = gear.fight.player.maxHitpoints * share;
+      return scout.risks({ ...gear, fight: { ...gear.fight, hardestHitTaken } }, true);
+    };
+    expect(hitting(0.21)).toEqual([]);
+    expect(hitting(0.24).join(" ")).toContain("Nejtvrdší zásah");
   });
 
   it("stejný souboj kvůli cíli nepřidá podruhé", () => {

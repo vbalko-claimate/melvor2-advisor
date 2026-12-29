@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { BankItem } from "../contracts/game-state.js";
 import { formatNumber, nameFromId } from "./format.js";
+import { matches } from "./search.js";
 import type { Items } from "./use-character.js";
 
 const GOLD = "MelvorBase:GoldPieces";
@@ -36,10 +37,9 @@ export function Bank({ bank, tabs, items }: BankProps) {
       }),
     [bank, items],
   );
-  const search = normalize(query);
   const visible = rows
     .filter((row) => tab === null || row.tab === tab)
-    .filter(({ name }) => normalize(name).includes(search))
+    .filter(({ name }) => matches(query, name))
     .sort((a, b) => compare(a, b, sort));
   const total = rows.reduce((sum, { value }) => sum + (value ?? 0), 0);
 
@@ -124,5 +124,3 @@ function compare(a: Row, b: Row, sort: Sort): number {
   if (sort === "name") return byName;
   return (b[sort] ?? -1) - (a[sort] ?? -1) || byName;
 }
-
-const normalize = (text: string) => text.trim().toLocaleLowerCase("cs");

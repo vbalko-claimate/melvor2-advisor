@@ -130,6 +130,9 @@ describe("planGoal", () => {
     expect(training?.note).toContain("Vein");
     expect(training?.training).toEqual({ skill: MINING, level: 40 });
     expect([training?.ready, gathering?.ready, making?.ready]).toEqual([true, true, false]);
+    expect(training?.making).toBeNull();
+    expect(gathering?.making).toMatchObject({ skill: MINING, item: id("Ore"), quantity: 15 });
+    expect(making?.making).toMatchObject({ item: id("Bar"), quantity: 10 });
     expect(result).toMatchObject({ unknownSteps: 0 });
   });
 
@@ -203,6 +206,7 @@ describe("planGoal", () => {
     const cave = {
       id: id("Cave"),
       name: "Cave",
+      category: null,
       enemies: [golem.id],
       darkness: 0,
       passives: [],
@@ -243,6 +247,23 @@ describe("planGoal", () => {
     ]);
     const without = { ...world, recipes: [], state: own(["Sword", "Bread"]) };
     expect(reasonOf(plan(goal, without))).toContain("128 hodin");
+
+    // Slayer úkol počítá se zbývajícím počtem zabití.
+    const tasked: Goal = { type: "slayerTask", enemy: golem.id };
+    const withTask = (killed: number, active = true) => {
+      const task = { master: id("Master"), enemy: golem.id, killed, total: 30, active };
+      const state = own(["Sword", "Hammer", "Bread"]);
+      return plan(tasked, { ...world, state: { ...state, slayerTasks: [task] } });
+    };
+    const result30 = withTask(5);
+    expect(texts(result30)).toEqual(["– Dodělej slayer úkol: 25× Golem"]);
+    const final = result30.status === "planned" ? result30.steps.at(-1) : null;
+    expect(final?.fight).toMatchObject({ enemy: golem.id, kills: 25 });
+    expect(final?.note ?? "").not.toContain("mastera");
+    const idle = withTask(5, false);
+    expect(idle.status === "planned" && idle.steps.at(-1)?.note).toContain("Slayer mastera");
+    expect(reasonOf(withTask(30))).toContain("už je splněný");
+    expect(reasonOf(plan(tasked, world))).toContain("teď nemáš");
   });
 
   it("zamčenou akci naplánuje od levelu až po surovinu", () => {
@@ -277,6 +298,7 @@ describe("planGoal", () => {
     const sewer = {
       id: id("Sewer"),
       name: "Sewer",
+      category: null,
       enemies: [id("Rat")],
       darkness: 0,
       passives: [],

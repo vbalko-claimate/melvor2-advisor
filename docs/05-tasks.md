@@ -143,6 +143,29 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
 - [x] **T-41 Přesnější čtení savu** · S · T-40 · UC-01
   - Postoje, oheň, lov vzácného druhu a jednorázové úkoly guildy se čtou podle přesného formátu, viz C-01.
   - Hotovo: na 14 savech se každá z těchto částí přečte beze zbytku a proti dřívějšku přibyly jen splněné jednorázové úkoly. Hodnosti, které díky nim vyšly, sedí se hrou.
+- [x] **T-42 Bonusy s podmínkou a odolnost** · M · T-32 · UC-07, UC-08, UC-09
+  - Vyhodnocení je v `src/engine/conditions.ts`, čtení v `src/game-data/normalize.ts`, vzorec odolnosti v `src/engine/combat.ts`.
+  - Hotovo: bonus na úkol, oblast, modlitbu, postoj, styl, kouzlo nebo obsazený slot platí jen v souboji, kterého se týká, a rozhoduje i o výběru vybavení. V herních datech nezbyl předmět s podmínkou, kterou appka nezná.
+- [x] **T-43 Přesnější rychlé hledání sestav** · S · T-24, T-33 · UC-04, UC-07, UC-09
+  - Přibližný výběr v `src/engine/gear.ts` střídá pořadí podle útoku a podle vyvážené sestavy. Nasazené vybavení se zkouší vždycky.
+  - Hotovo: na 21 nepřátelích s bezpečnou sestavou je rychlé hledání v průměru o 0,6 % pomalejší než důkladné, dřív to bylo o 3,2 %. Kvůli zrychlení do 3 % appka převlékání nenavrhne.
+- [x] **T-44 Automatika podle plánu** · M · T-28, T-40 · UC-04, UC-10
+  - Krok plánu nese činnost v `GoalStep.making`, návrh z ní dělá `src/engine/next-steps.ts` a ovládání je v `src/web/PlanRun.tsx`, stav kroků v `src/web/plan-state.ts`.
+  - Hotovo: výroba a sběr do plánu jsou mezi návrhy, takže je doplněk pustí sám, a plán jde spustit přímo v Cílech. Graf ukazuje, co běží, co půjde samo a co čeká na hráče. Souboje, nákupy, vylepšení a převlékání zůstávají na hráči.
+
+- [x] **T-45 Indikátor práce, hledání a filtry** · M · T-26, T-28 · UC-05, UC-10
+  - `src/web/Busy.tsx` a `pending.ts` ukazují, že se počítá: pruh nahoře u každého dotazu, kolečko s vteřinami na místě výsledku a stav tlačítek, která hru nebo automatiku ovládají. `src/web/Picker.tsx` a `search.ts` jsou výběr psaním a filtry.
+  - Hotovo: cíl, nepřítel, předmět i akce se vybírají psaním bez ohledu na diakritiku, nepřátelé jdou zúžit na oblast a předměty na druh. Tabulky nepřátel, vylepšení a akcí mají hledání, první dvě i filtry. Plán ke stejnému savu vyjde pokaždé stejně.
+- [x] **T-46 Souboje v automatice** · M · T-33, T-44 · UC-04, UC-10
+  - Co udělat před soubojem, skládá `src/engine/fight-setup.ts`. Do kroků plánu ho doplňuje `src/engine/goals.ts`, stav kroku počítá `src/web/plan-state.ts`.
+  - Hotovo: krok, který splní bezpečný souboj, půjde sám, když má postava všechno na sobě. Jinak graf řekne, co udělat nejdřív. Výdrž počítá s nasazeným jídlem, takže včas přijde i upozornění na jeho konec. Převlékání zůstává na hráči.
+- [x] **T-47 Cíl dodělat slayer úkol** · M · T-34, T-46 · UC-10
+  - Zbytek úkolu plánuje `src/engine/goal-graph.ts`, spotřebu run a střeliva počítá `src/engine/gear.ts`.
+  - Hotovo: plán najde přípravu, se kterou jde úkol dobít s jídlem na všechna zbývající zabití, a zahrne i chybějící runy a střelivo. Mezi stejně dobrými kusy vybavení dává přednost těm, které šetří runy, a těm nasazeným.
+  - Nové uložení hry nezahodí rozdělaný výpočet plánu ani návrhů. Počká, až doběhne (`src/web/use-turn.ts`).
+- [x] **T-48 Souboje bezpečné jen s jídlem** · S · T-46, T-47 · UC-04, UC-10
+  - Pravidlo je v `Scout.risks` (`src/engine/enemies.ts`), souboj vybírá `safeFight` (`src/engine/fight-options.ts`).
+  - Hotovo: automatika smí pustit i nepřítele z plánu, kterého postava přežije jen s jídlem. Karta souboje i graf to říkají.
 
 ## Kudy začít
 Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Hunting má vlastní výpočet, Farming a Ranching přehled na pozadí a odchylky od měření se appka učí opravovat (T-29 až T-31). Souboje počítají i s bojovými efekty (T-32) a nejlepší z nich je i mezi návrhy na obrazovce Teď (T-33). Bez modelu zůstávají loupeže v Thievingu. Zdroje bonusů jsou přečtené, výjimky vyjmenovává plán. Pravidla z dekompilace se podle T-02 používají a ověřují na historii. Appka umí spočítat celý souboj s nepřítelem v současném vybavení (T-23) a najít nejlepší vlastněnou sestavu (T-24), vybrat nepřítele podle cíle a navrhnout další kus (T-25) a ukázat to na obrazovce Vybavení (T-26). K levelu, předmětu, dungeonu i questu umí sestavit kroky (T-27) a ukázat je na obrazovce Cíle (T-28). Všechny naplánované tasky jsou hotové.

@@ -4,8 +4,11 @@ import type { AutomationRun } from "../contracts/automation.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameState } from "../contracts/game-state.js";
 import { get } from "./api.js";
+import { ActionButton, Busy } from "./Busy.js";
 import { nameFromId } from "./format.js";
 import { LaunchButton } from "./LaunchButton.js";
+import { Picker } from "./Picker.js";
+import { COMBAT } from "./plan-state.js";
 import { type Automation as Addon, useAutomation } from "./use-automation.js";
 import { useGoal } from "./use-goal.js";
 import { readExcludedSkills } from "./use-next-steps.js";
@@ -47,18 +50,17 @@ function Controls({ automation, state }: { automation: Addon; state: GameState }
           {activeAction ? `Ve hře běží ${activeAction.name}.` : "Ve hře teď nic neběží."}
         </p>
         {run && (
-          <button
-            type="button"
-            className="outline"
+          <ActionButton
+            busyText="Vypínám"
             onClick={async () => setFailure((await automation.stop())?.message ?? null)}
           >
             Vypnout
-          </button>
+          </ActionButton>
         )}
       </div>
       {failure && <p role="alert">{failure}</p>}
       <Watch automation={automation} characterId={state.characterId} setFailure={setFailure} />
-      <Direct skills={skills} state={state} />
+      <Direct skills={skills.filter((skill) => skill !== COMBAT)} state={state} />
       <section>
         <h2>Poslední záznamy</h2>
         {log.length === 0 && <p className="soft">Zatím nic.</p>}
@@ -85,6 +87,7 @@ function Watch({
 }) {
   const { run, skills } = automation.status;
   const [settings, setSettings] = useState(readSettings);
+  const [starting, setStarting] = useState(false);
   const [goal] = useGoal(characterId);
   const fromAdvice = readExcludedSkills(characterId);
   const { excluded, dryRun } = settings;
@@ -96,12 +99,15 @@ function Watch({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const own = excluded as GameId[];
+    setStarting(true);
     const result = await automation.watch({
       hours: Number(settings.hours),
       excludedSkills: [...new Set([...fromAdvice, ...own])],
       dryRun,
       goal,
+      startNow: false,
     });
+    setStarting(false);
     setFailure(result?.message ?? null);
   };
   return (
@@ -109,10 +115,13 @@ function Watch({
       <h2>Hlídání</h2>
       <p>
         Když akce skončí nebo splní svůj cíl, pustí se další návrh. Co pustíš ve hře ty, poběží až
-        do konce. Souboje, prodej a nákupy zůstávají na tobě.
+        do konce, pokud to při zapnutí není zrovna krok tvého plánu. Když máš cíl, jdou jeho kroky
+        první. Souboj se pustí, jen když je bezpečný i bez dozoru a máš na sobě všechno, co je na
+        něj potřeba. Skončí na cíli, nebo když začne docházet jídlo. Převlékání, prodej, nákupy a
+        vylepšení zůstávají na tobě, na ty z plánu tě upozorní.
       </p>
       <form onSubmit={submit}>
-        <fieldset className="automation-form" disabled={run !== null}>
+        <fieldset className="automation-form" disabled={run !== null || starting}>
           <legend className="hidden">Nastavení hlídání</legend>
           <div className="controls">
             <label>
@@ -147,7 +156,7 @@ function Watch({
                     }
                   />
                   <span>
-                    {nameFromId(skill)}
+                    {skill === COMBAT ? "Souboje" : nameFromId(skill)}
                     {inAdvice && <small>Vyřazeno z návrhů</small>}
                   </span>
                 </label>
@@ -166,9 +175,9 @@ function Watch({
             {goal ? "Počítá i s tvým cílem. " : "Cíl zatím nemáš, vybereš ho v části Cíle. "}
             Změny cíle a vyřazených skillů platí od dalšího zapnutí.
           </p>
-          <button type="submit" className="outline">
+          <ActionButton submit busy={starting} busyText="Zapínám hlídání">
             Zapnout hlídání
-          </button>
+          </ActionButton>
         </fieldset>
       </form>
     </section>
@@ -215,21 +224,15 @@ function Direct({ skills, state }: { skills: GameId[]; state: GameState }) {
             ))}
           </select>
         </label>
-        <label>
-          Akce
-          <select
-            value={action?.recipe ?? ""}
-            disabled={!action}
-            onChange={(event) => setPicked(event.target.value)}
-          >
-            {!action && <option value="">{ready ? "Teď nic nejde pustit" : "Načítám"}</option>}
-            {ready?.map(({ recipe, name }) => (
-              <option key={recipe} value={recipe}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {ready && (
+          <Picker
+            label="Akce"
+            options={ready.map(({ recipe, name }) => ({ id: recipe, name }))}
+            value={action?.recipe ?? null}
+            onChange={setPicked}
+            empty={ready.length === 0 ? "Teď nic nejde pustit" : undefined}
+          />
+        )}
         {action && (
           <LaunchButton
             action={action}
@@ -239,6 +242,7 @@ function Direct({ skills, state }: { skills: GameId[]; state: GameState }) {
           />
         )}
       </div>
+      {!ready && <Busy text="Zjišťuji, na co máš suroviny." />}
     </section>
   );
 }
@@ -252,7 +256,7 @@ function titleOf(run: AutomationRun | null): string {
 const clock = (time: string): string =>
   new Date(time).toLocaleTimeString("cs-CZ", { hour: "numeric", minute: "2-digit" });
 
-function readSettings(): Settings {
+export function readSettings(): Settings {
   const defaults: Settings = { hours: "8", excluded: [], dryRun: false };
   try {
     const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<Settings>;

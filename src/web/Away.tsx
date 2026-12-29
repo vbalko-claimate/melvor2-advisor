@@ -3,6 +3,7 @@ import type { UnattendedAdvice, UnattendedOption } from "../contracts/advice.js"
 import type { GameId } from "../contracts/common.js";
 import { actionTitle } from "./action-title.js";
 import { Breakdown } from "./Breakdown.js";
+import { Busy } from "./Busy.js";
 import { Chores } from "./Chores.js";
 import { FightBreakdown } from "./FightBreakdown.js";
 import { FightSetup } from "./FightCard.js";
@@ -71,7 +72,7 @@ export function Away({ state, items, compareGear, excluded, setExcluded }: Conte
       </div>
       {hours === null && <p role="alert">Zadej počet hodin od 0 do {MAX_HOURS}.</p>}
       {failure && <p>{failure.message}</p>}
-      {hours !== null && !advice && !failure && <div className="skeleton" />}
+      {hours !== null && !advice && !failure && <Busy text="Počítám, co vydrží bez dozoru." />}
       {hours !== null && advice && (
         <>
           {current ? (

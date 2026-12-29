@@ -30,6 +30,7 @@ import {
   resistance,
   spellMaxHit,
 } from "./combat.js";
+import { isConditionMet, type Situation } from "./conditions.js";
 import { EFFECT_STATS, effectName, prepareEffect, type ReadyEffect } from "./effects.js";
 import { clamp } from "./numbers.js";
 import { statLabel } from "./stat-labels.js";
@@ -75,14 +76,17 @@ export class CombatBonuses {
   readonly #active: ActiveBonus[];
   readonly #applied = new Set<Modifier>();
   readonly #refused = new Map<Modifier, string>();
-  /** Bonusy pro jiný styl, postoj apod., než se právě používá. */
+  /** Bonusy pro jiný styl, postoj, nepřítele apod., než o které jde. */
   readonly #elsewhere = new Set<Modifier>();
 
   /** Bonusy podle statu, aby každý součet nemusel projít všechny. */
   readonly #byStat = new Map<string, Modifier[]>();
 
-  constructor(active: ActiveBonus[]) {
+  readonly #situation: Situation;
+
+  constructor(active: ActiveBonus[], situation: Situation) {
     this.#active = active;
+    this.#situation = situation;
     for (const { modifier } of active) this.#index(modifier);
   }
 
@@ -93,7 +97,7 @@ export class CombatBonuses {
 
   /** Tytéž bonusy a k nim dočasné z efektů. Do rozpisu se dočasné nezapisují. */
   with(modifiers: Modifier[]): CombatBonuses {
-    const changed = new CombatBonuses([]);
+    const changed = new CombatBonuses([], this.#situation);
     for (const [stat, known] of this.#byStat) changed.#byStat.set(stat, [...known]);
     for (const modifier of modifiers) changed.#index(modifier);
     return changed;
@@ -115,8 +119,8 @@ export class CombatBonuses {
     return this.#sum(
       this.#byStat.get(stat) ?? [],
       ({ target, stat: { type: own } }) =>
-        target?.entity === COMBAT &&
-        target.component === component &&
+        // Bonus bez cíle platí všude, kde se jeho stat používá.
+        (target ? target.entity === COMBAT && target.component === component : own !== null) &&
         (type === undefined || own === type),
       scope,
     );
@@ -127,7 +131,7 @@ export class CombatBonuses {
     const all = this.#active.map(({ modifier }) => modifier);
     const matches = ({ target, stat: { type, name } }: Modifier) => {
       if (type === null) return GLOBAL_STATS[name] === stat;
-      return target?.entity === skill && name === stat;
+      return (!target || target.entity === skill) && name === stat;
     };
     return this.#sum(all, matches, {});
   }
@@ -159,11 +163,12 @@ export class CombatBonuses {
       const inScope = modifier.scope.every(
         ({ dimension, id }) => !(dimension in scope) || scope[dimension as keyof Scope] === id,
       );
-      if (!inScope) {
+      const met = modifier.condition ? isConditionMet(modifier.condition, this.#situation) : true;
+      if (!inScope || met === false) {
         if (!this.#applied.has(modifier)) this.#elsewhere.add(modifier);
         continue;
       }
-      if (modifier.unsupportedCondition) {
+      if (modifier.unsupportedCondition || met === null) {
         this.#refused.set(modifier, "platí jen za podmínky, kterou appka nezná.");
         continue;
       }
@@ -260,7 +265,8 @@ export function matchFighters(
   if (!you || !foe) return null;
 
   const worn = collectEquipmentBonuses(state, data);
-  const bonuses = new CombatBonuses([...worn.active, ...other.active]);
+  const situation = situationOf(state, enemy, area, you.stance);
+  const bonuses = new CombatBonuses([...worn.active, ...other.active], situation);
   const notes: Matched["notes"] = other.uncertain
     .filter(({ location }) => location === null)
     .map(({ source, reason }) => ({ source, reason }));
@@ -282,7 +288,10 @@ export function matchFighters(
     if (passive) includeHostile(`${passive.name} (vlastnost nepřítele)`, passive.bonuses);
   }
   if (area?.effect) {
-    const disabled = bonuses.sum("Areas", "DisableAreaEffect", { Area: area.id, Category: null });
+    const disabled = bonuses.sum("Areas", "DisableAreaEffect", {
+      Area: area.id,
+      Category: area.category,
+    });
     if (disabled <= 0) includeHostile(`${area.name} (oblast)`, area.effect);
   }
   const pairs = {
@@ -302,11 +311,14 @@ export function matchFighters(
 
   const ready: Matched["effects"] = { player: [], opponent: [] };
   const known: Explanation["applied"] = [];
-  const sides = { Player: you, Enemy: foe };
   for (const { source, use } of effects) {
-    const scope = scopeOf(sides.Player);
-    // Efekt pro jiný styl nebo postoj, než se právě používá, do rozpisu nepatří.
-    if (!use.when.every(({ dimension, id }) => scope[dimension] === id)) continue;
+    const met = use.condition ? isConditionMet(use.condition, situation) : true;
+    // Efekt pro jiný styl, postoj nebo nepřítele do rozpisu nepatří.
+    if (met === false) continue;
+    if (met === null) {
+      refuse(source, `efekt ${effectName(use, data)} platí jen za podmínky, kterou appka nezná.`);
+      continue;
+    }
     const effect = prepareEffect(use, data, use.trigger);
     if (!effect) {
       refuse(source, `efekt ${effectName(use, data)} výpočet zatím neumí.`);
@@ -353,6 +365,14 @@ export function matchFighters(
     notes,
   };
 }
+
+/** Okolnosti souboje postavy v dané sestavě. */
+export const situationOf = (
+  { spell, prayers, slayerTasks, equipment }: GameState,
+  { id: enemy }: Enemy,
+  area: CombatArea | null,
+  stance: Situation["stance"],
+): Situation => ({ stance, spell, enemy, area, prayers, slayerTasks, equipment });
 
 const withFollowing = ({ effect, next }: ReadyEffect): GameId[] =>
   next ? [effect.id, ...withFollowing(next)] : [effect.id];
@@ -469,11 +489,11 @@ class Stats {
       (totalOf(ratings.protection, damageType) + this.#sum("FlatProtectionRating", own)) *
         (1 + this.#sum("PercentProtectionRating", own)),
     );
-    return resistance(
-      Math.max(0, protection),
-      attacker.power(damageType),
-      this.#sum("ResistanceCombatTriangle", scope),
-    );
+    return resistance(Math.max(0, protection), attacker.power(damageType), {
+      flat: this.#sum("FlatResistance", scope),
+      percent: this.#sum("PercentResistance", scope),
+      triangle: this.#sum("ResistanceCombatTriangle", scope),
+    });
   }
 
   immune(): boolean {

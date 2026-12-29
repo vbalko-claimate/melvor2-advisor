@@ -62,12 +62,21 @@ export function damageAfterResistance(damage: number, resisted: number): number 
   return Math.max(1, Math.floor(damage * (1 - resisted)));
 }
 
-/**
- * Podíl poškození, který ubere odolnost. `triangle` je její úprava podle stylů,
- * např. -0.15 pro Ranged proti Melee.
- */
-export function resistance(protection: number, enemyPower: number, triangle = 0): number {
+/** Bonusy k odolnosti jsou zlomky. `triangle` je úprava podle stylů, např. -0.15. */
+export interface ResistanceBonuses {
+  flat?: number;
+  percent?: number;
+  triangle?: number;
+}
+
+/** Podíl poškození, který ubere odolnost. Trojúhelník stylů se počítá až po stropu. */
+export function resistance(
+  protection: number,
+  enemyPower: number,
+  { flat = 0, percent = 0, triangle = 0 }: ResistanceBonuses = {},
+): number {
   const total = protection + enemyPower;
-  if (total <= 0) return 0;
-  return clamp(Math.min(MAX_RESISTANCE, protection / total) * (1 + triangle));
+  const base = total > 0 ? protection / total : 0;
+  const inner = Math.min(MAX_RESISTANCE, Math.max(0, (base + flat) * (1 + percent)));
+  return clamp(inner * (1 + triangle));
 }

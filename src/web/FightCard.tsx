@@ -62,31 +62,29 @@ export function FightCard({
 
 /** V čem na nepřítele jít a na jak dlouho vystačí zásoby. */
 export function FightSetup({
-  option: { area, food, gear },
+  option: { area, food, wornFood, needsFood, gear, stance, setup },
   nameOf,
 }: {
   option: FightOption;
   nameOf(id: GameId): string;
 }) {
   const { fight, supplies } = gear;
-  const put = gear.changes.flatMap(({ to }) => to ?? []).map(nameOf);
-  // Slot, který má zůstat prázdný, třeba štít k obouruční zbrani.
-  const off = gear.changes.flatMap(({ from, to }) => (from && !to ? nameOf(from) : []));
-  const lasting = [food, supplies].flatMap((entry) =>
+  // Když nasazené jídlo nestačí, radí se nasadit to nejlepší z banky.
+  const eaten = setup.length === 0 ? wornFood : food;
+  const lasting = [eaten, supplies].flatMap((entry) =>
     entry ? [`${nameOf(entry.item)} vystačí na ${formatDuration(entry.lastsForMs)}`] : [],
   );
   return (
     <>
       <p>
         {area && `${area}. `}
-        Styl {nameFromId(gear.style)}, postoj {nameFromId(fight.player.stance)}
+        Styl {nameFromId(gear.style)}, postoj {stance.name}
         {fight.spell && `, kouzlo ${nameOf(fight.spell)}`}.{" "}
-        {put.length > 0 && `Vezmi si ${put.join(", ")}. `}
-        {off.length > 0 && `Sundej ${off.join(", ")}. `}
-        {put.length + off.length === 0 && "Vybavení měnit nemusíš."}
+        {setup.length > 0 ? `Nejdřív ${setup.join(", ")}.` : "Měnit nic nemusíš."}
       </p>
       <p>
-        Bezpečné i bez dozoru{lasting.length > 0 && `, ${lasting.join(", ")}`}. Čísla jsou odhad.
+        {needsFood ? "Bezpečné jen s jídlem" : "Bezpečné i bez dozoru"}
+        {lasting.length > 0 && `, ${lasting.join(", ")}`}. Čísla jsou odhad.
       </p>
     </>
   );

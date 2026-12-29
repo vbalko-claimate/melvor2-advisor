@@ -4,6 +4,7 @@ import type { GoalOptions } from "../contracts/api.js";
 import type { GameState } from "../contracts/game-state.js";
 import { parseGoal } from "../engine/goal-input.js";
 import { type ApiFailure, get, post } from "./api.js";
+import { useTurn } from "./use-turn.js";
 
 /** Zvolený cíl si prohlížeč pamatuje pro každou postavu zvlášť. */
 export function useGoal(characterId: string): [Goal | null, (goal: Goal | null) => void] {
@@ -43,6 +44,7 @@ export function readGoal(key: string): Goal | null {
 
 /** Plán k cíli. S každým savem se přepočítá, do té doby zůstává vidět předchozí. */
 export function useGoalPlan({ characterId, savedAt }: GameState, goal: Goal | null) {
+  const [turn, finish] = useTurn(savedAt);
   const query = goal && JSON.stringify(goal);
   const [loaded, setLoaded] = useState<{ query: string; plan: GoalPlan } | null>(null);
   const [failure, setFailure] = useState<{ query: string; error: ApiFailure } | null>(null);
@@ -61,10 +63,11 @@ export function useGoalPlan({ characterId, savedAt }: GameState, goal: Goal | nu
       if (request.signal.aborted) return;
       setFailure(result.ok ? null : { query, error: result.error });
       if (result.ok) setLoaded({ query, plan: result.data });
+      finish(turn);
     };
     load();
     return () => request.abort();
-  }, [characterId, savedAt, query]);
+  }, [characterId, turn, query]);
 
   return {
     plan: loaded?.query === query ? loaded.plan : null,

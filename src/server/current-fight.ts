@@ -17,7 +17,8 @@ export async function currentFight(
   if (!report?.current?.fight.winnable) return null;
   // Zásoby appka počítá jen k doporučeným sestavám, takže je zná, když hráč jednu z nich nosí.
   const worn = report.styles.find(({ changes }) => changes.length === 0);
-  const food = report.idle.find(({ style }) => style === worn?.style)?.food;
+  // Postava jí jen nasazené jídlo.
+  const food = report.idle.find(({ style }) => style === worn?.style)?.wornFood;
   const lasts = Math.min(food?.lastsForMs ?? Infinity, worn?.supplies?.lastsForMs ?? Infinity);
   return {
     perHour: report.current.fight.experiencePerHour.filter(({ value }) => value > 0),

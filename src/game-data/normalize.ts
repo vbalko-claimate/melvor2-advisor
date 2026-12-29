@@ -20,6 +20,7 @@ import type {
   Enemy,
   EquipmentInfo,
   FarmingRules,
+  FightCondition,
   GameData,
   Guild,
   GuildCondition,
@@ -1322,36 +1323,60 @@ function readTriggeredEffect(source: Source): TriggeredEffect | null {
   const kind = detail.has("Type")
     ? detail.string("Type")
     : trigger.string("Type").replace(/^\w+:/, "");
-  const when = readEffectCondition(source.optional("Condition"));
+  const condition = readCondition(source);
   const known = TRIGGERS[kind];
   const owner = source.object("Character").string("Component");
-  if (!known || !when || (owner !== "Player" && owner !== "Enemy")) return null;
+  if (
+    !known ||
+    (source.has("Condition") && !condition) ||
+    (owner !== "Player" && owner !== "Enemy")
+  )
+    return null;
   return {
     ...readEffectReference(modifier.object("Effect")),
     owner,
     to: modifier.string("AppliesTo") === "Self" ? "self" : "target",
     chance: source.number("Chance"),
     trigger: known,
-    when,
+    condition,
   };
 }
 
 /** Null u podmínky, kterou appka neumí. */
-function readEffectCondition(source: Source | null): TriggeredEffect["when"] | null {
-  if (!source) return [];
-  const type = source.string("Type");
-  const data = source.object("Data");
-  if (data.isTrue("IsOr") || data.optional("Component")?.string("Component") !== "Player") {
-    return null;
+/** Null bez podmínky i u podmínky, kterou appka neumí. */
+function readCondition(source: Source): FightCondition | null {
+  const condition = source.optional("Condition");
+  const data = condition?.optional("Data");
+  if (!condition || !data || data.isTrue("IsOr")) return null;
+  const component = data.optional("Component")?.string("Component");
+  const known = (type: string, owner: string) =>
+    condition.string("Type") === `MelvorBase:${type}` && component === owner;
+  if (known("FightingSlayerTask", "Tasks")) {
+    return { type: "slayerTask", style: optionalId(data, "PlayerStyle") };
   }
-  if (type === "MelvorBase:CharacterUsingCombatStyle") {
-    return [{ dimension: "CombatStyle", id: ref(data, "Style") }];
+  if (known("CombatInArea", "Areas")) {
+    return {
+      type: "area",
+      area: optionalId(data, "Area"),
+      category: optionalId(data, "Category"),
+    };
   }
-  if (type === "MelvorBase:CharacterUsingStance") {
-    return [{ dimension: "AttackStance", id: ref(data, "Stance") }];
+  if (known("PrayerActive", "Prayer"))
+    return { type: "prayer", prayer: optionalId(data, "Prayer") };
+  if (known("CharacterUsingStance", "Player"))
+    return { type: "stance", stance: ref(data, "Stance") };
+  if (known("CharacterUsingCombatStyle", "Player")) {
+    return { type: "style", style: ref(data, "Style") };
+  }
+  if (known("UsingSpell", "MagicSpells")) return { type: "spell", spell: ref(data, "Spell") };
+  if (known("EquipmentSlotEquipped", "Equipment")) {
+    return { type: "slotEquipped", slot: ref(data, "Slot") };
   }
   return null;
 }
+
+const optionalId = (source: Source, key: string): GameId | null =>
+  source.has(key) ? ref(source, key) : null;
 
 function readUses<T>(sources: Source[], read: (source: Source) => T | null) {
   const known = sources.flatMap((source) => read(source) ?? []);
@@ -1362,6 +1387,7 @@ function readArea(source: Source, id: GameId): CombatArea {
   return {
     id,
     name: source.string("DisplayName"),
+    category: optionalId(source, "Category"),
     enemies: source.strings("Enemies").map(gameId),
     darkness: source.number("Darkness"),
     passives: source.strings("Passives").map(gameId),
@@ -1460,7 +1486,8 @@ function readBonuses(source: Source | null): Bonuses {
           target: null,
           scope: [],
           perLevelOf: readLevelScaling(entry),
-          unsupportedCondition: hasCondition(entry),
+          condition: readCondition(entry),
+          unsupportedCondition: hasUnknownCondition(entry),
         }),
       ),
       ...source.objects("Component").map(readComponentModifier),
@@ -1475,7 +1502,7 @@ function readComponentModifier(source: Source): Modifier {
   const context = source.optional("LocalContext");
   const component = context?.optional("Component");
   const scope: Modifier["scope"] = [];
-  let unsupportedCondition = hasCondition(source);
+  let unsupportedCondition = hasUnknownCondition(source);
   for (const dimension of context?.keys() ?? []) {
     if (dimension === "Component" || !context?.has(dimension)) continue;
     const id = context.idOrNull(dimension);
@@ -1490,13 +1517,15 @@ function readComponentModifier(source: Source): Modifier {
       : null,
     scope,
     perLevelOf: readLevelScaling(source),
+    condition: readCondition(source),
     unsupportedCondition,
   };
 }
 
-function hasCondition(source: Source): boolean {
+function hasUnknownCondition(source: Source): boolean {
   const unknownScaling = source.has("Scaling") && !readLevelScaling(source);
-  return source.has("Condition") || unknownScaling || source.has("FromContext");
+  const unknownCondition = source.has("Condition") && !readCondition(source);
+  return unknownCondition || unknownScaling || source.has("FromContext");
 }
 
 function readLevelScaling(source: Source): GameId | null {

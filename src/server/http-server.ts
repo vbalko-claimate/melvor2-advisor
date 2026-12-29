@@ -421,8 +421,8 @@ function enemySummaries(data: GameData): EnemySummary[] {
 
 function itemSummaries(service: StateService): ApiRoutes["GET /api/items"] {
   const items: Record<GameId, ItemSummary> = {};
-  for (const { id, name, sellsFor } of readyGameData(service).items.values())
-    items[id] = { name, sellPrice: sellsFor };
+  for (const { id, name, sellsFor, equipment, healing } of readyGameData(service).items.values())
+    items[id] = { name, sellPrice: sellsFor, slot: equipment?.type ?? null, healing };
   return items;
 }
 

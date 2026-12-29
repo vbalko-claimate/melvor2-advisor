@@ -11,7 +11,7 @@ import type {
   Requirement,
   StatisticCondition,
 } from "../contracts/game-data.js";
-import type { GameState, QuestProgress } from "../contracts/game-state.js";
+import type { GameState, QuestProgress, SlayerTask } from "../contracts/game-state.js";
 import { experienceForLevel, MAX_LEVEL } from "../save-reader/experience.js";
 import { Acquirer } from "./acquisition.js";
 import { production } from "./action-advice.js";
@@ -59,6 +59,8 @@ export interface Route {
   risky: boolean;
   /** Kolik soubojů s jedním nepřítelem znamená jedno provedení. */
   fight: GoalFight | null;
+  /** Činnost ve skillu, která to dá. */
+  recipe: Pick<Recipe, "skill" | "id" | "name"> | null;
   note: (runs: number) => string | null;
 }
 
@@ -95,6 +97,17 @@ export const count = (value: number): string =>
     .toString()
     .replace(/\B(?=(\d{3})+$)/g, "\u00a0");
 
+/** Kolik run a střeliva se počítá navíc. */
+const SUPPLY_RESERVE = 1.2;
+
+/** Nedokončený slayer úkol na nepřítele. Přednost má ten zrovna vybraný. */
+export function openTask(state: GameState, enemy: GameId): SlayerTask | null {
+  const tasks = state.slayerTasks.filter(
+    (task) => task.enemy === enemy && task.killed < task.total,
+  );
+  return tasks.find(({ active }) => active) ?? tasks[0] ?? null;
+}
+
 const times = (value: number): string => (value > 1 ? `, ${count(value)}×` : "");
 
 const route = (changes: Partial<Route>): Route => ({
@@ -106,6 +119,7 @@ const route = (changes: Partial<Route>): Route => ({
   random: false,
   risky: false,
   fight: null,
+  recipe: null,
   note: () => null,
   ...changes,
 });
@@ -198,6 +212,30 @@ export class GoalGraph {
     const label = `Poraz ${enemyName(id, this.#data)}`;
     const routes = () => (enemy && !hopeless ? this.#kill(enemy) : []);
     this.#add(key, label, false, routes, false, hopeless ? HOPELESS : undefined);
+    return key;
+  }
+
+  /** Zbytek slayer úkolu v jedné sestavě, se kterou ho jde celý dobít. */
+  slayerTask(id: GameId): string {
+    const key = `slayerTask:${id}`;
+    const enemy = this.#data.enemies.get(id);
+    const task = openTask(this.#state, id);
+    const left = task ? task.total - task.killed : 0;
+    const hopeless = this.#preparations.get(fightKey({ enemy: id, style: null }))?.length === 0;
+    const reason = `${HOPELESS}, nebo na tolik soubojů nemáš jídlo`;
+    const label = `Dodělej slayer úkol: ${count(left)}× ${enemyName(id, this.#data)}`;
+    const routes = () =>
+      enemy && !hopeless
+        ? this.#kill(enemy, null, left).map((source) => {
+            const total = repeated(source, left);
+            const choice = task?.active ? null : "Vyber si ho nejdřív u Slayer mastera.";
+            return {
+              ...total,
+              note: () => [choice, total.note(1)].filter(Boolean).join(" ") || null,
+            };
+          })
+        : [];
+    this.#add(key, label, task === null, routes, false, hopeless ? reason : undefined);
     return key;
   }
 
@@ -523,19 +561,19 @@ export class GoalGraph {
   }
 
   /** Jedno zabití. Nepřítel jen z dungeonu se počítá jako celý průchod. */
-  #kill(enemy: Enemy, style: GameId | null = null): Route[] {
+  #kill(enemy: Enemy, style: GameId | null = null, kills = 1): Route[] {
     const known = this.#preparations.get(fightKey({ enemy: enemy.id, style }));
     if (!known) return [this.#plainKill(enemy, style)];
     if (known.length > 0) {
-      return known.map((preparation) => this.#prepared(enemy, style, preparation));
+      return known.map((preparation) => this.#prepared(enemy, style, preparation, kills));
     }
     const plain = this.#plainKill(enemy, style);
     return [{ ...plain, ms: null, risky: true, note: () => `Pozor: ${HOPELESS}.` }];
   }
 
   /** Souboj, který po přípravě jde vyhrát s jídlem. */
-  #prepared(enemy: Enemy, style: GameId | null, preparation: Preparation): Route {
-    const { fight, items, levels } = preparation;
+  #prepared(enemy: Enemy, style: GameId | null, preparation: Preparation, kills: number): Route {
+    const { fight, items, levels, uses } = preparation;
     const owned = ownedQuantities(this.#state);
     const untrained = levels.filter(
       ({ skill, level }) => (this.#state.skills.find(({ id }) => id === skill)?.level ?? 1) < level,
@@ -560,8 +598,14 @@ export class GoalGraph {
     }
     const note = (runs: number) =>
       [isMissing ? null : outfit, this.#meal(preparation, runs)].filter(Boolean).join(" ");
+    // Do plánu patří jen runy a střelivo, které na všechny souboje nestačí.
+    const needs = uses
+      .filter(({ id }) => !items.some((item) => item.id === id))
+      .map(({ id, quantity }) => ({ id, quantity: quantity * SUPPLY_RESERVE }))
+      .filter(({ id, quantity }) => (owned.get(id) ?? 0) < quantity * kills);
     return route({
       ms: HOUR / fight.killsPerHour,
+      needs,
       requires,
       fight: { enemy: enemy.id, style, kills: 1 },
       note,
@@ -572,9 +616,11 @@ export class GoalGraph {
     const pieces = equipment.flatMap(({ item, occupiedByOtherSlot }) =>
       item && !occupiedByOtherSlot ? itemName(item, this.#data) : [],
     );
+    const worn = new Set(this.#state.equipment.map(({ slot, item }) => `${slot} ${item}`));
+    const isWorn = equipment.every(({ slot, item }) => worn.has(`${slot} ${item}`));
     const stance = this.#data.combat.stances.get(fight.player.stance)?.name;
     const spell = fight.spell && `, kouzlo ${this.#data.combat.spells.get(fight.spell)?.name}`;
-    return `${plainName(style)}, postoj ${stance}${spell ?? ""}: ${pieces.join(", ")}.`;
+    return `${plainName(style)}, postoj ${stance}${spell ?? ""}: ${isWorn ? "stačí to, co máš na sobě" : pieces.join(", ")}.`;
   }
 
   #meal({ fight, food }: Preparation, runs: number): string {
@@ -707,6 +753,7 @@ export class GoalGraph {
         ms: result?.ms ?? null,
         needs: result?.cost ?? recipe.ingredients,
         requires: this.#requireAll(recipe.requirements),
+        recipe,
         note: () => `${plainName(skill)}: ${name}.`,
       }),
       products: result?.products ?? average,

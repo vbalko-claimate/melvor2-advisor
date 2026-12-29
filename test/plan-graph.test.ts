@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { GoalStep } from "../src/contracts/advice.js";
 import { layoutPlan } from "../src/web/plan-graph.js";
+import { isSameGoal, stepStates } from "../src/web/plan-state.js";
+import { id as gameId } from "./support/game-data-source.js";
 
 const step = (id: string, dependsOn: string[] = [], done = false): GoalStep => ({
   id,
@@ -12,6 +14,8 @@ const step = (id: string, dependsOn: string[] = [], done = false): GoalStep => (
   ready: false,
   training: null,
   fight: null,
+  making: null,
+  combat: null,
 });
 
 describe("layoutPlan", () => {
@@ -68,5 +72,74 @@ describe("layoutPlan", () => {
     expect(new Set(places).size).toBe(places.length);
     const rows = Object.fromEntries(graph.steps.map(({ step: { id }, row }) => [id, row]));
     expect(rows).toMatchObject({ x: 0, y: 1, b: 0 });
+  });
+});
+
+describe("stepStates", () => {
+  const CRAFTING = gameId("Crafting");
+  const making = (skill: string, recipe: string) => ({
+    skill: gameId(skill),
+    recipe: gameId(recipe),
+    name: recipe,
+    item: gameId(recipe),
+    quantity: 1,
+  });
+  const ready = (id: string, changes: Partial<GoalStep> = {}): GoalStep => ({
+    ...step(id),
+    ready: true,
+    ...changes,
+  });
+  const steps = [
+    ready("level", { training: { skill: CRAFTING, level: 45 } }),
+    ready("leather", { making: making("Crafting", "Leather") }),
+    ready("bow", { making: making("Thieving", "BanditFletcher") }),
+    ready("buy"),
+    step("later"),
+  ];
+  const active = (recipe: string) => ({
+    entity: CRAFTING,
+    recipe: gameId(recipe),
+    name: recipe,
+  });
+  const states = (recipe: string | null, skills: ReturnType<typeof gameId>[] | null = [CRAFTING]) =>
+    Object.fromEntries(
+      stepStates(steps, recipe === null ? null : (active(recipe) as never), skills),
+    );
+
+  it("rozliší, co běží, co půjde samo a co čeká na hráče", () => {
+    expect(states(null)).toEqual({
+      level: "automatic",
+      leather: "automatic",
+      bow: "yours",
+      buy: "yours",
+      later: "later",
+    });
+    expect(states("Leather")).toMatchObject({ level: "automatic", leather: "running" });
+    expect(states("Rope")).toMatchObject({ level: "running", leather: "automatic" });
+    expect(states(null, null)).toMatchObject({ level: "ready", buy: "ready", later: "later" });
+  });
+
+  it("souboj půjde sám, jen když na něj má postava všechno na sobě", () => {
+    const COMBAT = gameId("Combat");
+    const training = { skill: gameId("Magic"), level: 49 };
+    const magic = (setup: string[]) =>
+      ready("magic", { training, combat: { name: "Caterpillar", setup, needsFood: false } });
+    const stateOf = (step: GoalStep, able = [COMBAT], name: string | null = null) =>
+      stepStates([step], name === null ? null : { entity: COMBAT, name, recipe: null }, able).get(
+        "magic",
+      );
+    expect(stateOf(magic([]))).toBe("automatic");
+    expect(stateOf(magic(["vezmi si hůl"]))).toBe("yours");
+    expect(stateOf(magic([]), [CRAFTING])).toBe("yours");
+    expect(stateOf(ready("magic", { training }))).toBe("yours");
+    expect(stateOf(magic([]), [COMBAT], "Caterpillar")).toBe("running");
+    expect(stateOf(magic([]), [COMBAT], "Bee")).toBe("automatic");
+  });
+
+  it("pozná stejný cíl i s jiným pořadím polí", () => {
+    const goal = { type: "level", skill: CRAFTING, level: 45 } as const;
+    expect(isSameGoal(goal, { level: 45, skill: CRAFTING, type: "level" })).toBe(true);
+    expect(isSameGoal(goal, { ...goal, level: 46 })).toBe(false);
+    expect(isSameGoal(goal, null)).toBe(false);
   });
 });

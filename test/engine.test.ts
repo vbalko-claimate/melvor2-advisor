@@ -80,6 +80,7 @@ const modifier = (
   target: entity && { entity, component: "Action" },
   scope: [],
   perLevelOf: null,
+  condition: null,
   unsupportedCondition: false,
   ...changes,
 });
@@ -660,6 +661,8 @@ describe("nextSteps", () => {
       ready: true,
       training: { skill: MINING, level: 55 },
       fight: null,
+      making: null,
+      combat: null,
       ...changes,
     });
     const withStep = (changes: Partial<GoalStep>) => {
@@ -675,6 +678,39 @@ describe("nextSteps", () => {
     expect(second?.action.skill).toBe(CRAFT);
     // Na krok, který ještě čeká, se nečeká ani v návrzích.
     expect(withStep({ ready: false }).map(({ reason }) => reason)).not.toContain("goal");
+  });
+
+  it("navrhne výrobu z plánu, i když nedává nejvíc XP", () => {
+    const part: Recipe = { ...craft, id: id("Part"), name: "Part", baseExperience: 1 };
+    const making = {
+      skill: CRAFT,
+      recipe: part.id,
+      name: part.name,
+      item: id("Part"),
+      quantity: 3,
+    };
+    const step = {
+      description: "Vyrob 5× Part",
+      estimatedMs: 9_000,
+      ready: true,
+      training: null,
+      fight: null,
+      making,
+    } as unknown as GoalStep;
+    const goal = { type: "item", item: id("Part"), quantity: 5 } as const;
+    const steps = [step];
+    const goalPlan = { status: "planned", goal, steps, estimatedMs: 0, unknownSteps: 0 } as const;
+    const state = stateWith({ ...levels(50, 50), ...bank(3600) });
+    const [first] = skillSteps(
+      nextSteps(state, dataWith([ore, craft, part]), { excludedSkills: [], goalPlan }),
+    );
+    expect(first).toMatchObject({
+      reason: "goal",
+      targetLevel: null,
+      targetItem: { id: id("Part"), quantity: 3 },
+      action: { recipe: part.id },
+    });
+    expect(first?.reasonText).toContain("Vyrob 5× Part");
   });
 
   it("navrhne blízké odemknutí výrazně lepší akce", () => {
@@ -745,7 +781,18 @@ describe("nextSteps se souboji", () => {
     const fight = { enemy: id(name), killsPerHour, experiencePerHour } as FightEstimate;
     const gear = { style: id("Melee"), fight, supplies: null } as unknown as GearAdvice;
     const food = { item: id("Bread"), perHour: 1, lastsForMs: foodMs };
-    return { enemy: id(name), name, area: null, gear, food };
+    const stance = { name: "Stab", isChosen: true };
+    return {
+      enemy: id(name),
+      name,
+      area: null,
+      gear,
+      food,
+      wornFood: food,
+      needsFood: false,
+      stance,
+      setup: [],
+    };
   };
   const task = (name: string, killed: number, total: number): SlayerTask => ({
     master: id("Master"),
@@ -764,6 +811,8 @@ describe("nextSteps se souboji", () => {
     ready: true,
     training: null,
     fight: null,
+    making: null,
+    combat: null,
     ...changes,
   });
   const suggest = (
@@ -844,7 +893,7 @@ describe("nextSteps se souboji", () => {
     const power = option("Power", { Strength: 2000 });
     const [step] = suggest([strong, power], { skills });
     expect(step).toMatchObject({ reason: "supplies", option: { name: "Power" } });
-    const free = { ...power, food: null };
+    const free = { ...power, food: null, wornFood: null };
     expect(suggest([free], { skills })[0]).toMatchObject({
       reason: "lagging",
       targetLevel: 21,
@@ -923,7 +972,18 @@ describe("unattended", () => {
     const fight = { enemy: id("Rat"), killsPerHour: 100, experiencePerHour } as FightEstimate;
     const gear = { style: id("Melee"), fight, supplies: null } as unknown as GearAdvice;
     const food = { item: id("Bread"), perHour: 1, lastsForMs: foodMs };
-    return { enemy: id("Rat"), name: "Rat", area: null, gear, food };
+    const stance = { name: "Stab", isChosen: true };
+    return {
+      enemy: id("Rat"),
+      name: "Rat",
+      area: null,
+      gear,
+      food,
+      wornFood: food,
+      needsFood: false,
+      stance,
+      setup: [],
+    };
   };
   const plan = (
     hours: number,

@@ -3,6 +3,7 @@ import type { Goal, Measurement, NextAdvice, UnattendedAdvice } from "../contrac
 import type { GameId } from "../contracts/common.js";
 import type { GameState } from "../contracts/game-state.js";
 import { type ApiFailure, get } from "./api.js";
+import { useTurn } from "./use-turn.js";
 
 interface Loaded extends NextAdvice {
   measurements: Measurement[];
@@ -17,6 +18,7 @@ export function useNextSteps(
   excluded: readonly GameId[],
   goal: Goal | null,
 ) {
+  const [turn, finish] = useTurn(savedAt);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
 
@@ -42,12 +44,13 @@ export function useNextSteps(
     const start = async () => {
       if (!loaded) await load(false);
       if (active) await load(true);
+      if (active) finish(turn);
     };
     start();
     return () => {
       active = false;
     };
-  }, [characterId, savedAt, excluded, goal]);
+  }, [characterId, turn, excluded, goal]);
 
   return { loaded, failure };
 }
@@ -59,6 +62,7 @@ export function useUnattended(
   goal: Goal | null,
   hours: number | null,
 ) {
+  const [turn, finish] = useTurn(savedAt);
   const [advice, setAdvice] = useState<UnattendedAdvice | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
 
@@ -81,12 +85,13 @@ export function useUnattended(
     const start = async () => {
       if (!advice) await load(false);
       if (active) await load(true);
+      if (active) finish(turn);
     };
     start();
     return () => {
       active = false;
     };
-  }, [characterId, savedAt, excluded, goal, hours]);
+  }, [characterId, turn, excluded, goal, hours]);
 
   return { advice, failure };
 }

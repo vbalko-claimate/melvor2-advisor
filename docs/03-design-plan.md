@@ -69,7 +69,7 @@ Zdokumentované výjimky, které se nepočítají:
 | Bonusy a hodnosti podle technik v Agility | křivka levelů technik není ověřená | `unreadSources`, `notApplied` |
 | Loupeže | nemají model | `withoutModel` |
 | Bonus na předmět, který akce nedává | nevíme, jestli ho hra přidá | `notApplied` |
-| Bojové podmínky a několik vzácných efektů | appka je neumí vyhodnotit | `notApplied`, `unsupportedEffects` |
+| Neznámé podmínky a několik vzácných efektů | appka je neumí vyhodnotit | `notApplied`, `unsupportedEffects` |
 
 ### Rychlosti
 
@@ -162,17 +162,22 @@ Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP, a 
 4. Zbylé sestavy seřadit rychlým odhadem bez náhody. Do 48 z nich projde krátkou simulací a nejlepší čtyři plnou.
 5. Přežití (aspoň 99,9 % soubojů) má přednost, pak rozhoduje počet zabití za hodinu a nakonec přijaté poškození.
 
-- Skládání má 0,9 s, rozdělených mezi zbraně. Když zbrani čas dojde nebo je sestav přes tisíc, pokračuje jen s nejslibnějšími a výsledek má `exhaustive: false`.
+- Skládání má 0,9 s, rozdělených mezi zbraně. Když zbrani čas dojde nebo je sestav přes tisíc, pokračuje jen s nejslibnějšími a výsledek má `exhaustive: false`. Nejslibnější se berou střídavě z pořadí, kde rozhoduje útok, a z pořadí, kde obrana váží stejně.
 - `exhaustive: true` znamená, že se žádná sestava nevynechala při skládání. Pořadí finalistů pořád závisí na rychlém odhadu a na náhodě v simulaci. Proti úplnému prohledání náhodných výběrů skutečného vybavení vyšlo v posledním měření 52 z 54 případů stejně nebo lépe a dva o 1 procentní bod přežití hůř, oba u soubojů s přežitím pod 30 %.
 - `safety` je `unknown`, když souboj vypadá bezpečně, ale nepřítel nebo oblast má efekty, které výpočet neumí. Většinu efektů simulace počítá, výjimky a předpoklady popisuje [kontrolní sada](07-combat-control.md#bojové-efekty).
 - Kusy s bojovými efekty se porovnávají podle šance efektu. Rychlý odhad zná jen poškození v čase, ostatní efekty se projeví až v simulaci, takže kus s nimi může z výběru vypadnout.
 - Obrana a útok losují každý zvlášť, aby lepší brnění náhodně nezměnilo dobu zabití.
 
 ### Výběr nepřítele (UC-09)
-- Pro každého dostupného nepřítele se rychle najde sestava (méně kombinací a kratší simulace než v UC-07). Její zisk vyšel až o 12 % nižší než po plném hledání, pořadí blízkých nepřátel proto není jisté.
+- Pro každého dostupného nepřítele se rychle najde sestava (méně kombinací a kratší simulace než v UC-07). Na 21 nepřátelích s bezpečnou sestavou byla v průměru o 0,6 % a nejvýš o 4 % pomalejší než po plném hledání, pořadí blízkých nepřátel proto není jisté.
+- Když je nasazené vybavení stejně bezpečné a pomalejší nejvýš o 3 %, zůstane doporučené ono.
+- Kusy, které souboj nijak nemění, se vybírají podle úspory run a potom podle toho, co už je na sobě. Fire a Air sada mají třeba stejné hodnoty, ale runy šetří každá jen u kouzel svého živlu.
+- Souboj k cíli, na který stačí nasazené vybavení, se dělá v něm, pokud převlečení neušetří aspoň minutu a 3 % času.
 - K hraní bez dozoru se nepřítel hodí, jen když platí vše: souboj je bezpečný, nemá efekty mimo výpočet, nejtvrdší zásah je pod 25 % zdraví a jídlo, střelivo i runy vystačí aspoň na hodinu.
+- Nepřítele, kterého potřebuje cíl, appka připustí i tehdy, když ho postava přežije jen s jídlem. Nejtvrdší zásah pak musí být pod čtvrtinou zdraví i s 15% rezervou, ostatní podmínky platí beze změny. Přednost má styl, který jídlo k přežití nepotřebuje. Mezi běžnými návrhy ani u tréninku skillu se takové souboje neobjeví.
 - 25 % je práh, při kterém postava sama jí. Pochází z [neoficiální wiki](https://wikily.gg/melvor-idle-2/combat), v herních datech jsou jen bonusy k němu.
 - Jídlo v historii vyléčilo prakticky přesně přijaté poškození (100 778 z 101 112) a kus léčí svou základní hodnotu. Zdraví se tedy samo nedoplňuje a zásoba jídla určuje, jak dlouho jde bojovat.
+- Postava jí jen jídlo nasazené do boje. Výdrž se počítá s ním, a když nevystačí na hodinu, návrh řekne, které z banky nasadit.
 - Kořist je průměr tabulky dropů s bonusem na dvojnásobek. GP z nepřátel sedí na historii do 8 %, v nejdelším úseku do 1 %.
 
 ### Další vylepšení (UC-08)
@@ -200,10 +205,11 @@ Z každého skillu vzejde nejvýš jeden návrh, vždy hlavní rada podle XP, a 
 **Příprava na nepřítele**, na kterého hráč nemá (`src/engine/preparation.ts`):
 1. Souboj jde vyhrát s jídlem, když nejtvrdší zásah i s 15% rezervou nepřesáhne čtvrtinu zdraví, trvá nejvýš 10 minut, jídlo vystačí na 1,5násobek poškození a nejsilnější rána přesáhne brnění nepřítele aspoň o čtvrtinu. Bez poslední podmínky by souboj stál jen na efektech, u kterých není ověřené, že brnění obcházejí.
 2. Když to splní dnešní sestava, plán ji napíše a nic nepřidává.
-3. Jinak se zkouší příprava za 0 až 128 hodin: levely, které jde za tu dobu vytrénovat, a kusy, které jde za tu dobu získat. Z nalezené sestavy se vyhodí kusy a levely, bez kterých vyjde příprava i souboj dohromady rychleji.
+3. Jinak se zkouší příprava za 0 až 128 hodin: levely, které jde za tu dobu vytrénovat, a kusy, které jde za tu dobu získat. Každá doba se zkusí i jen s kusy do desetiny ceny a bez nových kusů, protože nejrychlejší sestava bývá zbytečně drahá. Z nalezené sestavy se vyhodí kusy a levely, bez kterých vyjde příprava i souboj dohromady rychleji. Hledání omezuje počet kroků, ne čas, takže stejný save dá pokaždé stejný plán.
 4. Výsledek pro každý styl je jedna cesta v grafu cíle, takže nejlevnější vybere stejný výpočet jako u ostatních kroků.
 
-- Připravují se nejvýš dva souboje z plánu, další mají jen upozornění. První hledání trvá asi 20 až 30 s, výsledek platí 15 minut.
+- Cíl „Slayer úkol“ hledá přípravu na všechna zbývající zabití najednou. Jídlo z banky musí vystačit na celý zbytek s poloviční rezervou, runy a střelivo si plán při nedostatku opatří s 20% rezervou. Nejtvrdší zásah i tady nesmí ani s 15% rezervou přesáhnout čtvrtinu zdraví, při které postava sama jí. Přežití bez jídla se nečeká: na Royal Bee by k němu nestačilo ani 128 hodin přípravy.
+- Připravují se nejvýš dva souboje z plánu, další mají jen upozornění. První hledání trvá asi 45 s, u nejtěžších nepřátel přes minutu a půl, výsledek platí 15 minut.
 - Výsledek nemusí být nejlepší možný. Hledání zkouší jen několik dob přípravy a trénink počítá v dnešním vybavení.
 
 ### Jak to dopadlo (UC-11)
@@ -224,7 +230,7 @@ Na historii savů jde zpětně ověřit jen noci, ve kterých skill dělal tém�
 Rozhoduje `src/measurement/run-alert.ts`, zobrazuje `src/web/Alert.tsx`.
 
 - **Skončilo:** hra dál ukládá, ale počítadla času všech skillů i boje aspoň minutu stojí. Nespoléhá se na to, co save uvádí jako běžící akci.
-- **Brzy skončí:** zásoby vystačí na méně než 10 minut. U skillu se počítají znovu s každým savem, u souboje se od odhadu ze začátku odečte uplynulý čas.
+- **Brzy skončí:** zásoby vystačí na méně než 10 minut. U skillu se počítají znovu s každým savem, u souboje se od odhadu ze začátku odečte uplynulý čas. Odhad počítá s nasazeným jídlem.
 - **Co dál:** první návrh jako na obrazovce Teď, tedy i s cílem a vyřazenými skilly. Končící akce se znovu nenavrhne.
 - **Systémové upozornění** posílá prohlížeč, jen když ho hráč zapne a má appku otevřenou. Každé přijde jednou. Vypnutá hra neukládá, takže se během ní nic neohlásí.
 

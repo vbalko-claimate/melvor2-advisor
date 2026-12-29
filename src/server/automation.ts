@@ -33,13 +33,14 @@ export async function loadAutomation(path: string): Promise<AutomationAddon | nu
 /** Null, když požadavek nedává smysl. */
 export function parseWatch(value: unknown): WatchRequest | null {
   if (!isRecord(value)) return null;
-  const { hours, excludedSkills, dryRun } = value;
+  const { hours, excludedSkills, dryRun, startNow } = value;
   if (typeof hours !== "number" || !(hours > 0 && hours <= MAX_WATCH_HOURS)) return null;
   if (!Array.isArray(excludedSkills) || !excludedSkills.every(isGameId)) return null;
-  if (typeof dryRun !== "boolean") return null;
+  if (typeof dryRun !== "boolean" || typeof startNow !== "boolean") return null;
   const goal = value.goal === null ? null : parseGoal(value.goal);
   if (value.goal !== null && !goal) return null;
-  return { hours, excludedSkills, dryRun, goal };
+  if (startNow && !goal) return null;
+  return { hours, excludedSkills, dryRun, goal, startNow };
 }
 
 export function parseLaunch(value: unknown): LaunchRequest | null {

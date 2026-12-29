@@ -3,6 +3,7 @@ import type {
   FightOption,
   FightStep,
   Gap,
+  GoalMaking,
   GoalStep,
   NextStep,
   NextStepOptions,
@@ -59,13 +60,17 @@ export function nextSteps(
   const wanted = new Map(
     ready.flatMap(({ training }) => (training ? [[training.skill, training.level] as const] : [])),
   );
+  const makings = ready.flatMap(({ making, description, estimatedMs }) =>
+    making ? [{ ...making, description, estimatedMs }] : [],
+  );
   const fight = excludedSkills.includes(COMBAT)
     ? null
     : fightStep(fights, state, averageLevel, wanted, ready, gaps);
   const skills: NextStep[] = supportedSkills(data)
     .filter((skill) => !excludedSkills.includes(skill))
     .flatMap(
-      (skill) => stepFor(skill, state, data, averageLevel, wanted.get(skill) ?? null, gaps) ?? [],
+      (skill) =>
+        stepFor(skill, state, data, averageLevel, wanted.get(skill) ?? null, makings, gaps) ?? [],
     );
   return [...skills, ...(fight ? [fight] : [])]
     .sort((a, b) => b.score - a.score || subject(a).localeCompare(subject(b)))
@@ -81,6 +86,7 @@ function stepFor(
   data: GameData,
   averageLevel: number,
   goalLevel: number | null,
+  makings: readonly Making[],
   gaps: readonly Gap[],
 ): SkillStep | null {
   const skill = state.skills.find((entry) => entry.id === id);
@@ -92,13 +98,23 @@ function stepFor(
   const items = gaps.flatMap(({ need, ...gap }) =>
     need.type === "item" && need.source.skill === id ? [{ need, ...gap }] : [],
   );
+  const makingOf = (action: ActionAdvice) =>
+    action.supplies?.missing.length
+      ? undefined
+      : makings.find((entry) => entry.skill === id && entry.recipe === action.recipe);
   const stepWith = (action: ActionAdvice): SkillStep | null => {
     const isBest = action === best;
     const [item] = items
       .filter(({ need }) => need.source.recipe === action.recipe)
       .sort((a, b) => b.strength - a.strength);
+    const making = makingOf(action);
+    // Cíl se počítá jen jednou, i když ho akce posouvá víc způsoby.
     const reasons = [
-      goalLevel === null || !isBest ? null : goalReason(skill, goalLevel, action),
+      making
+        ? makingReason(making)
+        : goalLevel === null || !isBest
+          ? null
+          : goalReason(skill, goalLevel, action),
       isBest ? unlockReason(skill, action, advice.upcoming) : null,
       isBest ? levelGapReason(skill, level, action, gaps) : null,
       item ? itemGapReason(item) : null,
@@ -109,9 +125,11 @@ function stepFor(
     if (!main) return null;
     const { reason, reasonText, estimatedMs, targetLevel } = main;
     const targetItem =
-      reason === "gap" && targetLevel === null && item
-        ? { id: item.need.item, quantity: item.need.quantity }
-        : null;
+      reason === "goal" && making
+        ? { id: making.item, quantity: making.quantity }
+        : reason === "gap" && targetLevel === null && item
+          ? { id: item.need.item, quantity: item.need.quantity }
+          : null;
     return {
       kind: "skill",
       action,
@@ -123,14 +141,29 @@ function stepFor(
       score: scoreOf(reasons),
     };
   };
-  // Kvůli chybějícímu předmětu může vyhrát i akce, která nedává nejvíc XP.
+  // Kvůli plánu nebo chybějícímu předmětu může vyhrát i akce, která nedává nejvíc XP.
   const useful = advice.actions.filter(
-    (action) => action === best || items.some(({ need }) => need.source.recipe === action.recipe),
+    (action) =>
+      action === best ||
+      makingOf(action) ||
+      items.some(({ need }) => need.source.recipe === action.recipe),
   );
   const [first] = useful
     .flatMap((action) => stepWith(action) ?? [])
     .sort((a, b) => b.score - a.score);
   return first ?? null;
+}
+
+type Making = GoalMaking & Pick<GoalStep, "description" | "estimatedMs">;
+
+function makingReason({ description, estimatedMs }: Making): Reason {
+  return {
+    reason: "goal",
+    reasonText: `Další krok tvého plánu: ${description}.`,
+    estimatedMs: estimatedMs ?? 0,
+    targetLevel: null,
+    strength: 1,
+  };
 }
 
 /** Nejsilnější level, který chybí jinde a dá se v rozumné době natrénovat. */
@@ -320,9 +353,15 @@ function fightStep(
   return first ?? null;
 }
 
-/** Na jak dlouho vystačí jídlo i střelivo. Bez spotřeby napořád. */
-export const fightLasts = ({ food, gear }: FightOption): number =>
-  Math.min(food?.lastsForMs ?? Infinity, gear.supplies?.lastsForMs ?? Infinity);
+/**
+ * Na jak dlouho vystačí jídlo i střelivo. Bez spotřeby napořád.
+ * Počítá se s jídlem, které bude nasazené: když nasazené nestačí, radí se to nejlepší z banky.
+ */
+export const fightLasts = ({ food, wornFood, setup, gear }: FightOption): number =>
+  Math.min(
+    (setup.length === 0 ? wornFood : food)?.lastsForMs ?? Infinity,
+    gear.supplies?.lastsForMs ?? Infinity,
+  );
 
 function suppliesText({ food, gear }: FightOption): string {
   if (!food) return "Střelivo nebo runy už máš.";

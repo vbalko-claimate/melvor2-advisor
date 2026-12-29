@@ -10,10 +10,13 @@ import type { GameId } from "../contracts/common.js";
 import type { GameState } from "../contracts/game-state.js";
 import { actionTitle } from "./action-title.js";
 import { Breakdown } from "./Breakdown.js";
+import { Busy } from "./Busy.js";
 import { formatDuration, formatNumber, levelProgress, nameFromId } from "./format.js";
 import { Passive } from "./Passive.js";
+import { SearchField } from "./Picker.js";
 import { requirementText } from "./requirement-text.js";
 import { sceneFor } from "./scenes.js";
+import { matches } from "./search.js";
 import type { Items } from "./use-character.js";
 import { usePlanner } from "./use-goal.js";
 import { useSkillAdvice, useSkillCoverage } from "./use-skill-advice.js";
@@ -33,6 +36,7 @@ export function Skills({ state, items }: SkillsProps) {
   const plan = usePlanner(state.characterId);
   const [selected, setSelected] = useState<GameId | null>(null);
   const [metric, setMetric] = useState<SkillMetric>("xpPerHour");
+  const [query, setQuery] = useState("");
   const [onlySupplied, setOnlySupplied] = useState(true);
   const [opened, setOpened] = useState<{ recipe: GameId; metric: SkillMetric } | null>(null);
   const known = [...supported, ...unsupported.map((entry) => entry.skill)];
@@ -59,8 +63,10 @@ export function Skills({ state, items }: SkillsProps) {
   const actions = loaded?.advice.actions ?? [];
   const crafted = actions.some(({ supplies }) => supplies);
   const visible = actions.filter(
-    ({ supplies }) => !onlySupplied || !supplies || supplies.missing.length === 0,
+    ({ name, supplies }) =>
+      matches(query, name) && (!onlySupplied || !supplies || supplies.missing.length === 0),
   );
+  const upcoming = loaded?.advice.upcoming ?? [];
 
   return (
     <>
@@ -72,7 +78,10 @@ export function Skills({ state, items }: SkillsProps) {
           <select
             id="skill"
             value={skill ?? ""}
-            onChange={(event) => setSelected(event.target.value as GameId)}
+            onChange={(event) => {
+              setSelected(event.target.value as GameId);
+              setQuery("");
+            }}
           >
             <SkillOptions skills={supported} />
             <optgroup label="Rostou na pozadí">
@@ -96,11 +105,16 @@ export function Skills({ state, items }: SkillsProps) {
       {isPassive && <Passive key={skill} skill={skill} state={state} items={items} />}
       {!loaded && !missingModel && !isPassive && (
         <div aria-busy={!failure}>
-          {failure ? <p>{failure.message}</p> : <div className="skeleton" />}
+          {failure ? <p>{failure.message}</p> : <Busy text="Porovnávám akce." />}
         </div>
       )}
       {loaded && (
         <>
+          {actions.length + upcoming.length > UPCOMING_LIMIT && (
+            <div className="row controls">
+              <SearchField label="Hledat akci" value={query} onChange={setQuery} />
+            </div>
+          )}
           {crafted && (
             <label className="check">
               <input
@@ -113,6 +127,7 @@ export function Skills({ state, items }: SkillsProps) {
           )}
           <Actions
             actions={visible}
+            query={query}
             items={items}
             running={state.activeAction?.recipe ?? null}
             measurementOf={measurementOf}
@@ -128,7 +143,8 @@ export function Skills({ state, items }: SkillsProps) {
           )}
           <Upcoming
             key={skill}
-            actions={loaded.advice.upcoming}
+            actions={upcoming.filter(({ name }) => matches(query, name))}
+            showAll={query.trim() !== ""}
             items={items}
             plan={(action) => plan({ type: "action", ...action })}
           />
@@ -254,18 +270,24 @@ export function Choice<T extends string>({
 
 function Actions({
   actions,
+  query,
   items,
   running,
   measurementOf,
   open,
 }: {
   actions: ActionAdvice[];
+  /** Co hráč hledá, jen kvůli hlášce u prázdné tabulky. */
+  query: string;
   items: Items | null;
   running: GameId | null;
   measurementOf(recipe: GameId): Measurement | null;
   open: Open;
 }) {
-  if (actions.length === 0) return <p>Na žádnou odemčenou akci teď nemáš suroviny.</p>;
+  if (actions.length === 0) {
+    if (query.trim()) return <p>Z odemčených akcí hledání „{query}“ nic neodpovídá.</p>;
+    return <p>Na žádnou odemčenou akci teď nemáš suroviny.</p>;
+  }
   return (
     <table>
       <thead>
@@ -334,16 +356,19 @@ function suppliesText({ missing, lastsForMs }: Supplies, items: Items | null): s
 
 function Upcoming({
   actions,
+  showAll,
   items,
   plan,
 }: {
   actions: ActionAdvice[];
+  /** Při hledání se nic neschovává. */
+  showAll: boolean;
   items: Items | null;
   plan(action: Pick<ActionAdvice, "skill" | "recipe">): void;
 }) {
   const [expanded, setExpanded] = useState(false);
   if (actions.length === 0) return null;
-  const visible = expanded ? actions : actions.slice(0, UPCOMING_LIMIT);
+  const visible = expanded || showAll ? actions : actions.slice(0, UPCOMING_LIMIT);
   return (
     <section>
       <h2>Zatím zamčené</h2>

@@ -12,18 +12,23 @@ import type { Enemy, GameData } from "../contracts/game-data.js";
 import type { GameState, SlayerTask } from "../contracts/game-state.js";
 import { type BonusPool, collectEquipmentBonuses, collectOtherBonuses } from "./bonuses.js";
 import { estimateFight, findArea } from "./fight.js";
-import { COMBAT, CombatBonuses } from "./fighters.js";
+import { COMBAT, CombatBonuses, situationOf } from "./fighters.js";
 import { bestGear } from "./gear.js";
 import { checkRequirements, combineStatuses } from "./requirements.js";
 
 const HOUR = 3_600_000;
 const GOLD = "MelvorBase:GoldPieces" as GameId;
 /** Pod touhle částí zdraví postava sama jí. Vyšší práh z obchodu je rezerva navíc. */
-const AUTO_EAT_THRESHOLD = 0.25;
+export const AUTO_EAT_THRESHOLD = 0.25;
+/** Rezerva na jed a krvácení mezi zásahem a jídlem. */
+export const HIT_RESERVE = 1.15;
 /** Kratší hraní bez dozoru za radu nestojí. */
-const MIN_IDLE_MS = HOUR;
+export const MIN_IDLE_MS = HOUR;
 /** Jiný postoj mění hlavně XP, na přesné přežití stačí míň soubojů. */
 const STANCE_FIGHTS = 300;
+
+/** Kvůli menšímu zrychlení nemá cenu se převlékat. */
+const WORTH_CHANGING = 0.03;
 
 /** Pamatuje si nejlepší rychlou sestavu na nepřítele, ať se nepočítá vícekrát. */
 export class Scout {
@@ -46,7 +51,11 @@ export class Scout {
   styles(enemy: GameId): GearAdvice[] {
     let styles = this.#known.get(enemy);
     if (!styles) {
-      const options = { effort: "quick", other: this.#other } as const;
+      const options = {
+        effort: "quick",
+        other: this.#other,
+        tolerance: WORTH_CHANGING,
+      } as const;
       styles = bestGear(this.#state, this.#data, enemy, options)?.styles ?? [];
       this.#known.set(enemy, styles);
     }
@@ -88,9 +97,13 @@ export class Scout {
 
   /** Kořist za jedno zabití včetně šance na dvojnásobek. */
   loot(enemy: Enemy, gear: GearAdvice) {
-    const state = { ...this.#state, equipment: gear.equipment };
+    const { equipment, fight } = gear;
+    const state = { ...this.#state, equipment, spell: fight.spell };
     const worn = collectEquipmentBonuses(state, this.#data);
-    const bonuses = new CombatBonuses([...worn.active, ...this.#other.active]);
+    const { style, stance } = fight.player;
+    const area = findArea(this.#data, enemy.id) ?? null;
+    const situation = situationOf(state, enemy, area, { id: stance, style });
+    const bonuses = new CombatBonuses([...worn.active, ...this.#other.active], situation);
     const doubled = (stat: string) => 1 + Math.min(1, Math.max(0, bonuses.sum("Loot", stat)));
     const average = (range: { minQuantity: number; maxQuantity: number; chance: number }) =>
       ((range.minQuantity + range.maxQuantity) / 2) * range.chance;
@@ -122,15 +135,29 @@ export class Scout {
     };
   }
 
-  /** Proč nejde bojovat bez dozoru. */
-  risks(gear: GearAdvice): string[] {
-    const { fight, safety, supplies } = gear;
+  /** Jídlo nasazené do boje. */
+  wornFood({ fight }: Pick<GearAdvice, "fight">): EnemyAdvice["food"] {
+    const worn = this.#state.food.find(({ entity }) => entity === COMBAT)?.item;
+    const healing = (worn && this.#data.items.get(worn)?.healing) ?? 0;
+    if (!worn || healing <= 0 || fight.damageTakenPerHour <= 0) return null;
+    const quantity = this.#state.bank
+      .filter(({ id }) => id === worn)
+      .reduce((sum, entry) => sum + entry.quantity, 0);
+    const perHour = fight.damageTakenPerHour / healing;
+    return { item: worn, perHour, lastsForMs: (quantity / perHour) * HOUR };
+  }
+
+  /** Proč nejde bojovat bez dozoru. S `withFood` stačí, že postavu udrží naživu jídlo. */
+  risks(gear: GearAdvice, withFood = false): string[] {
+    const { fight, supplies } = gear;
     const risks: string[] = [];
-    if (safety === "unsafe") {
+    const isFed = withFood && needsFood(gear);
+    if (needsFood(gear) && !withFood) {
       risks.push("Souboj s plným zdravím a bez jídla nemusíš přežít.");
     }
     if (fight.enemyEffects) risks.push("Nepřítel nebo oblast má efekty, které výpočet neumí.");
-    if (fight.hardestHitTaken >= AUTO_EAT_THRESHOLD * fight.player.maxHitpoints) {
+    const hit = fight.hardestHitTaken * (isFed ? HIT_RESERVE : 1);
+    if (hit >= AUTO_EAT_THRESHOLD * fight.player.maxHitpoints) {
       risks.push("Nejtvrdší zásah tě může zabít dřív, než se postava sama nají.");
     }
     const food = this.food(gear);
@@ -143,11 +170,15 @@ export class Scout {
   }
 }
 
+/** Souboj s plným zdravím, který postava bez jídla nemusí přežít. */
+export const needsFood = ({ safety }: Pick<GearAdvice, "safety">): boolean => safety === "unsafe";
+
 /** Doplní k sestavám, jestli s nimi jde bojovat bez dozoru. */
 export function checkGear(report: GearReport, enemy: Enemy, scout: Scout): GearCheck {
   const idle = report.styles.map((gear) => ({
     style: gear.style,
     food: scout.food(gear),
+    wornFood: scout.wornFood(gear),
     risks: scout.risks(gear),
   }));
   const recommended = idle.find(({ risks }) => risks.length === 0)?.style ?? null;

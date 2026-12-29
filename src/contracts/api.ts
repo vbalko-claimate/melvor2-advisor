@@ -41,6 +41,10 @@ export interface CharacterSummary {
 export interface ItemSummary {
   name: string;
   sellPrice: Quantity | null;
+  /** Druh vybavení. Null u věcí, které se neoblékají. */
+  slot: GameId | null;
+  /** Kolik HP vyléčí v boji. Null u věcí, které se nejedí. */
+  healing: number | null;
 }
 
 /** Nepřítel, kterého jde vybrat na obrazovce vybavení. */

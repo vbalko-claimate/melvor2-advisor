@@ -241,7 +241,13 @@ describe("normalizeGameData", () => {
           {
             target: { entity: id("Combat"), component: "Player" },
             scope: [{ dimension: "CombatStyle", id: id("Ranged") }],
+            condition: null,
             unsupportedCondition: true,
+          },
+          {
+            value: 0.2,
+            condition: { type: "slayerTask", style: id("Ranged") },
+            unsupportedCondition: false,
           },
         ],
       },

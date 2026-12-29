@@ -8,8 +8,8 @@ import type {
 import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
-import { chooseEnemies, Scout } from "./enemies.js";
-import { enemyName } from "./names.js";
+import { chooseEnemies, needsFood, Scout } from "./enemies.js";
+import { toOption } from "./fight-setup.js";
 
 /** Kolik nejslibnějších soubojů se přepočítá ve správném postoji. */
 const FIGHT_LIMIT = 4;
@@ -25,7 +25,7 @@ export function wantedFights(plan: GoalPlan | null): WantedFights {
   };
 }
 
-/** Souboje, které jde teď vést bez dozoru. K cíli přidá i vhodný postoj nebo styl. */
+/** Souboje, které jde teď vést bez dozoru. K cíli přidá i vhodný postoj, styl a souboje s jídlem. */
 export function fightOptions(
   state: GameState,
   data: GameData,
@@ -34,29 +34,44 @@ export function fightOptions(
 ): FightOption[] {
   const options = new Map<string, FightOption>();
   const add = (gear: GearAdvice) => {
-    const { enemy, area, player } = gear.fight;
+    const { enemy, player } = gear.fight;
     const key = `${enemy} ${player.style} ${player.stance}`;
     if (options.has(key)) return;
-    options.set(key, {
-      enemy,
-      name: enemyName(enemy, data),
-      area: (area && data.combat.areas.get(area)?.name) ?? null,
-      gear,
-      food: scout.food(gear),
-    });
+    options.set(key, toOption(gear, state, data, scout));
   };
   for (const { gear } of chooseEnemies(state, data, { type: "xp" }, scout).recommended) add(gear);
-  for (const { enemy: id, style } of wanted.enemies) {
-    const enemy = data.enemies.get(id);
-    if (!enemy || scout.locked(enemy)) continue;
-    const gear = scout.styles(id).find((entry) => !style || entry.style === style);
-    if (gear && scout.risks(gear).length === 0) add(gear);
+  for (const { enemy, style } of wanted.enemies) {
+    const gear = safeFight(enemy, style, data, scout);
+    if (gear) add(gear);
   }
   for (const skill of wanted.skills) {
     const gear = bestFightFor(skill, data, scout);
     if (gear) add(gear);
   }
   return [...options.values()];
+}
+
+/**
+ * Souboj s jedním nepřítelem, který potřebuje cíl. Bez jídla ho postava přežít nemusí,
+ * ale přednost má styl, se kterým ho přežije, a pak ten, na který je oblečená.
+ */
+export function safeFight(
+  id: GameId,
+  style: GameId | null,
+  data: GameData,
+  scout: Scout,
+): GearAdvice | null {
+  const enemy = data.enemies.get(id);
+  if (!enemy || scout.locked(enemy)) return null;
+  const options = scout
+    .styles(id)
+    .filter((gear) => (!style || gear.style === style) && scout.risks(gear, true).length === 0);
+  return (
+    options.find((gear) => !needsFood(gear)) ??
+    options.find(({ changes }) => changes.length === 0) ??
+    options[0] ??
+    null
+  );
 }
 
 /** Souboj s nejvíc XP v jednom skillu. Jen nepřátelé, se kterými jde bojovat bez dozoru. */

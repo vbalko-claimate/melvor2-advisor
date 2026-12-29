@@ -4,6 +4,7 @@ import type {
   Attack,
   AttackStance,
   Bonuses,
+  CombatArea,
   CombatEffect,
   CombatRules,
   Enemy,
@@ -38,6 +39,7 @@ const modifier = (
     target: { entity: id("Combat"), component: on },
     scope: [],
     perLevelOf: null,
+    condition: null,
     unsupportedCondition: false,
     ...rest,
   };
@@ -401,6 +403,7 @@ describe("estimateFight", () => {
     const cave = {
       id: id("Cave"),
       name: "Cave",
+      category: null,
       enemies: [id("Rat")],
       darkness: 10,
       passives: [],
@@ -412,6 +415,54 @@ describe("estimateFight", () => {
     expect(fight({ combat }).player.accuracy).toBe(lit / 2);
     expect(fight({ combat }).area).toBe(cave.id);
     expect(fight({ combat, modifiers: [modifier("FlatLight", 10)] }).player.accuracy).toBe(lit);
+  });
+
+  it("bonus na úkol od Slayer mastera započte jen proti nepříteli z úkolu", () => {
+    const modifiers = [
+      HIT_25,
+      modifier("FlatMaxHit", 5, { condition: { type: "slayerTask", style: null } }),
+    ];
+    const task = { master: id("Kuren"), enemy: id("Rat"), killed: 0, total: 9, active: false };
+    const onTask = fight({ modifiers, state: { slayerTasks: [task] } });
+    expect(onTask.player.maxHit).toBe(30);
+    expect(onTask.applied).toContainEqual({ source: "Blade", stat: "FlatMaxHit", value: 5 });
+    const other = fight({ modifiers, state: { slayerTasks: [{ ...task, enemy: id("Bee") }] } });
+    expect(other.player.maxHit).toBe(25);
+    // Nesplněná podmínka není mezera ve výpočtu, do rozpisu nepatří.
+    expect(other.notApplied).toEqual([]);
+  });
+
+  it("bonus podle oblasti v neznámé oblasti ohlásí", () => {
+    const condition = { type: "area", area: null, category: id("DarkAreas") } as const;
+    const { player, notApplied } = fight({
+      modifiers: [HIT_25, modifier("FlatMaxHit", 5, { condition })],
+    });
+    expect(player.maxHit).toBe(25);
+    expect(notApplied[0]?.reason).toContain("podmínky");
+  });
+
+  it("efekt oblasti vypne i nákup bez uvedeného cíle", () => {
+    const bog: CombatArea = {
+      id: id("Bog"),
+      name: "Bog",
+      category: null,
+      enemies: [id("Rat")],
+      darkness: 0,
+      passives: [],
+      effect: {
+        modifiers: [modifier("FlatMaxHit", -10)],
+        effects: [],
+        unsupportedEffects: 0,
+      },
+      requirements: [],
+    };
+    const combat = { areas: new Map([[bog.id, bog]]) };
+    const removal = modifier("DisableAreaEffect", 1, {
+      target: null,
+      scope: [{ dimension: "Area", id: bog.id }],
+    });
+    expect(fight({ combat, modifiers: [HIT_25] }).player.maxHit).toBe(15);
+    expect(fight({ combat, modifiers: [HIT_25, removal] }).player.maxHit).toBe(25);
   });
 
   it("ohlásí, co do výpočtu nezapočetl", () => {
@@ -544,7 +595,7 @@ describe("bojové efekty", () => {
     turns: null,
     stacks: null,
     trigger: "hit",
-    when: [],
+    condition: null,
     ...changes,
   });
   /** Meč za 25 po dvou sekundách proti nepříteli se 100 zdravím, který útočí po třech. */
@@ -632,6 +683,7 @@ describe("bojové efekty", () => {
     const area = {
       id: id("Bog"),
       name: "Bog",
+      category: null,
       enemies: [id("Rat")],
       darkness: 0,
       passives: [],

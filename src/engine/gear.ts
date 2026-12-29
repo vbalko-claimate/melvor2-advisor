@@ -1,5 +1,5 @@
 import type { FightEstimate, FightSafety, GearAdvice, GearReport } from "../contracts/advice.js";
-import type { GameId } from "../contracts/common.js";
+import type { GameId, Quantity } from "../contracts/common.js";
 import type {
   AttackStance,
   Bonuses,
@@ -14,6 +14,7 @@ import type {
 } from "../contracts/game-data.js";
 import type { EquippedItem, GameState } from "../contracts/game-state.js";
 import { type BonusPool, collectOtherBonuses, scaleModifier } from "./bonuses.js";
+import { isConditionMet, type Situation } from "./conditions.js";
 import { threatsToPlayer } from "./effects.js";
 import { estimateFight, findArea, roughFight } from "./fight.js";
 import {
@@ -40,8 +41,15 @@ const MAX_CYCLE_MS = 3_600_000;
 const MAX_FRONT = 1000;
 /** Kolik jich zbude, když zbrani dojde čas. */
 const HURRIED_FRONT = 30;
+/** Váhy obrany při přibližném výběru, od čistého útoku po vyváženou sestavu. */
+const DEFENCE_WEIGHTS = [0.05, 1];
+/** Vlastnosti, které zabíjení nezrychlí. */
+const DEFENSIVE =
+  /^protection$|^efekt .* attacked|Evasion|Protection|Resistance|Negation|Avoidance|DamageTaken|MaxHitpoints|ImmunityFrom|Lifesteal/;
 /** Čas na skládání sestav. Zbytek dvousekundového limitu patří simulaci. */
 const SEARCH_MS = 900;
+/** Rychlé hledání počítá místo času kroky, aby stejný save dal pokaždé stejný výsledek. */
+const SEARCH_STEPS = 300;
 /** Kolik sestav jednoho stylu se zkusí krátkou a kolik plnou simulací. */
 const SHORT_TRIALS = 48;
 const SHORT_FIGHTS = 400;
@@ -72,6 +80,16 @@ interface Candidate {
   damageShare: number;
 }
 
+interface Finalist {
+  state: GameState;
+  fight: FightEstimate;
+  safety: FightSafety;
+}
+/** Bonusy, které prodlouží zásobu run. */
+const RUNE_SAVINGS = new Set(["RunePreservationChance", "FlatRuneCost"]);
+/** Rozdíl jen ze zaokrouhlení. */
+const SAME = 1 + 1e-9;
+
 /** Hodiny jdou podstrčit, aby šlo vypršení času otestovat. */
 export interface GearOptions {
   now?: () => number;
@@ -82,6 +100,8 @@ export interface GearOptions {
   other?: BonusPool;
   /** Zkusí jen sestavy s tímhle kusem. Současné vybavení pak nepočítá. */
   wearing?: GameId;
+  /** O jaký podíl smí být nasazené vybavení pomalejší, aby se kvůli němu nemělo cenu převlékat. */
+  tolerance?: number;
 }
 
 interface Effort {
@@ -107,11 +127,12 @@ export function bestGear(
   data: GameData,
   enemyId: GameId,
   {
-    now = () => performance.now(),
-    searchMs = SEARCH_MS,
     effort = "full",
+    now = effort === "quick" ? counter() : () => performance.now(),
+    searchMs = effort === "quick" ? SEARCH_STEPS : SEARCH_MS,
     other = collectOtherBonuses(state, data, COMBAT),
     wearing,
+    tolerance = 0,
   }: GearOptions = {},
 ): GearReport | null {
   const enemy = data.enemies.get(enemyId);
@@ -126,16 +147,23 @@ export function bestGear(
   const search = new Search(state, data, enemy, foe, area, other, owned, clock, EFFORTS[effort]);
   const styles: GearAdvice[] = [];
   for (const [style, own] of bases) {
-    const best = search.best(style, own);
+    const best = search.best(style, own, wearing ? null : tolerance);
     if (best) styles.push(best);
     else unavailable.push({ style, reason: hopelessReason(area) });
   }
   const { fullFights } = EFFORTS[effort];
   const limit = fullFights === undefined ? {} : { fights: fullFights };
   const current = wearing ? null : estimateFight(state, data, enemyId, { other, ...limit });
+  styles.sort((a, b) => compareFights(a, b) || a.style.localeCompare(b.style));
+  const [first] = styles;
+  const kept = styles.findIndex(({ changes }) => changes.length === 0);
+  if (first && kept > 0) {
+    const [own] = styles.splice(kept, 1);
+    if (own) styles.splice(isCloseTo(own, first, tolerance) ? 0 : kept, 0, own);
+  }
   return {
     enemy: enemyId,
-    styles: styles.sort((a, b) => compareFights(a, b) || a.style.localeCompare(b.style)),
+    styles,
     unavailable,
     current: current && { fight: current, safety: safetyOf(current) },
   };
@@ -151,6 +179,11 @@ const hopelessReason = (area: CombatArea | null) =>
   area && area.darkness > 0
     ? `V oblasti ${area.name} je tma a s tvým světlem nepřítele skoro nejde trefit.`
     : "Nepřítele s tvým vybavením nejde porazit do hodiny.";
+
+function counter(): () => number {
+  let steps = 0;
+  return () => steps++;
+}
 
 /** Dělí čas mezi zbraně. Co jedna ušetří, zbude na další. */
 class Clock {
@@ -216,7 +249,8 @@ class Search {
     this.#effort = effort;
   }
 
-  best(style: GameId, bases: Base[]): GearAdvice | null {
+  /** Tolerance null znamená, že se na nasazené vybavení nemá brát ohled. */
+  best(style: GameId, bases: Base[], tolerance: number | null): GearAdvice | null {
     const { shortTrials, shortFights, fullTrials, fullFights } = this.#effort;
     let exhaustive = true;
     const candidates = bases.flatMap((base) => {
@@ -227,16 +261,18 @@ class Search {
       exhaustive &&= complete;
       return rated;
     });
-    const tried = shortlist(candidates, shortTrials).map((state) => ({
-      state,
-      ...this.#fight(state, shortFights),
-    }));
-    const [winner] = sortFights(tried)
-      .slice(0, fullTrials)
-      .map(({ state }) => ({ state, ...this.#fight(state, fullFights) }))
-      .sort(compareTried);
+    const finalists = (states: GameState[], count: number) =>
+      sortFights(states.map((state) => ({ state, ...this.#fight(state, shortFights) })))
+        .slice(0, count)
+        .map(({ state }) => ({ state, ...this.#fight(state, fullFights) }));
+    const tried = finalists(shortlist(candidates, shortTrials), fullTrials);
+    const [worn] = tolerance === null ? [] : finalists(this.#worn(bases), 1);
+    const [fastest] = sortFights(worn ? [worn, ...tried] : tried);
+    const stays = worn && fastest && isCloseTo(worn, fastest, tolerance ?? 0);
+    const winner = stays ? worn : fastest;
     if (!winner?.fight?.winnable) return null;
-    const { state, fight, safety } = winner;
+    const found = { ...winner, fight: winner.fight };
+    const { state, fight, safety } = this.#settle(found, tolerance !== null, fullFights);
     return {
       style,
       equipment: state.equipment,
@@ -246,6 +282,77 @@ class Search {
       supplies: this.#supplies(state, fight),
       exhaustive,
     };
+  }
+
+  /**
+   * Z kusů, které souboj nijak nemění, dá přednost šetřícím runy a potom těm, které už hráč má
+   * na sobě. Šetření run hledání nesrovnává, na výsledek souboje vliv nemá.
+   */
+  #settle(winner: Finalist, prefersWorn: boolean, fights?: number): Finalist {
+    const { fight } = winner;
+    let best = winner.state;
+    const lasts = (state: GameState) => this.#supplies(state, fight)?.lastsForMs ?? Infinity;
+    const attempt = (state: GameState, accepts: (before: number, after: number) => boolean) => {
+      if (this.#isAsGood(state, best) && accepts(lasts(best), lasts(state))) best = state;
+    };
+    if (best.spell) {
+      for (const { items, tiers } of this.#data.setBonuses) {
+        const saves = tiers.some(({ bonuses }) =>
+          bonuses.modifiers.some(({ stat }) => RUNE_SAVINGS.has(stat.name)),
+        );
+        if (saves) attempt(this.#withItems(best, items), (before, after) => after > before);
+      }
+    }
+    if (prefersWorn) {
+      for (const { slot, from } of this.#changes(best.equipment)) {
+        if (from && slot !== WEAPON && slot !== AMMO) {
+          attempt(this.#withItems(best, [from], slot), (before, after) => after >= before);
+        }
+      }
+    }
+    if (best === winner.state) return winner;
+    const settled = { state: best, ...this.#fight(best, fights) };
+    // Hrubé srovnání nevidí všechny efekty, poslední slovo má celý souboj.
+    if (!settled.fight || compareTried(winner, settled) < 0) return winner;
+    return { ...settled, fight: settled.fight };
+  }
+
+  #isAsGood(state: GameState, than: GameState): boolean {
+    const [next, before] = [this.#match(state), this.#match(than)];
+    if (!next || !before) return false;
+    const [a, b] = [roughFight(next, this.#data), roughFight(before, this.#data)];
+    return (
+      a.cycleMs <= b.cycleMs * SAME &&
+      a.damageTaken <= b.damageTaken * SAME &&
+      next.player.maxHitpoints >= before.player.maxHitpoints
+    );
+  }
+
+  /** Vymění vlastněné kusy ve slotech, které nezabírá zbraň. */
+  #withItems(state: GameState, items: readonly GameId[], only?: GameId): GameState {
+    const equipment = state.equipment.map((entry) => {
+      const { slot, occupiedByOtherSlot } = entry;
+      const type = this.#data.combat.slots.find(({ id }) => id === slot)?.type;
+      if (occupiedByOtherSlot || !type || (only && slot !== only)) return entry;
+      const own = this.#owned.byType.get(type)?.find(({ id }) => items.includes(id));
+      const isUsed = own && state.equipment.some(({ item }) => item === own.id);
+      return own && !isUsed ? { ...entry, item: own.id, quantity: 1 } : entry;
+    });
+    return { ...state, equipment };
+  }
+
+  /** Nasazené vybavení ve všech postojích a kouzlech, která k jeho zbrani jdou použít. */
+  #worn(bases: Base[]): GameState[] {
+    const items = new Map<GameId, Item>();
+    for (const { slot, item: id, occupiedByOtherSlot } of this.#state.equipment) {
+      const item = id && !occupiedByOtherSlot ? this.#data.items.get(id) : undefined;
+      if (item) items.set(slot, item);
+    }
+    const weapon = items.get(WEAPON)?.id ?? FISTS;
+    const ammo = items.get(AMMO)?.id;
+    return bases
+      .filter((base) => base.weapon.id === weapon && (!base.ammo || base.ammo.id === ammo))
+      .map((base) => this.#equip(base, items));
   }
 
   #fight(state: GameState, fights?: number) {
@@ -261,10 +368,33 @@ class Search {
     const slots = this.#data.combat.slots.filter(({ id }) => !taken.has(id) && id !== AMMO);
     const fixed = base.ammo ? [base.weapon, base.ammo] : [base.weapon];
     const foe = { ...this.#foe, threats: this.#threats };
-    const scale = new Scale(this.#state, this.#data, base, foe, this.#area, [
-      ...fixed,
-      ...slots.flatMap(({ type }) => this.#owned.byType.get(type) ?? []),
-    ]);
+    const { prayers, slayerTasks } = this.#state;
+    const situation: Situation = {
+      stance: base.stance,
+      spell: base.spell?.id ?? null,
+      enemy: this.#enemy.id,
+      area: this.#area,
+      prayers,
+      slayerTasks,
+      equipment: null,
+    };
+    // Bonus za obsazený slot dává smysl i kusu, který sám nic nepřidá.
+    const wanted = new Set(
+      this.#other.active.flatMap(({ modifier: { condition } }) =>
+        condition?.type === "slotEquipped" ? [condition.slot] : [],
+      ),
+    );
+    const filled = slots.filter(({ id }) => wanted.has(id)).map(({ type }) => type);
+    const scale = new Scale(
+      this.#state,
+      this.#data,
+      base,
+      foe,
+      this.#area,
+      [...fixed, ...slots.flatMap(({ type }) => this.#owned.byType.get(type) ?? [])],
+      situation,
+      new Set(filled),
+    );
     const start = new Map<GameId, Item>([[WEAPON, base.weapon]]);
     if (base.ammo) start.set(AMMO, base.ammo);
     let front: Assembly[] = [{ items: start, ...scale.measure(fixed) }];
@@ -350,33 +480,12 @@ class Search {
   #supplies(state: GameState, fight: FightEstimate): GearAdvice["supplies"] {
     const matched = this.#match(state);
     if (!matched) return null;
-    const { bonuses, player } = matched;
-    const uses: { item: GameId; perAttack: number }[] = [];
-    const spell = state.spell ? this.#data.combat.spells.get(state.spell) : undefined;
-    for (const { id, quantity } of spell?.runes ?? []) {
-      const flat = bonuses.sum("MagicSpells", "FlatRuneCost", {
-        Rune: id,
-        Spell: spell?.id ?? null,
-      });
-      const scope = { Element: spell?.element ?? null };
-      const saved = bonuses.sum("MagicSpells", "RunePreservationChance", scope);
-      uses.push({ item: id, perAttack: Math.max(0, quantity + flat) * Math.max(0, 1 - saved) });
-    }
-    const worn = state.equipment.filter(({ occupiedByOtherSlot }) => !occupiedByOtherSlot);
-    for (const { item: id } of worn) {
-      const ammoType = id ? this.#data.items.get(id)?.equipment?.ammoType : null;
-      if (!id || !ammoType) continue;
-      const saved = bonuses.sum("Player", "AmmoPreservationChance", { AmmoType: ammoType });
-      uses.push({
-        item: id,
-        perAttack: hitsPerAttack(matched, this.#data) * Math.max(0, 1 - saved),
-      });
-    }
+    const uses = usesPerAttack(matched, state, this.#data);
+    const { player } = matched;
     const attackMs = attackCycleMs(matched, this.#data);
     const cycle =
       (fight.killTimeMs + fight.spawnMs) / Math.max(fight.killTimeMs, player.attackIntervalMs);
     const [first] = uses
-      .filter(({ perAttack }) => perAttack > 0)
       .map(({ item, perAttack }) => {
         const attacks = (this.#owned.quantity.get(item) ?? 0) / perAttack;
         return { item, lastsForMs: attacks * attackMs * cycle };
@@ -384,6 +493,52 @@ class Search {
       .sort((a, b) => a.lastsForMs - b.lastsForMs);
     return first ?? null;
   }
+}
+
+/** Runy a střelivo na jeden útok. */
+function usesPerAttack(
+  matched: Matched,
+  state: GameState,
+  data: GameData,
+): { item: GameId; perAttack: number }[] {
+  const { bonuses } = matched;
+  const uses: { item: GameId; perAttack: number }[] = [];
+  const spell = state.spell ? data.combat.spells.get(state.spell) : undefined;
+  for (const { id, quantity } of spell?.runes ?? []) {
+    const flat = bonuses.sum("MagicSpells", "FlatRuneCost", {
+      Rune: id,
+      Spell: spell?.id ?? null,
+    });
+    const scope = { Element: spell?.element ?? null };
+    const saved = bonuses.sum("MagicSpells", "RunePreservationChance", scope);
+    uses.push({ item: id, perAttack: Math.max(0, quantity + flat) * Math.max(0, 1 - saved) });
+  }
+  const worn = state.equipment.filter(({ occupiedByOtherSlot }) => !occupiedByOtherSlot);
+  for (const { item: id } of worn) {
+    const ammoType = id ? data.items.get(id)?.equipment?.ammoType : null;
+    if (!id || !ammoType) continue;
+    const saved = bonuses.sum("Player", "AmmoPreservationChance", { AmmoType: ammoType });
+    uses.push({
+      item: id,
+      perAttack: hitsPerAttack(matched, data) * Math.max(0, 1 - saved),
+    });
+  }
+  return uses.filter(({ perAttack }) => perAttack > 0);
+}
+
+/** Runy a střelivo na jedno zabití. */
+export function usesPerKill(
+  matched: Matched,
+  state: GameState,
+  data: GameData,
+  killTimeMs: number,
+): Quantity[] {
+  const attacks =
+    Math.max(killTimeMs, matched.player.attackIntervalMs) / attackCycleMs(matched, data);
+  return usesPerAttack(matched, state, data).map(({ item, perAttack }) => ({
+    id: item,
+    quantity: perAttack * attacks,
+  }));
 }
 
 function hitsPerAttack({ player }: Matched, { combat }: GameData): number {
@@ -423,6 +578,7 @@ const DIRECTIONS: Record<string, Direction> = {
   FlatMinHit: more,
   FlatPowerRating: more,
   FlatProtectionRating: more,
+  FlatResistance: { better: 1, by: "foe" },
   FlatSpawnInterval: less,
   ImmunityFrom: { better: 1, by: "foe" },
   MaxHitCombatTriangle: more,
@@ -438,6 +594,7 @@ const DIRECTIONS: Record<string, Direction> = {
   PercentMaxHitpoints: more,
   PercentPowerRating: more,
   PercentProtectionRating: more,
+  PercentResistance: { better: 1, by: "foe" },
   PercentSpawnInterval: less,
   ResistanceCombatTriangle: { better: 1, by: "foe" },
 };
@@ -458,8 +615,13 @@ class Scale {
   /** Efekty, které můžou přijít na postavu. Obrana proti jiným je tu k ničemu. */
   readonly #threats: ReadonlySet<GameId>;
   readonly #dark: boolean;
+  readonly #situation: Situation;
+  /** Typy vybavení, u kterých záleží i na tom, že je slot obsazený. */
+  readonly #filled: ReadonlySet<GameId>;
   readonly #sets: ReadonlySet<GameId>[];
   readonly #keys = new Map<string, number>();
+  /** Osy, které jen chrání postavu. */
+  readonly #defensive = new Set<number>();
   readonly #setSigns: (readonly (1 | -1)[])[];
 
   constructor(
@@ -469,7 +631,11 @@ class Scale {
     foe: Fighter & { threats: ReadonlySet<GameId> },
     area: CombatArea | null,
     items: Item[],
+    situation: Situation,
+    filled: ReadonlySet<GameId>,
   ) {
+    this.#situation = situation;
+    this.#filled = filled;
     this.#state = state;
     this.#data = data;
     const element = spell?.element ?? equipment.element;
@@ -511,6 +677,11 @@ class Scale {
     });
     // Osy musí být známé předem, aby měly všechny součty stejnou délku.
     for (const item of items) for (const [key] of this.#contributions(item)) this.#key(key);
+    const guards = [foe.stance.evasionStat, style?.armourStat, style?.wardStat];
+    for (const [key, index] of this.#keys) {
+      const guarding = guards.some((stat) => stat && key.includes(stat));
+      if (guarding || DEFENSIVE.test(key)) this.#defensive.add(index);
+    }
   }
 
   measure(items: Item[]): Pick<Assembly, "values" | "attacks"> {
@@ -553,7 +724,11 @@ class Scale {
     );
   }
 
-  /** Přibližný výběr, když je sestav moc: součet vlastností vztažených k jejich rozsahu. */
+  /**
+   * Přibližný výběr, když je sestav moc: součet vlastností vztažených k jejich rozsahu. Proti
+   * slabému nepříteli rozhoduje útok a proti silnému obrana, proto se střídavě berou sestavy
+   * z pořadí, která obraně dávají různou váhu.
+   */
   strongest(entries: Assembly[], limit: number): Assembly[] {
     const width = entries[0]?.values.length ?? 0;
     const ranges = Array.from({ length: width }, (_, index) => {
@@ -561,15 +736,26 @@ class Scale {
       const low = column.reduce((a, b) => Math.min(a, b));
       return { low, size: column.reduce((a, b) => Math.max(a, b)) - low };
     });
-    const score = ({ values }: Assembly) =>
-      ranges.reduce((sum, { low, size }, index) => {
-        return size > 0 ? sum + ((values[index] ?? 0) - low) / size : sum;
-      }, 0);
-    return entries
-      .map((entry) => ({ entry, score: score(entry) }))
-      .sort((a, b) => b.score - a.score)
-      .slice(0, limit)
-      .map(({ entry }) => entry);
+    const ranked = DEFENCE_WEIGHTS.map((weight) => {
+      const score = ({ values }: Assembly) =>
+        ranges.reduce((sum, { low, size }, index) => {
+          if (size <= 0) return sum;
+          const share = ((values[index] ?? 0) - low) / size;
+          return sum + share * (this.#defensive.has(index) ? weight : 1);
+        }, 0);
+      return entries
+        .map((entry) => ({ entry, score: score(entry) }))
+        .sort((a, b) => b.score - a.score);
+    });
+    const picked = new Set<Assembly>();
+    for (let place = 0; place < entries.length; place += 1) {
+      for (const order of ranked) {
+        const entry = order[place]?.entry;
+        if (entry) picked.add(entry);
+        if (picked.size >= limit) return [...picked];
+      }
+    }
+    return [...picked];
   }
 
   #key(key: string): number {
@@ -591,10 +777,10 @@ class Scale {
     for (const { id, quantity } of equipment.ratings.protection) {
       if (id === this.#protection) yield ["protection", quantity];
     }
+    if (this.#filled.has(equipment.type)) yield [`obsazený ${equipment.type}`, 1];
     yield* this.#modifiers(equipment.bonuses);
-    for (const { effect, trigger, to, chance, turns, when } of equipment.bonuses.effects) {
-      const scope = { ...this.#own };
-      if (!when.every(({ dimension, id }) => scope[dimension] === id)) continue;
+    for (const { effect, trigger, to, chance, turns, condition } of equipment.bonuses.effects) {
+      if (condition && !isConditionMet(condition, this.#situation)) continue;
       yield [`efekt ${effect} ${trigger} ${to} ${turns ?? ""}`, chance];
     }
   }
@@ -605,6 +791,7 @@ class Scale {
       const rule = DIRECTIONS[stat.name];
       const scaled = scaleModifier(modifier, this.#state);
       if (!rule || target?.entity !== COMBAT || scaled.unsupportedCondition) continue;
+      if (scaled.condition && !isConditionMet(scaled.condition, this.#situation)) continue;
       if (!this.#dark && /Light|Darkness/.test(stat.name)) continue;
       if (!scope.every((entry) => this.#matters(entry, rule))) continue;
       const subject = scope.find(({ dimension }) => /^Combat(Stat|Level)$/.test(dimension))?.id;
@@ -742,8 +929,8 @@ function castableSpells(
   );
   const saved = (rune: GameId) =>
     bonuses.modifiers
-      .filter(({ stat, scope, unsupportedCondition }) => {
-        if (stat.name !== "FlatRuneCost" || unsupportedCondition) return false;
+      .filter(({ stat, scope, condition, unsupportedCondition }) => {
+        if (stat.name !== "FlatRuneCost" || condition || unsupportedCondition) return false;
         return scope.every(({ dimension, id }) => dimension === "Rune" && id === rune);
       })
       .reduce((sum, { value }) => sum + value, 0);
@@ -756,6 +943,12 @@ function castableSpells(
         return cost + saved(id) <= 0 || attacks * interval >= MIN_SUPPLY_MS;
       }),
   );
+  // Kouzlo, které zbraň sama posiluje, se podle základní síly vyřadit nesmí.
+  const boosted = new Set(
+    bonuses.modifiers.flatMap(({ condition }) =>
+      condition?.type === "spell" ? [condition.spell] : [],
+    ),
+  );
   const comparable = (spell: Spell) => spell.stats.length === 1 && isEmptyRating(spell);
   return castable.filter(
     (spell) =>
@@ -764,6 +957,7 @@ function castableSpells(
         const [theirs] = better.stats;
         return (
           comparable(spell) &&
+          !boosted.has(spell.id) &&
           comparable(better) &&
           better.attack === spell.attack &&
           better.element === spell.element &&
@@ -827,6 +1021,18 @@ export function compareFights(a: Rated, b: Rated): number {
     b.fight.killsPerHour - a.fight.killsPerHour ||
     a.fight.damageTakenPerKill - b.fight.damageTakenPerKill
   );
+}
+
+/** Jestli je sestava stejně bezpečná a pomalejší nejvýš o danou toleranci. */
+function isCloseTo(
+  own: { fight: FightEstimate | null; safety: FightSafety },
+  best: { fight: FightEstimate | null; safety: FightSafety },
+  tolerance: number,
+): boolean {
+  if (!own.fight || !best.fight || own.safety === "unsafe" || own.safety !== best.safety) {
+    return false;
+  }
+  return own.fight.killsPerHour >= best.fight.killsPerHour * (1 - tolerance);
 }
 
 /** S efekty nepřítele, které výpočet neumí, za bezpečný souboj neručí. */

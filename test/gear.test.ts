@@ -117,6 +117,23 @@ describe("bestGear", () => {
     });
   });
 
+  it("kus na úkoly vybere jen na nepřítele z úkolu", () => {
+    const plain = gear("Plain", "Helmet", { modifiers: [bonus("PercentMaxHit", 0.1)] });
+    const slayer = gear("Slayer", "Helmet", {
+      modifiers: [
+        { ...bonus("PercentMaxHit", 0.5), condition: { type: "slayerTask", style: null } },
+      ],
+    });
+    const { own, known, foe } = setUp({ items: [sword, plain, slayer] });
+    const task = { master: id("Kuren"), enemy: foe.id, killed: 0, total: 9, active: false };
+    const best = (slayerTasks: GameState["slayerTasks"]) => {
+      const report = bestGear({ ...own, slayerTasks }, known, foe.id);
+      return names(report?.styles[0]?.equipment ?? []);
+    };
+    expect(best([])).toContain("Plain");
+    expect(best([task])).toContain("Slayer");
+  });
+
   it("vynechá kusy, na které chybí úroveň", () => {
     const best = weapon("Best", "Sword", {
       stats: { AttackInterval: 2400, MeleeStrengthBonus: 200 },
@@ -226,6 +243,62 @@ describe("bestGear", () => {
     expect(found.fight.winnable).toBe(true);
     expect(names(found.equipment)).toHaveLength(4);
     expect(byStyle(search({ items }), "Melee").exhaustive).toBe(true);
+  });
+
+  it("rychlé hledání nezahodí útok kvůli obraně, která je k ničemu", () => {
+    // Obrana má víc vlastností než útok, takže při stejných vahách vždycky převáží.
+    const items = ["Helmet", "Torso", "Offhand"].flatMap((type, slot) =>
+      [0, 1, 2, 3, 4, 5, 6, 7].map((step) =>
+        gear(`${type}${step}`, type, {
+          // Každý kus chrání jinak, takže je kombinací k porovnání hodně.
+          stats: {
+            MeleeStrengthBonus: 60 - 7 * step - slot,
+            SlashDefenceBonus: 10 * step + slot,
+          },
+          modifiers: [
+            bonus("FlatMaxHitpoints", step && 5 + ((step * 3) % 8)),
+            bonus("FlatProtectionRating", step && 5 + ((step * 5) % 8)),
+          ],
+        }),
+      ),
+    );
+    const setup: Setup = {
+      items: [sword, ...items],
+      enemy: { levels: quantities({ Hitpoints: 200 }) },
+    };
+    const full = byStyle(search(setup), "Melee").fight.killsPerHour;
+    const quick = byStyle(search({ ...setup, options: { effort: "quick" } }), "Melee");
+    expect(quick.fight.killsPerHour).toBeGreaterThan(full * 0.97);
+  });
+
+  it("kvůli zanedbatelnému zrychlení nechá nasazené vybavení", () => {
+    const old = gear("Old", "Helmet", { modifiers: [bonus("PercentMaxHit", 0.5)] });
+    const slightly = gear("Slightly", "Helmet", { modifiers: [bonus("PercentMaxHit", 0.52)] });
+    const much = gear("Much", "Helmet", { modifiers: [bonus("PercentMaxHit", 3)] });
+    const helmet = (items: Item[], tolerance: number) => {
+      const { own, known, foe } = setUp({
+        items: [sword, old, ...items],
+        enemy: { levels: quantities({ Hitpoints: 200 }) },
+      });
+      const equipment = [worn("Weapon", sword.name), worn("Helmet", old.name)];
+      const report = bestGear({ ...own, equipment }, known, foe.id, { tolerance });
+      const [first] = report?.styles ?? [];
+      return { put: names(first?.equipment ?? []), changes: first?.changes.length };
+    };
+    expect(helmet([slightly], 0).put).toContain("Slightly");
+    expect(helmet([slightly], 0.05)).toEqual({ put: expect.arrayContaining(["Old"]), changes: 0 });
+    expect(helmet([much], 0.05).put).toContain("Much");
+  });
+
+  it("mezi stejně dobrými kusy nechá ty nasazené", () => {
+    const [mine, twin] = ["Zzz", "Aaa"].map((name) =>
+      gear(name, "Helmet", { stats: { MeleeStrengthBonus: 5 } }),
+    ) as [Item, Item];
+    const strong = gear("Strong", "Torso", { stats: { MeleeStrengthBonus: 80 } });
+    const { own, known, foe } = setUp({ items: [sword, twin, mine, strong] });
+    const equipment = [worn("Weapon", sword.name), worn("Helmet", mine.name)];
+    const [best] = bestGear({ ...own, equipment }, known, foe.id)?.styles ?? [];
+    expect(best?.changes).toEqual([{ slot: id("Torso"), from: null, to: strong.id }]);
   });
 
   it("neznámý nepřítel nemá žádnou radu", () => {

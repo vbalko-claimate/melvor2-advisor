@@ -8,6 +8,7 @@ import type {
 import type { GameId, Quantity } from "../contracts/common.js";
 import type { GameState } from "../contracts/game-state.js";
 import { Bonuses, Panel } from "./Breakdown.js";
+import { Busy } from "./Busy.js";
 import {
   formatDecimal,
   formatDuration,
@@ -58,7 +59,7 @@ export function Passive({
   if (!advice) {
     return (
       <div aria-busy={!failure}>
-        {failure ? <p>{failure.message}</p> : <div className="skeleton" />}
+        {failure ? <p>{failure.message}</p> : <Busy text="Počítám, co na pozadí poroste." />}
       </div>
     );
   }

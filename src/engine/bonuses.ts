@@ -202,7 +202,8 @@ export class RecipeBonuses {
     for (const bonus of this.#relevant) {
       const { source, modifier } = bonus;
       if (bonus.stat !== stat) continue;
-      if (modifier.unsupportedCondition) {
+      // Podmínky popisují souboj, u ostatních akcí je není podle čeho vyhodnotit.
+      if (modifier.unsupportedCondition || modifier.condition) {
         this.#refuse(bonus, "platí jen za podmínky, kterou appka nezná.");
         continue;
       }

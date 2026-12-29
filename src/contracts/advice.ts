@@ -154,7 +154,7 @@ interface NextStepBase {
 export interface SkillStep extends NextStepBase {
   kind: "skill";
   action: ActionAdvice;
-  /** Kolik čeho je potřeba, když jde o předmět, který chybí jinde. */
+  /** Kolik čeho je potřeba, když jde o předmět do plánu nebo o předmět, který chybí jinde. */
   targetItem: Quantity | null;
 }
 
@@ -225,6 +225,13 @@ export interface FightOption {
   gear: GearAdvice;
   /** Viz `IdleCheck`. */
   food: IdleCheck["food"];
+  wornFood: IdleCheck["food"];
+  /** Bez jídla ho postava přežít nemusí, takže se musí hlídat, aby nedošlo. */
+  needsFood: boolean;
+  /** Postoj, jak se jmenuje ve hře, a jestli je k té zbrani zvolený. */
+  stance: { name: string; isChosen: boolean };
+  /** Co musí hráč udělat, než souboj začne, např. převléknout se. Prázdné, když nic. */
+  setup: string[];
 }
 
 /** Skilly a nepřátelé, které teď potřebuje cíl. */
@@ -368,6 +375,8 @@ export interface IdleCheck {
   style: GameId;
   /** Jídlo z banky, které vystačí nejdéle. Null, když žádné není nebo není potřeba. */
   food: { item: GameId; perHour: number; lastsForMs: DurationMs } | null;
+  /** Jídlo nasazené do boje. Jen to postava jí sama. Null, když žádné není nebo není potřeba. */
+  wornFood: IdleCheck["food"];
   /** Proč se nehodí k hraní bez dozoru. Prázdné, když se hodí. */
   risks: string[];
 }
@@ -454,6 +463,8 @@ export type Goal =
   | { type: "quest"; quest: GameId }
   /** Porazit nepřítele aspoň jednou, i když na něj hráč teď nemá. */
   | { type: "enemy"; enemy: GameId }
+  /** Dodělat slayer úkol na tohohle nepřítele. Kolik jich zbývá, je ve stavu hry. */
+  | { type: "slayerTask"; enemy: GameId }
   /** Moct dělat akci, i když je teď zamčená. */
   | { type: "action"; skill: GameId; recipe: GameId };
 
@@ -486,6 +497,20 @@ export interface GoalStep {
   training: GoalTraining | null;
   /** Vyplněné u soubojů s jedním nepřítelem, i když na něj hráč ještě nemá. */
   fight: GoalFight | null;
+  /** Vyplněné u předmětů, které dává jedna činnost ve skillu. */
+  making: GoalMaking | null;
+  /** Bezpečný souboj, který krok na řadě splní. Null, když žádný takový není. */
+  combat: Pick<FightOption, "name" | "setup" | "needsFood"> | null;
+}
+
+export interface GoalMaking {
+  skill: GameId;
+  recipe: GameId;
+  /** Název činnosti ve hře. */
+  name: string;
+  item: GameId;
+  /** Kolik kusů ještě chybí. Popis kroku uvádí celkový počet. */
+  quantity: number;
 }
 
 export interface GoalFight {

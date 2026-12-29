@@ -120,7 +120,7 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - `quests` obsahují i zástupné questy, které hra zatím nenabízí. Skutečné jsou jen ty, které má v seznamu i save (`GameState.quests`).
 - Quest má kroky a v nich úkoly. Obojí jde po sobě, cíle uvnitř úkolu jdou plnit v libovolném pořadí.
 - `questStepActive` platí jen během daného kroku. Podmínka s nesplněným cílem uvnitř úkolu (`GoalIdIncomplete`) je `unsupported`.
-- Bonus s podmínkou má `unsupportedCondition: true`, nečitelné bojové efekty se počítají v `unsupportedEffects`. Nic se nezahazuje potichu.
+- Podmínku souboje (úkol od Slayer mastera, oblast, modlitba, postoj, styl, kouzlo, obsazený slot) nese `condition`. Podmínka nebo škálování, které appka nezná, má `unsupportedCondition: true`, nečitelné bojové efekty se počítají v `unsupportedEffects`. Nic se nezahazuje potichu.
 - Efekty jsou v `combat.effects`, klíčem je druh a ID, protože samotné ID se mezi druhy opakuje. `Bonuses.effects` a útoky na ně odkazují a přidávají šanci, cíl a spouštěč. Efekt, který appka zná jen jménem, má typ `unsupported`.
 - `CombatArea.effect` nese bonusy a efekty oblasti. Neplatí, pokud je hráč vypnul nákupem (`DisableAreaEffect`).
 - `perLevelOf` znamená, že se hodnota bonusu násobí úrovní uvedeného skillu.
@@ -130,7 +130,8 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 
 ## C-04 Doporučení
 - `confidence` celého výsledku odpovídá nejslabšímu použitému vzorci.
-- Bonus s `unsupportedCondition: true` patří do `notApplied` s důvodem.
+- Bonus s `unsupportedCondition: true` patří do `notApplied` s důvodem. Stejně tak bonus s `condition`, pokud nejde určit, jestli je splněná. Nesplněná podmínka se neohlašuje, bonus prostě neplatí.
+- Podmínky se vyhodnocují zvlášť pro každý souboj, viz `src/engine/conditions.ts`. Úkol platí od kteréhokoli mastera.
 - `unknown` požadavek se nikdy nevydává za `met`.
 - `unreadSources` vyjmenuje zdroje bonusů, které appka ze savu nečte: dočasné události, obětování výrobků a oheň z Firemakingu, pokud ze savu neplyne, že nehoří. U Thievingu, Agility a Astrology přidá i nezapočítaná zranění, pády a události. Lektvary jsou v toolbeltu, takže započítané jsou.
 - `DisplayRequirements` z herních dat jsou mezi požadavky. Akce dostupné jen během questu proto mimo něj vyjdou jako `unmet`.
@@ -146,8 +147,12 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - `GET /api/alert` vrací `RunAlert`, když nic neběží nebo běžící akci do 10 minut dojdou zásoby, jinak `null`.
 - `GET /api/runs` vrací `RunCheck[]`: dlouhé běhy a jejich srovnání s odhadem ze začátku, od nejnovějšího. Běžící má `isOpen`.
 - `NextAdvice.chores` a `UnattendedAdvice.chores` jsou drobnosti, které jde udělat hned: volné body v Astrology, zralá úroda a prázdné záhony.
-- `NextAdvice.gaps` a `UnattendedAdvice.gaps` jsou všechny levely a předměty, které chybí jinde. Důvod `gap` má návrh, který některý z nich doplní. Když jde o předmět, je v `SkillStep.targetItem`, kolik ho je potřeba.
+- `NextAdvice.gaps` a `UnattendedAdvice.gaps` jsou všechny levely a předměty, které chybí jinde. Důvod `gap` má návrh, který některý z nich doplní. Když jde o předmět, je v `SkillStep.targetItem`, kolik ho je potřeba. Stejně ho má i návrh, který vyrábí nebo sbírá předmět do plánu.
 - `GoalStep.fight` mají kroky, které jde splnit souboji s jedním nepřítelem, i když na něj hráč ještě nemá.
+- `GoalStep.making` mají předměty, které dává jedna činnost ve skillu. `quantity` je, kolik jich ještě chybí. Podle něj se krok dostane do návrhů a doplněk ho umí pustit.
+- `GoalStep.combat` mají kroky na řadě, které splní souboj vhodný bez dozoru. `needsFood` říká, že ho postava přežije jen s jídlem. `setup` říká, co musí hráč udělat před ním: převléknout se, vybrat kouzlo nebo nasadit jídlo. Prázdné znamená, že souboj může začít hned.
+- `FightOption` má totéž v `setup`, k tomu `wornFood` (výdrž nasazeného jídla, `food` je nejlepší z banky) a `stance` s názvem postoje ve hře.
+- `Goal` typu `slayerTask` bere počet zbývajících zabití z `GameState.slayerTasks`. Bez nedokončeného úkolu na nepřítele je cíl nemožný.
 - `Goal` typu `enemy` a `action` nikdy není splněný. Poslední krok je na řadě, jakmile na něj hráč má.
 - `GET /api/advice/skills` rozdělí skilly na `supported`, `passive` (rostou na pozadí) a `unsupported` s důvodem. Stejný důvod vrací chyba `UNSUPPORTED`. `withoutModel` vyjmenuje akce bez modelu uvnitř podporovaného skillu.
 - `GET /api/advice/passive` vrací `PassiveAdvice`: co teď běží, kolik XP za hodinu to dává a možnosti po skupinách. `visitHours` je interval sklizně ve Farmingu, nad 0 a nejvýš 168. Bez něj se sklízí hned. Jiný než pasivní skill vrátí `UNSUPPORTED`.
@@ -227,6 +232,10 @@ Modul exportuje funkce z `AutomationAddon` v `src/contracts/automation.ts`:
 | `POST /api/automation/watch` | `WatchRequest` |
 | `POST /api/automation/launch` | `LaunchRequest` |
 | `POST /api/automation/stop` | – |
+
+Když `AutomationStatus.skills` obsahuje `MelvorBase:Combat`, doplněk pouští i souboje. Smí jen ty, které mají prázdné `setup`. U soubojů s `needsFood` musí hlídat, aby jídlo nedošlo.
+
+`WatchRequest.startNow` pustí první krok plánu hned, i místo běžící akce, a chce vyplněný `goal`. `AutomationRun.goal` říká, podle kterého plánu doplněk jede, stav kroků si z něj a z běžící akce odvodí obrazovka Cíle.
 
 Pokyny server přijme jen jako `application/json` z vlastní stránky. Cíl a vyřazené skilly si pamatuje prohlížeč, doplněk proto dostane jejich stav při zapnutí.
 
