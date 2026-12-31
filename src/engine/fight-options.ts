@@ -92,8 +92,11 @@ export function bestFightFor(
     return share > 0 ? [{ id, style, share }] : [];
   });
   if (useful.length === 0) return null;
-  const options = [...data.enemies.values()]
-    .filter((enemy) => !avoid.includes(enemy.id) && !scout.locked(enemy))
+  const enemies = [...data.enemies.values()].filter(
+    (enemy) => !avoid.includes(enemy.id) && !scout.locked(enemy),
+  );
+  scout.survey(enemies);
+  const options = enemies
     .flatMap((enemy) => scout.styles(enemy.id))
     .filter((gear) => scout.risks(gear).length === 0)
     .flatMap((gear) =>

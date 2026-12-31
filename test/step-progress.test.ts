@@ -17,6 +17,7 @@ const step = (measure: StepMeasure | null, estimatedMs: number | null = 1000): G
   measure,
   activities: [],
   combat: null,
+  loadout: null,
 });
 const item = (value: number, target: number): StepMeasure => ({
   source: { type: "item", item: id("Net") },

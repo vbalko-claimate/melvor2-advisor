@@ -1,11 +1,6 @@
 import { useEffect, useState } from "react";
-import type {
-  Measurement,
-  PassiveAdvice,
-  SkillAdvice,
-  SkillCoverage,
-  SkillMetric,
-} from "../contracts/advice.js";
+import type { Measurement, SkillAdvice, SkillCoverage, SkillMetric } from "../contracts/advice.js";
+import type { ApiRoutes } from "../contracts/api.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameState } from "../contracts/game-state.js";
 import { type ApiFailure, get } from "./api.js";
@@ -71,7 +66,7 @@ export function useSkillAdvice(state: GameState, skill: GameId | null, metric: S
 
 /** Přehled skillu, který roste na pozadí. Při změně intervalu sklizně zůstává vidět předchozí. */
 export function usePassiveAdvice(state: GameState, skill: GameId, visitHours: number | null) {
-  const [advice, setAdvice] = useState<PassiveAdvice | null>(null);
+  const [advice, setAdvice] = useState<ApiRoutes["GET /api/advice/passive"] | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const { characterId, savedAt } = state;
 

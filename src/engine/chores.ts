@@ -3,8 +3,12 @@ import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { ASTROLOGY, constellationNodes } from "./astrology.js";
-import { ownedQuantities } from "./owned.js";
-import { FARMING, passiveAdvice } from "./passive.js";
+import { backgroundTips } from "./background-tips.js";
+import { count } from "./numbers.js";
+import { FARMING, RANCHING } from "./passive.js";
+
+/** Jak často hráč asi sklízí. Stejně začíná i přehled Farmingu. */
+const VISIT_MS = 8 * 3_600_000;
 
 interface ChoreOptions {
   excludedSkills: readonly GameId[];
@@ -12,7 +16,7 @@ interface ChoreOptions {
   now: number;
 }
 
-/** Drobnosti, které jde udělat hned: volné body v Astrology a záhony. */
+/** Drobnosti, které jde udělat hned: volné body v Astrology, záhony a ohrady. */
 export function findChores(
   state: GameState,
   data: GameData,
@@ -20,7 +24,10 @@ export function findChores(
 ): Chore[] {
   return [
     ...(excludedSkills.includes(ASTROLOGY) ? [] : freePoints(state, data)),
-    ...(excludedSkills.includes(FARMING) ? [] : plotChores(state, data, now)),
+    ...[FARMING, RANCHING]
+      .filter((skill) => !excludedSkills.includes(skill))
+      .flatMap((skill) => backgroundTips(state, data, skill, { now, visitMs: VISIT_MS }))
+      .filter(({ isReady }) => isReady),
   ];
 }
 
@@ -35,57 +42,9 @@ function freePoints(state: GameState, data: GameData): Chore[] {
         skill: ASTROLOGY,
         text: `Odemkni ${count(usable, "uzel", "uzly", "uzlů")} v souhvězdí ${name}`,
         detail: open.length > usable ? `Vybrat můžeš z ${nodes}.` : `${nodes}.`,
+        isReady: true,
+        xpPerHour: null,
       },
     ];
   });
 }
-
-function plotChores(state: GameState, data: GameData, now: number): Chore[] {
-  const advice = passiveAdvice(state, data, FARMING);
-  if (!advice) return [];
-  const { crops, plots } = data.farming;
-  const owned = ownedQuantities(state);
-  const ready = advice.running.filter(
-    ({ status, readyAt }) =>
-      status === "ready" || (status === "growing" && readyAt && Date.parse(readyAt) <= now),
-  );
-  const harvest: Chore[] =
-    ready.length === 0
-      ? []
-      : [
-          {
-            kind: "harvest",
-            skill: FARMING,
-            text: `Skliď ${count(ready.length, "záhon", "záhony", "záhonů")}`,
-            detail: `${ready.map(({ name, content }) => (content ? `${name}: ${content}` : name)).join(", ")}.`,
-          },
-        ];
-  const sow = advice.groups.flatMap(({ id, name, options }): Chore[] => {
-    const empty = state.farmPlots.filter(
-      ({ plot, status }) => status === "empty" && plots.get(plot)?.category === id,
-    );
-    if (empty.length === 0) return [];
-    // Možnosti už jsou seřazené od nejvýhodnější.
-    const best = options.find(
-      (option) =>
-        option.availability === "met" &&
-        crops
-          .get(option.id)
-          ?.recipe.ingredients.every((entry) => (owned.get(entry.id) ?? 0) >= entry.quantity),
-    );
-    return [
-      {
-        kind: "sow",
-        skill: FARMING,
-        text: `Osaď ${count(empty.length, "prázdný záhon", "prázdné záhony", "prázdných záhonů")}: ${name}`,
-        detail: best
-          ? `Z toho, na co máš suroviny, dá nejvíc XP ${best.name}.`
-          : "Na žádnou odemčenou plodinu teď nemáš suroviny.",
-      },
-    ];
-  });
-  return [...harvest, ...sow];
-}
-
-const count = (value: number, one: string, few: string, many: string): string =>
-  `${value} ${value === 1 ? one : value < 5 ? few : many}`;

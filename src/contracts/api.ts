@@ -1,4 +1,5 @@
 import type {
+  Chore,
   EnemyReport,
   GearCheck,
   GoalPlan,
@@ -73,7 +74,7 @@ export interface ApiRoutes {
   "GET /api/advice/unattended": UnattendedAdvice;
   "GET /api/advice/skills": SkillCoverage;
   "GET /api/advice/skill": SkillAdvice;
-  "GET /api/advice/passive": PassiveAdvice;
+  "GET /api/advice/passive": PassiveAdvice & { tips: Chore[] };
   "GET /api/advice/gear": GearCheck;
   "GET /api/advice/upgrades": UpgradeReport;
   "GET /api/advice/enemies": EnemyReport;

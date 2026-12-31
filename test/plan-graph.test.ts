@@ -18,6 +18,7 @@ const step = (id: string, dependsOn: string[] = [], done = false): GoalStep => (
   measure: null,
   activities: [],
   combat: null,
+  loadout: null,
 });
 
 describe("layoutPlan", () => {

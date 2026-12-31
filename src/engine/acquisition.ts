@@ -21,6 +21,9 @@ interface Route {
   costs: Quantity[];
 }
 
+/** Co hledání potřebuje vědět o soubojích. */
+type Fights = Pick<Scout, "locked" | "gear" | "loot">;
+
 export interface Acquisition {
   source: ItemSource;
   missing: Quantity[];
@@ -32,14 +35,14 @@ export interface Acquisition {
 export class Acquirer {
   readonly #state: GameState;
   readonly #data: GameData;
-  readonly #scout: Scout;
+  readonly #scout: Fights;
   readonly #owned: ReadonlyMap<GameId, number>;
   readonly #recipes = new Map<GameId, { skill: GameId; recipe: GameId }[]>();
   readonly #pools = new Map<GameId, BonusPool>();
   readonly #productions = new Map<string, ReturnType<typeof production>>();
   readonly #routes = new Map<GameId, Route[]>();
 
-  constructor(state: GameState, data: GameData, scout: Scout) {
+  constructor(state: GameState, data: GameData, scout: Fights) {
     this.#state = state;
     this.#data = data;
     this.#scout = scout;

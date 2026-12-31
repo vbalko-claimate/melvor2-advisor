@@ -78,6 +78,7 @@ export function Away({ state, items, compareGear, excluded, setExcluded }: Conte
           {current ? (
             <Card
               option={current}
+              state={state}
               running={state.activeAction?.recipe ?? null}
               durationMs={advice.durationMs}
               nameOf={nameOf}
@@ -150,6 +151,7 @@ export function Away({ state, items, compareGear, excluded, setExcluded }: Conte
 
 function Card({
   option,
+  state,
   running,
   durationMs,
   nameOf,
@@ -158,6 +160,7 @@ function Card({
   exclude,
 }: {
   option: UnattendedOption;
+  state: ContentProps["state"];
   /** Recept, který ve hře právě běží. */
   running: string | null;
   durationMs: number;
@@ -197,7 +200,9 @@ function Card({
             </div>
           )}
         </div>
-        {option.kind === "fight" && <FightSetup option={option.option} nameOf={nameOf} />}
+        {option.kind === "fight" && (
+          <FightSetup option={option.option} state={state} nameOf={nameOf} />
+        )}
         <div className="buttons">
           {option.kind === "skill" && (
             <LaunchButton action={option.action} isRunning={option.action.recipe === running} />

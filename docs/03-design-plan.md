@@ -107,7 +107,9 @@ Zdokumentované výjimky, které se nepočítají:
   - Nepočítá se růst deníku během lovu ani delší stopování neobjeveného zvířete.
 - **Farming:** se zálivkou, bez hnojiva. Hráč zadá, jak často sklízí, a růst se zaokrouhlí nahoru na jeho návštěvy, takže se mění i pořadí plodin. XP sedí na historii přesně, úroda do několika procent. Choroby a škůdci ubírají průměrné procento úrody.
 - **Ranching:** zvíře dává XP každou hodinu, mládě polovinu. Za týden vyšlo 34 646 XP proti skutečným 34 546. Zvířata se řadí podle XP celé ohrady, protože místa na pozemku je málo. Spokojenost, pamlsky a vzácné druhy se nepočítají.
-- **Farming a Ranching** se nesrovnávají s ostatními akcemi a nejsou na obrazovce Teď, protože běží souběžně s nimi.
+- **Farming a Ranching** se nesrovnávají s ostatními akcemi a nejsou mezi tréninkem na obrazovce Teď, protože běží souběžně s nimi. Návrhy k nim (co osít, koupit, postavit a vylepšit) jsou ve Skillech a co jde hned, je i na obrazovce Teď.
+  - Záhon ani pozemek se nenavrhne, dokud nějaký leží ladem, a plodina jen tehdy, když na ni jsou suroviny nebo je jde bez souboje sehnat. Zvíře jen s krmením na den.
+  - Stupně ohrad na sebe v datech navazují, proto se jejich ceny sčítají. Ověřené ve hře to není.
 - **Fishing:** čas je náhodný mezi dolní a horní mezí. XP přijde i za odpad.
 
 Vzorce jsou porovnané s přírůstky XP a herního času mezi zálohami savu. V úsecích, kde se během nich neměnily bonusy, vychází rozdíl do 5 % (u Smithingu v jednom půlhodinovém úseku 9 %); samotný interval rybaření do 1,1 %. Lokaci a strom save zpětně neuvádí, odvozují se z kořisti; úseky s questovými stromy se proto musí rozpočítat ručně. Ověřené jsou jen staty, které se v historii vyskytly: `PercentXPGained`, `DoubleDamageChance`, `PercentIncreaseRockBreakChance`, `FlatMaxInterval`, `SkipStepChance`, `FlatProficiency` a u krádeží `PercentInterval`. Jakmile výpočet použije jiný, výsledek je `estimate`. GP je vždy `estimate`.

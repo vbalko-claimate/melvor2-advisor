@@ -7,8 +7,8 @@ import type {
   GameState,
   HuntedAnimal,
   Loadout,
-  OwnedAnimal,
   QuestProgress,
+  RanchLand,
   SkillState,
   SkillStatistics,
   SlayerTask,
@@ -145,7 +145,7 @@ export function decodeState(save: RawSave, readDiagnostics: readonly Diagnostic[
       };
     }),
     farmPlots: decodeOptional(FARMING, "Passive", (r) => readPlots(r, save.header.savedAt), []),
-    ranchAnimals: decodeOptional(RANCHING, "Passive", readRanch, []),
+    ranchLands: decodeOptional(RANCHING, "Passive", readRanch, []),
     corrections: [],
     activeAction: save.active
       ? { entity: gameId(save.active.entity), name: save.header.actionName, recipe: null }
@@ -470,26 +470,27 @@ function readPlots(reader: BinaryReader, savedAt: string): FarmPlot[] {
 const later = (time: string, ms: number): string =>
   new Date(Date.parse(time) + Math.round(ms)).toISOString();
 
-function readRanch(reader: BinaryReader): OwnedAnimal[] {
+function readRanch(reader: BinaryReader): RanchLand[] {
   reader.bytes(61); // Časovače krmení a údržby a nastavení.
   reader.int64AsNumber(); // Herní čas.
-  const animals = repeat(reader.count(), () => {
-    reader.string(); // Pozemek.
+  const lands = repeat(reader.count(), (): RanchLand[] => {
+    const id = gameId(reader.string());
     const land = new BinaryReader(reader.bytes(reader.count()));
-    land.uint8(); // Koupený pozemek.
-    if (land.uint8() === 0) return [];
-    land.string(); // Ohrada.
+    const isOwned = land.uint8() !== 0;
+    if (land.uint8() === 0) return isOwned ? [{ land: id, enclosure: null, animals: [] }] : [];
+    const pen = gameId(land.string());
     const enclosure = new BinaryReader(land.bytes(land.count()));
     enclosure.bytes(29); // Časovač údržby a její stav.
-    return repeat(enclosure.count(), () => {
+    const animals = repeat(enclosure.count(), () => {
       const animal = gameId(enclosure.string());
       const data = new BinaryReader(enclosure.bytes(enclosure.count()));
       data.bytes(30); // Spokojenost a její násobky.
       return { animal, variant: gameId(data.string()) };
     });
+    return [{ land: id, enclosure: pen, animals }];
   });
   reader.rest(); // Odemčené druhy a poslední ohrady.
-  return animals.flat();
+  return lands.flat();
 }
 
 function readBait(reader: BinaryReader): GameId | null {

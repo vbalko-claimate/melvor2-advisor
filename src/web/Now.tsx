@@ -122,6 +122,7 @@ function Suggestions({ state, items, compareGear, excluded, setExcluded }: Conte
       {current?.kind === "fight" && (
         <FightCard
           step={current}
+          state={state}
           isRunning={
             state.activeAction?.entity === COMBAT && state.activeAction.name === current.option.name
           }

@@ -125,8 +125,8 @@ function withCombat(plan: GoalPlan, state: GameState, data: GameData, scout: Sco
       ? safeFight(fight.enemy, fight.style, data, scout)
       : training && bestFightFor(training.skill, data, scout, avoidedEnemies(plan.goal));
     if (!gear) return step;
-    const { name, setup, needsFood } = toOption(gear, state, data, scout);
-    return { ...step, combat: { name, setup, needsFood } };
+    const { name, setup, needsFood, loadout } = toOption(gear, state, data, scout);
+    return { ...step, combat: { name, setup, needsFood }, loadout };
   });
   return { ...plan, steps };
 }
@@ -155,8 +155,11 @@ function prepareFor(
   const found = new Map<string, readonly Preparation[]>();
   let costs: ItemCost | null = null;
   const cost: ItemCost = (item) => {
-    if (!costs) report("Zjišťuji, za jak dlouho jde sehnat které vybavení.");
-    costs ??= itemCosts(state, data, scout);
+    if (!costs) {
+      report("Zjišťuji, za jak dlouho jde sehnat které vybavení.");
+      scout.survey([...data.enemies.values()]);
+      costs = itemCosts(state, data, scout);
+    }
     return costs(item);
   };
   const supplier = new Supplier(state, data, new Acquirer(state, data, scout));
@@ -617,6 +620,7 @@ function toSteps(choices: ReadonlyMap<string, Choice>, root: string, state: Game
       measure: route && measureOf(choice, lower ?? null, measure),
       activities: route?.activities ?? [],
       combat: null,
+      loadout: route?.loadout ?? null,
     });
     return [key];
   };

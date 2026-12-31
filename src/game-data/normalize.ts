@@ -33,6 +33,7 @@ import type {
   Matchup,
   Modifier,
   Obstacle,
+  Place,
   Product,
   ProductGroup,
   Quest,
@@ -193,8 +194,7 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
     return {
       categories,
       plots: collect("FarmingPlot", (source, id) => ({
-        id,
-        name: source.string("DisplayName"),
+        ...readPlace(source, id),
         category: ref(source, "Category"),
       })),
       crops: collect("FarmingRecipe", (source, id): Crop => {
@@ -216,6 +216,19 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
     };
   }
 
+  function readPlace(source: Source, id: GameId): Place {
+    const price = source.optional("Costs");
+    return {
+      id,
+      name: source.string("DisplayName"),
+      price: price ? readQuantities(price) : [],
+      requirements: [
+        ...readRequirements(source),
+        ...readRequirements(source, "DisplayRequirements"),
+      ],
+    };
+  }
+
   function readRanching(): RanchingRules {
     const skill = gameId(`${namespace}:Ranching`);
     return {
@@ -234,15 +247,13 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
         name: source.string("DisplayName"),
         modifiers: readTemplate(source, "SelfBonuses"),
       })),
+      lands: collect("RanchingLand", readPlace),
       enclosures: [
         ...collect("RanchingEnclosure", (source, id) => ({
-          id,
+          ...readPlace(source, id),
           animals: source.strings("Animals").map(gameId),
           limit: source.number("AnimalLimit"),
-          requirements: [
-            ...readRequirements(source),
-            ...readRequirements(source, "DisplayRequirements"),
-          ],
+          next: source.has("UpgradesTo") ? ref(source, "UpgradesTo") : null,
         })).values(),
       ],
     };

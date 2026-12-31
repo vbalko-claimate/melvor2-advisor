@@ -21,6 +21,7 @@ import type { AutomationAddon } from "../contracts/automation.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
+import { backgroundTips } from "../engine/background-tips.js";
 import { findChores } from "../engine/chores.js";
 import { findArea } from "../engine/fight.js";
 import { wantedFights } from "../engine/fight-options.js";
@@ -278,7 +279,10 @@ async function handle(
       const visitMs = hours && hours * 3_600_000;
       const advice = passiveAdvice(state, readyGameData(service), skill, visitMs);
       if (!advice) throw new ApiError("UNSUPPORTED", "Tenhle skill na pozadí neroste.");
-      const passive: ApiRoutes["GET /api/advice/passive"] = advice;
+      const passive: ApiRoutes["GET /api/advice/passive"] = {
+        ...advice,
+        tips: backgroundTips(state, readyGameData(service), skill, { now: Date.now(), visitMs }),
+      };
       return sendData(response, passive, state.savedAt);
     }
     case "/api/measurements": {

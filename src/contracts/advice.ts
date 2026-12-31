@@ -1,6 +1,12 @@
 import type { Confidence, DurationMs, GameId, IsoDateTime, Quantity } from "./common.js";
 import type { GameData, Requirement } from "./game-data.js";
-import type { Correction, EquippedItem, GameState, SlayerTask } from "./game-state.js";
+import type {
+  Correction,
+  EquippedItem,
+  GameState,
+  SlayerTask,
+  ToolbeltSlot,
+} from "./game-state.js";
 
 export type RequirementStatus = "met" | "unmet" | "unknown";
 
@@ -181,13 +187,18 @@ export interface NextAdvice {
   chores: Chore[];
 }
 
-/** Drobnost, kterou jde udělat hned a akci tím hráč nepřeruší. */
+/** Drobnost, která nepřeruší běžící akci. */
 export interface Chore {
-  kind: "astrology" | "harvest" | "sow";
+  /** `plot` je nákup záhonu nebo pozemku, `pen` stavba ohrady. */
+  kind: "astrology" | "harvest" | "sow" | "plot" | "pen" | "animal";
   skill: GameId;
   text: string;
-  /** Které uzly nebo co zasít. */
+  /** Které uzly, co zasít nebo kolik to stojí. */
   detail: string;
+  /** Jde to udělat hned. Na ostatní ještě chybí peníze, materiál, level nebo sklizeň. */
+  isReady: boolean;
+  /** Kolik XP za hodinu přibude. Null, když o XP nejde. */
+  xpPerHour: number | null;
 }
 
 interface UnattendedBase {
@@ -218,6 +229,27 @@ export interface UnattendedAdvice {
 }
 
 /** Souboj vhodný bez dozoru i se sestavou. */
+/** Všechno, s čím výpočet souboje počítal. Prohlížeč to porovnává se současným stavem. */
+export interface FightLoadout {
+  style: GameId;
+  equipment: EquippedItem[];
+  stance: {
+    id: GameId;
+    /** Jak se jmenuje ve hře. */
+    name: string;
+    /** Postoj se ve hře volí pro každý druh zbraně zvlášť. */
+    weaponType: GameId | null;
+    /** Platí, dokud hráč pro ten druh zbraně žádný nezvolí. */
+    preset: GameId | null;
+  };
+  spell: GameId | null;
+  /** Modlitby a opasek appka nevybírá, jsou to ty zapnuté při výpočtu. */
+  prayers: GameId[];
+  toolbelt: ToolbeltSlot[];
+  /** Null, když jídlo není potřeba nebo žádné není. */
+  food: GameId | null;
+}
+
 export interface FightOption {
   enemy: GameId;
   name: string;
@@ -232,6 +264,7 @@ export interface FightOption {
   stance: { name: string; isChosen: boolean };
   /** Co musí hráč udělat, než souboj začne, např. převléknout se. Prázdné, když nic. */
   setup: string[];
+  loadout: FightLoadout;
 }
 
 /** Skilly a nepřátelé, které teď potřebuje cíl. */
@@ -375,6 +408,7 @@ export interface GearReport {
 /** Jak dlouho jde s jednou sestavou bojovat bez dozoru. */
 export interface IdleCheck {
   style: GameId;
+  loadout: FightLoadout;
   /** Jídlo z banky, které vystačí nejdéle. Null, když žádné není nebo není potřeba. */
   food: { item: GameId; perHour: number; lastsForMs: DurationMs } | null;
   /** Jídlo nasazené do boje. Jen to postava jí sama. Null, když žádné není nebo není potřeba. */
@@ -541,6 +575,8 @@ export interface GoalStep {
   activities: Activity[];
   /** Bezpečný souboj, který krok na řadě splní. Null, když žádný takový není. */
   combat: Pick<FightOption, "name" | "setup" | "needsFood"> | null;
+  /** Celá výbava na souboj. Null u kroků bez boje a tam, kde sestavu appka nezná. */
+  loadout: FightLoadout | null;
 }
 
 /** Číslo ve hře, podle kterého se pozná, jak je krok daleko. */

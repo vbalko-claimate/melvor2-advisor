@@ -3,6 +3,7 @@ import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { MIN_IDLE_MS, needsFood, type Scout } from "./enemies.js";
+import { weaponType } from "./loadout.js";
 import { enemyName, itemName, plainName } from "./names.js";
 
 /** Souboj i s tím, co mu chybí k puštění. */
@@ -26,6 +27,7 @@ export function toOption(
       isChosen: chosenStance(gear, state, data) === player.stance,
     },
     setup: setupFor(gear, state, data, scout),
+    loadout: scout.loadout(gear),
   };
 }
 
@@ -35,11 +37,9 @@ function chosenStance(
   state: GameState,
   data: GameData,
 ): GameId | undefined {
-  const type = equipment
-    .map(({ item }) => item && data.items.get(item)?.equipment?.weaponType)
-    .find(Boolean);
+  const type = weaponType(equipment, data);
   if (!type) return undefined;
-  const chosen = state.stances.find(({ weaponType }) => weaponType === type)?.stance;
+  const chosen = state.stances.find((entry) => entry.weaponType === type)?.stance;
   return chosen ?? data.combat.weaponStances.get(type)?.[0];
 }
 

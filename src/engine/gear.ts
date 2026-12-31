@@ -101,6 +101,8 @@ export interface GearOptions {
   other?: BonusPool;
   /** Zkusí jen sestavy s tímhle kusem. Současné vybavení pak nepočítá. */
   wearing?: GameId;
+  /** Hledá jen v jednom bojovém stylu. Současné vybavení pak nepočítá. */
+  only?: GameId;
   /** O jaký podíl smí být nasazené vybavení pomalejší, aby se kvůli němu nemělo cenu převlékat. */
   tolerance?: number;
 }
@@ -133,6 +135,7 @@ export function bestGear(
     searchMs = effort === "quick" ? SEARCH_STEPS : SEARCH_MS,
     other = collectOtherBonuses(state, data, COMBAT),
     wearing,
+    only,
     tolerance = 0,
   }: GearOptions = {},
 ): GearReport | null {
@@ -144,7 +147,12 @@ export function bestGear(
   if (wearing) keepOnly(owned, data, wearing);
   const { bases, unavailable } = findBases(state, data, owned, wearing !== undefined);
   const count = [...bases.values()].reduce((sum, own) => sum + own.length, 0);
-  const clock = new Clock(now, searchMs, count);
+  if (only) {
+    for (const style of bases.keys()) if (style !== only) bases.delete(style);
+  }
+  // Styl dostane stejný díl hledání, jako kdyby se zkoušely všechny.
+  const share = (only ? (bases.get(only)?.length ?? 0) : count) / Math.max(1, count);
+  const clock = new Clock(now, searchMs * share, count * share);
   const search = new Search(state, data, enemy, foe, area, other, owned, clock, EFFORTS[effort]);
   const styles: GearAdvice[] = [];
   for (const [style, own] of bases) {
@@ -154,7 +162,7 @@ export function bestGear(
   }
   const { fullFights } = EFFORTS[effort];
   const limit = fullFights === undefined ? {} : { fights: fullFights };
-  const current = wearing ? null : estimateFight(state, data, enemyId, { other, ...limit });
+  const current = wearing || only ? null : estimateFight(state, data, enemyId, { other, ...limit });
   styles.sort((a, b) => compareFights(a, b) || a.style.localeCompare(b.style));
   const [first] = styles;
   const kept = styles.findIndex(({ changes }) => changes.length === 0);

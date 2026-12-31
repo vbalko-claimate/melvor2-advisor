@@ -24,6 +24,7 @@ const step: GoalStep = {
   measure: { source: { type: "item", item: id("Net") }, value: 20, target: 100 },
   activities: [],
   combat: null,
+  loadout: null,
 };
 const PLAN: GoalPlan = {
   status: "planned",

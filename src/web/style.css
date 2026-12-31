@@ -838,3 +838,47 @@ dd {
   gap: 0.25rem 1rem;
   align-items: baseline;
 }
+
+.outfit {
+  display: grid;
+  gap: 8px;
+}
+.outfit p,
+.outfit dd {
+  margin: 0;
+}
+.outfit dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+.outfit dl > div {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--ink);
+}
+.outfit dd {
+  text-align: start;
+}
+.outfit dt {
+  color: var(--soft);
+  font-size: 15px;
+}
+.outfit .differs {
+  border-color: var(--hot);
+}
+.outfit .differs dd {
+  font-weight: 700;
+}
+.outfit .differs small,
+.outfit .warn {
+  color: var(--hot);
+}
+.hero .outfit .soft,
+.hero .outfit .warn {
+  color: inherit;
+}

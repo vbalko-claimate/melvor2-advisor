@@ -3,6 +3,7 @@ import type {
   EnemyGoal,
   EnemyReport,
   FightEstimate,
+  FightLoadout,
   GearAdvice,
   GearCheck,
   GearReport,
@@ -13,7 +14,9 @@ import type { GameState, SlayerTask } from "../contracts/game-state.js";
 import { type BonusPool, collectEquipmentBonuses, collectOtherBonuses } from "./bonuses.js";
 import { estimateFight, findArea } from "./fight.js";
 import { COMBAT, CombatBonuses, matchFighters, situationOf } from "./fighters.js";
-import { bestGear, usesPerKill } from "./gear.js";
+import { usesPerKill } from "./gear.js";
+import { isRecalled, recallGear, rememberGear } from "./gear-memo.js";
+import { loadoutFor } from "./loadout.js";
 import { checkRequirements, combineStatuses } from "./requirements.js";
 
 const HOUR = 3_600_000;
@@ -30,6 +33,16 @@ const STANCE_FIGHTS = 300;
 /** Kvůli menšímu zrychlení nemá cenu se převlékat. */
 const WORTH_CHANGING = 0.03;
 
+/** Kvůli pár nepřátelům se pomocníci nevyplatí. */
+const CREW_FROM = 12;
+
+/** Prozkoumá víc nepřátel najednou. Koho ve výsledku není, toho si průzkum spočítá sám. */
+export type Crew = (
+  state: GameState,
+  data: GameData,
+  enemies: readonly GameId[],
+) => ReadonlyMap<GameId, GearReport | null>;
+
 /** Pamatuje si nejlepší rychlou sestavu na nepřítele, ať se nepočítá vícekrát. */
 export class Scout {
   readonly #state: GameState;
@@ -37,9 +50,12 @@ export class Scout {
   readonly #other: BonusPool;
   readonly #known = new Map<GameId, GearAdvice[]>();
 
-  constructor(state: GameState, data: GameData) {
+  readonly #crew: Crew | null;
+
+  constructor(state: GameState, data: GameData, crew: Crew | null = null) {
     this.#state = state;
     this.#data = data;
+    this.#crew = crew;
     this.#other = collectOtherBonuses(state, data, COMBAT);
   }
 
@@ -51,15 +67,37 @@ export class Scout {
   styles(enemy: GameId): GearAdvice[] {
     let styles = this.#known.get(enemy);
     if (!styles) {
-      const options = {
-        effort: "quick",
-        other: this.#other,
-        tolerance: WORTH_CHANGING,
-      } as const;
-      styles = bestGear(this.#state, this.#data, enemy, options)?.styles ?? [];
+      styles = this.report(enemy)?.styles ?? [];
       this.#known.set(enemy, styles);
     }
     return styles;
+  }
+
+  /** Celá výbava i s jídlem, které by postava měla mít nasazené. */
+  loadout(gear: GearAdvice): FightLoadout {
+    const [best, worn] = [this.food(gear), this.wornFood(gear)];
+    const food = (worn?.lastsForMs ?? 0) >= MIN_IDLE_MS ? worn : (best ?? worn);
+    return loadoutFor(gear, food?.item ?? null, this.#state, this.#data);
+  }
+
+  report(enemy: GameId): GearReport | null {
+    return recallGear(this.#state, this.#data, enemy, this.#options);
+  }
+
+  /** Připraví sestavy na víc nepřátel najednou. Bez pomocníků se počítají, až když je někdo chce. */
+  survey(enemies: readonly Enemy[]): void {
+    if (!this.#crew) return;
+    const missing = enemies.flatMap(({ id }) =>
+      this.#known.has(id) || isRecalled(this.#state, this.#data, id, this.#options) ? [] : id,
+    );
+    if (missing.length < CREW_FROM) return;
+    for (const [id, report] of this.#crew(this.#state, this.#data, missing)) {
+      rememberGear(this.#state, this.#data, id, this.#options, report);
+    }
+  }
+
+  get #options() {
+    return { effort: "quick", other: this.#other, tolerance: WORTH_CHANGING } as const;
   }
 
   /** Souboj ve stejné sestavě, ale v jiném postoji. */
@@ -193,6 +231,7 @@ export const SHORTAGES: readonly string[] = [NO_FOOD, SHORT_FOOD, SHORT_AMMO];
 export function checkGear(report: GearReport, enemy: Enemy, scout: Scout): GearCheck {
   const idle = report.styles.map((gear) => ({
     style: gear.style,
+    loadout: scout.loadout(gear),
     food: scout.food(gear),
     wornFood: scout.wornFood(gear),
     risks: scout.risks(gear),
@@ -209,7 +248,9 @@ export function chooseEnemies(
   scout = new Scout(state, data),
 ): EnemyReport {
   const report: EnemyReport = { goal, recommended: [], risky: [], unavailable: [] };
-  for (const { enemy, task } of targets(state, data, goal)) {
+  const all = targets(state, data, goal);
+  scout.survey(all.flatMap(({ enemy }) => (scout.locked(enemy) ? [] : enemy)));
+  for (const { enemy, task } of all) {
     const locked = scout.locked(enemy);
     if (locked) {
       report.unavailable.push({ enemy: enemy.id, reason: locked });

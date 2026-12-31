@@ -8,6 +8,7 @@ import { Busy } from "./Busy.js";
 import { DoneSteps } from "./DoneSteps.js";
 import { formatDuration, formatLeft, formatNumber, nameFromId } from "./format.js";
 import { Mark } from "./Mark.js";
+import { Outfit } from "./Outfit.js";
 import { Picker, type PickerOption } from "./Picker.js";
 import { ChoiceList, type Editing } from "./PlanChoices.js";
 import { PlanMap } from "./PlanMap.js";
@@ -157,7 +158,11 @@ function Plan({ plan, editing }: { plan: GoalPlan; editing: Editing }) {
       <Choice<View> legend="Zobrazení plánu" options={VIEWS} value={view} onChange={setView} />
       {view === "graph" && <PlanMap steps={steps} progress={progress} editing={editing} />}
       {view === "list" && (
-        <Steps steps={all ? open : open.slice(0, STEP_LIMIT)} progress={progress} />
+        <Steps
+          steps={all ? open : open.slice(0, STEP_LIMIT)}
+          progress={progress}
+          editing={editing}
+        />
       )}
       {view === "list" && open.length > STEP_LIMIT && !all && (
         <button type="button" className="outline more" onClick={() => setAll(true)}>
@@ -172,13 +177,15 @@ function Plan({ plan, editing }: { plan: GoalPlan; editing: Editing }) {
 function Steps({
   steps,
   progress,
+  editing: { state, items },
 }: {
   steps: GoalStep[];
   progress: ReadonlyMap<string, StepProgress>;
+  editing: Editing;
 }) {
   return (
     <ol className="steps">
-      {steps.map(({ id, description, note, done, ready }) => {
+      {steps.map(({ id, description, note, done, ready, loadout }) => {
         const { percent = null, leftMs = null } = progress.get(id) ?? {};
         return (
           <li key={id}>
@@ -187,6 +194,16 @@ function Steps({
               <strong>{description}</strong>
               {ready && <span className="good"> na řadě</span>}
               {note && <small>{note}</small>}
+              {loadout && (
+                <details open={ready}>
+                  <summary>Výbava na souboj</summary>
+                  <Outfit
+                    loadout={loadout}
+                    state={state}
+                    nameOf={(own) => items?.[own]?.name ?? nameFromId(own)}
+                  />
+                </details>
+              )}
             </div>
             {!done && (
               <span className={leftMs === null ? "soft" : undefined}>

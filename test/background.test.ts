@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GameId } from "../src/contracts/common.js";
-import type { GameState } from "../src/contracts/game-state.js";
+import type { GameState, OwnedAnimal, RanchLand } from "../src/contracts/game-state.js";
+import { backgroundTips } from "../src/engine/background-tips.js";
 import { findChores } from "../src/engine/chores.js";
 import { passiveAdvice } from "../src/engine/passive.js";
 import { skillAdvice, skillCoverage } from "../src/engine/skill-advice.js";
@@ -24,6 +25,11 @@ const bonus = (skill: string, component: string, name: string, value: number, ex
   Stat: { StatsType: id(`${skill}Action`), Name: name },
   Value: value,
   LocalContext: { Component: { Entity: id(skill), Component: component }, ...extra },
+});
+
+const gold = (quantity: number) => ({
+  Items: [],
+  Currencies: [{ Currency: id("GoldPieces"), Quantity: quantity }],
 });
 
 function source() {
@@ -84,6 +90,7 @@ function source() {
       FarmingPlot: [
         { Id: "Plot1", DisplayName: "Plot 1", Category: id("Allotments") },
         { Id: "Plot2", DisplayName: "Plot 2", Category: id("Allotments") },
+        { Id: "Plot3", DisplayName: "Plot 3", Category: id("Allotments"), Costs: gold(900) },
       ],
       FarmingRecipe: [
         {
@@ -140,10 +147,32 @@ function source() {
         },
         { Id: "PigAdult", DisplayName: "Adult", SelfBonuses: [] },
       ],
+      RanchingLand: [
+        { Id: "Land1", DisplayName: "Land 1", Costs: gold(100), Requirements: [] },
+        { Id: "Land2", DisplayName: "Land 2", Costs: gold(5000), Requirements: [] },
+      ],
       RanchingEnclosure: [
-        { Id: "PenI", Animals: [id("Pig")], AnimalLimit: 3, Requirements: [] },
+        {
+          Id: "PenI",
+          DisplayName: "Pen I",
+          Animals: [id("Pig")],
+          AnimalLimit: 3,
+          Costs: { Items: [{ Item: id("Garlic"), Quantity: 100 }], Currencies: [] },
+          UpgradesTo: id("PenII"),
+          Requirements: [],
+        },
         {
           Id: "PenII",
+          DisplayName: "Pen II",
+          Animals: [id("Pig")],
+          AnimalLimit: 5,
+          Costs: { Items: [{ Item: id("Garlic"), Quantity: 200 }], Currencies: [] },
+          UpgradesTo: id("PenIII"),
+          Requirements: [level("Ranching", 40)],
+        },
+        {
+          Id: "PenIII",
+          DisplayName: "Pen III",
           Animals: [id("Pig")],
           AnimalLimit: 9,
           Requirements: [level("Ranching", 90)],
@@ -200,7 +229,7 @@ describe("čtení skillů na pozadí ze savu", () => {
         w
           .bytes(new Uint8Array(61))
           .int64(0n)
-          .int32(2)
+          .int32(3)
           .string(id("Land1"))
           .block((land) =>
             land
@@ -216,9 +245,18 @@ describe("čtení skillů na pozadí ze savu", () => {
               ),
           )
           .string(id("Land2"))
-          .block((land) => land.uint8(0).uint8(0)),
+          .block((land) => land.uint8(0).uint8(0))
+          .string(id("Land3"))
+          .block((land) => land.uint8(1).uint8(0)),
     });
-    expect(state.ranchAnimals).toEqual([{ animal: id("Pig"), variant: id("PigChild") }]);
+    expect(state.ranchLands).toEqual([
+      {
+        land: id("Land1"),
+        enclosure: id("PenI"),
+        animals: [{ animal: id("Pig"), variant: id("PigChild") }],
+      },
+      { land: id("Land3"), enclosure: null, animals: [] },
+    ]);
     expect(state.diagnostics.filter(({ path }) => path.includes("Ranching"))).toEqual([]);
   });
 });
@@ -248,6 +286,12 @@ describe("Hunting", () => {
   });
 });
 
+const pen = (name: string, animals: OwnedAnimal[]): RanchLand => ({
+  land: id("Land1"),
+  enclosure: id(name),
+  animals,
+});
+
 describe("passiveAdvice", () => {
   it("skilly na pozadí mají vlastní skupinu", () => {
     expect(skillCoverage(data).passive).toEqual([FARMING, RANCHING]);
@@ -272,9 +316,11 @@ describe("passiveAdvice", () => {
 
   it("u zvířat rozpočítá dětství na celý život a vezme dostupnou ohradu", () => {
     const state = withLevel(RANCHING, 50, {
-      ranchAnimals: [
-        { animal: id("Pig"), variant: id("PigChild") },
-        { animal: id("Pig"), variant: id("PigAdult") },
+      ranchLands: [
+        pen("PenI", [
+          { animal: id("Pig"), variant: id("PigChild") },
+          { animal: id("Pig"), variant: id("PigAdult") },
+        ]),
       ],
     });
     const advice = passiveAdvice(state, data, RANCHING);
@@ -284,7 +330,7 @@ describe("passiveAdvice", () => {
       ["adult", 1],
     ]);
     const [pig] = advice?.groups[0]?.options ?? [];
-    expect(pig).toMatchObject({ capacity: 3, availability: "met", lifespanMs: 100 * HOUR });
+    expect(pig).toMatchObject({ capacity: 5, availability: "met", lifespanMs: 100 * HOUR });
     expect(pig?.xpPerHour.result).toBeCloseTo(38);
   });
 });
@@ -315,5 +361,89 @@ describe("findChores: záhony", () => {
     expect(seeds.length).toBeGreaterThan(0);
     expect(detail([])).toContain("nemáš suroviny");
     expect(detail(seeds.map((seed) => ({ ...seed, tab: 0 })))).toContain("Garlic");
+  });
+});
+
+describe("backgroundTips", () => {
+  const own = (entries: Record<string, number>) =>
+    Object.entries(entries).map(([name, quantity]) => ({ id: id(name), quantity, tab: 0 }));
+  const money = (quantity: number) => [{ id: id("GoldPieces"), quantity }];
+  const garden = (changes: Partial<GameState>, status: "empty" | "growing" = "growing") =>
+    backgroundTips(
+      withLevel(FARMING, 50, {
+        farmPlots: ["Plot1", "Plot2"].map((plot) => ({
+          plot: id(plot),
+          crop: id("Garlic"),
+          status,
+          readyAt: status === "growing" ? SAVED_AT : null,
+        })),
+        ...changes,
+      }),
+      data,
+      FARMING,
+      { now: 0 },
+    );
+  const ranch = (changes: Partial<GameState>) =>
+    backgroundTips(withLevel(RANCHING, 50, changes), data, RANCHING, { now: 0 });
+  const pigs = (count: number): OwnedAnimal[] =>
+    Array.from({ length: count }, () => ({ animal: id("Pig"), variant: id("PigAdult") }));
+  const feed = { Grain: 100_000 };
+
+  it("další záhon navrhne, až když žádný neleží ladem", () => {
+    const bank = own({ Seed: 30 });
+    expect(garden({ bank, currencies: money(900) })).toMatchObject([
+      { kind: "plot", text: "Kup záhon Plot 3", isReady: true, xpPerHour: 20 },
+    ]);
+    const [poor] = garden({ bank, currencies: money(100) });
+    expect(poor).toMatchObject({ kind: "plot", isReady: false });
+    expect(poor?.detail).toContain("Chybí ti 800 GP");
+    expect(garden({ bank, currencies: money(900) }, "empty").map(({ kind }) => kind)).toEqual([
+      "sow",
+    ]);
+  });
+
+  it("bez semínek ani cesty k nim záhon nekupuje", () => {
+    expect(garden({ currencies: money(900) })).toEqual([]);
+  });
+
+  it("na prázdný pozemek postaví nejvyšší stupeň, na který je materiál", () => {
+    const ranchLands = [{ land: id("Land1"), enclosure: null, animals: [] }];
+    const build = (garlic: number) =>
+      ranch({ ranchLands, bank: own({ Garlic: garlic, ...feed }), currencies: money(3000) });
+    // Druhý stupeň stojí 100 + 200, protože navazuje na první.
+    expect(build(299)).toMatchObject([
+      { kind: "pen", text: "Postav Pen I na prázdném pozemku Land 1", isReady: true },
+    ]);
+    expect(build(300)[0]).toMatchObject({ text: "Postav Pen II na prázdném pozemku Land 1" });
+    expect(build(99)[0]).toMatchObject({ isReady: false });
+    expect(build(99)[0]?.detail).toContain("Chybí ti 1× Garlic");
+  });
+
+  it("zvíře, na které není krmení, nenavrhne", () => {
+    const ranchLands = [pen("PenI", pigs(1))];
+    expect(ranch({ ranchLands, bank: own({ Garlic: 500 }), currencies: money(9000) })).toEqual([]);
+  });
+
+  it("doplní volná místa, vylepší ohradu a koupí další pozemek", () => {
+    const ranchLands = [pen("PenI", pigs(1))];
+    const tips = ranch({
+      ranchLands,
+      bank: own({ Garlic: 200, ...feed }),
+      currencies: money(6000),
+    });
+    expect(tips.map(({ kind, text }) => [kind, text])).toEqual([
+      ["plot", "Kup pozemek Land 2"],
+      ["animal", "Kup 2× Pig na pozemek Land 1"],
+      ["pen", "Vylepši ohradu na pozemku Land 1 na Pen II"],
+    ]);
+  });
+
+  it("na obrazovce Teď je jen to, co jde hned", () => {
+    const state = withLevel(RANCHING, 50, {
+      ranchLands: [pen("PenI", pigs(3))],
+      bank: own(feed),
+    });
+    expect(backgroundTips(state, data, RANCHING, { now: 0 }).length).toBeGreaterThan(0);
+    expect(findChores(state, data, { excludedSkills: [], now: 0 })).toEqual([]);
   });
 });

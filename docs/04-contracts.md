@@ -97,7 +97,7 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - `diagnostics` říká, co chybí. Prázdné pole `bank` bez diagnostiky znamená prázdnou banku.
 - `savedAt` je čas zapsaný v savu, ne čas změny souboru.
 - `activeAction.recipe` doplní `linkState` podle zobrazovaného názvu. U boje a neznámého názvu je `null`.
-- `hunting` spojuje deník s vybranou pastí a návnadou. `farmPlots` obsahuje jen koupené záhony, `readyAt` se počítá z herních hodin (60 tiků za sekundu) od `savedAt`.
+- `hunting` spojuje deník s vybranou pastí a návnadou. `farmPlots` obsahuje jen koupené záhony, `readyAt` se počítá z herních hodin (60 tiků za sekundu) od `savedAt`. `ranchLands` jsou koupené pozemky i s ohradou a zvířaty, prázdný má `enclosure` null.
 - `corrections` ze savu nejdou, dekodér vrací prázdné pole. Doplní je server z měření.
 - ID, které není v herních datech, ve stavu zůstane a přidá se `UNKNOWN_GAME_ID`.
 
@@ -146,16 +146,17 @@ Data slotu v toolbeltu: `int32` množství, `byte` má předmět, a pokud ano, `
 - Boj se z návrhů vyřadí jako celek přes `exclude=MelvorBase:Combat`.
 - `GET /api/alert` vrací `RunAlert`, když nic neběží nebo běžící akci do 10 minut dojdou zásoby, jinak `null`.
 - `GET /api/runs` vrací `RunCheck[]`: dlouhé běhy a jejich srovnání s odhadem ze začátku, od nejnovějšího. Běžící má `isOpen`.
-- `NextAdvice.chores` a `UnattendedAdvice.chores` jsou drobnosti, které jde udělat hned: volné body v Astrology, zralá úroda a prázdné záhony.
+- `NextAdvice.chores` a `UnattendedAdvice.chores` jsou drobnosti, které jde udělat hned: volné body v Astrology, zralá úroda, prázdné záhony a návrhy pro Farming a Ranching. Co ještě nejde (`isReady` je `false`), v nich není.
 - `NextAdvice.gaps` a `UnattendedAdvice.gaps` jsou všechny levely a předměty, které chybí jinde. Důvod `gap` má návrh, který některý z nich doplní. Když jde o předmět, je v `SkillStep.targetItem`, kolik ho je potřeba. Stejně ho má i návrh, který vyrábí nebo sbírá předmět do plánu.
 - `GoalStep.fight` mají kroky, které jde splnit souboji s jedním nepřítelem, i když na něj hráč ještě nemá.
 - `GoalStep.making` mají předměty, které dává jedna činnost ve skillu. `quantity` je, kolik jich ještě chybí. Podle něj se krok dostane do návrhů a doplněk ho umí pustit.
 - `GoalStep.combat` mají kroky na řadě, které splní souboj vhodný bez dozoru. `needsFood` říká, že ho postava přežije jen s jídlem. `setup` říká, co musí hráč udělat před ním: převléknout se, vybrat kouzlo nebo nasadit jídlo. Prázdné znamená, že souboj může začít hned.
 - `FightOption` má totéž v `setup`, k tomu `wornFood` (výdrž nasazeného jídla, `food` je nejlepší z banky) a `stance` s názvem postoje ve hře.
+- `FightLoadout` (`GoalStep.loadout`, `FightOption.loadout`, `IdleCheck.loadout`) je celá výbava, se kterou souboj počítal: vybavení, postoj, kouzlo, modlitby, opasek a jídlo. Modlitby a opasek appka nevybírá, bere ty zapnuté při výpočtu. Null mají kroky bez boje, dungeony (každý nepřítel má jinou sestavu) a bojový trénink, dokud na něj nedojde řada.
 - `Goal` typu `slayerTask` bere počet zbývajících zabití z `GameState.slayerTasks`. Bez nedokončeného úkolu na nepřítele je cíl nemožný.
 - `Goal` typu `enemy` a `action` nikdy není splněný. Poslední krok je na řadě, jakmile na něj hráč má.
 - `GET /api/advice/skills` rozdělí skilly na `supported`, `passive` (rostou na pozadí) a `unsupported` s důvodem. Stejný důvod vrací chyba `UNSUPPORTED`. `withoutModel` vyjmenuje akce bez modelu uvnitř podporovaného skillu.
-- `GET /api/advice/passive` vrací `PassiveAdvice`: co teď běží, kolik XP za hodinu to dává a možnosti po skupinách. `visitHours` je interval sklizně ve Farmingu, nad 0 a nejvýš 168. Bez něj se sklízí hned. Jiný než pasivní skill vrátí `UNSUPPORTED`.
+- `GET /api/advice/passive` vrací `PassiveAdvice`: co teď běží, kolik XP za hodinu to dává a možnosti po skupinách. `visitHours` je interval sklizně ve Farmingu, nad 0 a nejvýš 168. Bez něj se sklízí hned. K přehledu přidá `tips`: všechny návrhy, i ty, na které zatím něco chybí. `xpPerHour` říká, kolik by přinesly. Jiný než pasivní skill vrátí `UNSUPPORTED`.
 - `ActionAdvice.correction` je oprava z měření a v `computed` má XP za hodinu bez ní.
 - Vyřazené skilly si pamatuje prohlížeč a posílá je v parametru `exclude`. Server ani save se nemění.
 - Při shodě rozhoduje `skill`, potom `recipe`, abecedně.
@@ -205,7 +206,7 @@ Server hotový plán drží. S dalším savem v něm jen posune počty a časy (
 
 `GET /api/goals` vyjmenuje dungeony a questy, které hra nabízí a hráč je nemá hotové. Zvolený cíl i s úpravami plánu (`avoid`, `prepare`) si pamatuje prohlížeč pro každou postavu zvlášť, server ho neukládá. Nesplnitelný cíl není chyba, vrátí se `GoalPlan` se stavem `impossible`.
 
-Rady k boji a plán k cíli trvají i vteřiny, proto se počítají mimo hlavní vlákno a server mezitím odpovídá. Výsledek se pamatuje pro daný save. Když se prohlížeč přestane ptát dřív, než výpočet začne, výpočet se zahodí.
+Rady k boji a plán k cíli trvají i vteřiny, proto se počítají mimo hlavní vlákno a server mezitím odpovídá. Výsledek se pamatuje pro daný save. Sestavy na jednotlivé nepřátele se pamatují déle, dokud se nezmění něco, na čem souboj závisí: bojové levely, použitelné vybavení, střelivo, runy nebo bonusy (`src/engine/gear-memo.ts`). Větší průzkum nepřátel si rozdělí až čtyři pomocná vlákna (`src/server/scout-crew.ts`). Co nestihnou, dopočítá se bez nich, výsledek je vždy stejný. Když se prohlížeč přestane ptát dřív, než výpočet začne, výpočet se zahodí.
 
 `character` je nepovinný, pokud existuje jediná postava.
 

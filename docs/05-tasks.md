@@ -204,6 +204,15 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
 - [x] **T-61 Suroviny na trénink** · M · T-49, T-60 · UC-10
   - Spotřebu sčítá `Trainer` v `src/engine/training.ts`, kroky z ní dělá `src/engine/goal-graph.ts`.
   - Hotovo: co na trénink chybí, má plán jako vlastní kroky před ním a automatika trénuje právě tím.
+- [x] **T-62 Rychlejší plán** · M · T-56, T-61 · UC-10
+  - Sestavy si pamatuje `src/engine/gear-memo.ts`, průzkum dělí `src/server/scout-crew.ts`.
+  - Hotovo: plán po změně, která se boje netýká, vyjde do pár vteřin a výsledek je stejný jako dřív.
+- [x] **T-63 Celá výbava u souboje** · M · T-59, T-62 · UC-07, UC-10
+  - Výbavu skládá `src/engine/loadout.ts`, se současným stavem ji porovnává `src/web/outfit-rows.ts`.
+  - Hotovo: každý souboj ukazuje celou výbavu i s modlitbami, opaskem, postojem, kouzlem a jídlem a zvýrazní, co se liší.
+- [x] **T-64 Návrhy pro Farming a Ranching** · M · T-30, T-38 · UC-03
+  - Návrhy skládá `src/engine/background-tips.ts`, ukazuje je `src/web/Chores.tsx`.
+  - Hotovo: rádce řekne, co osít a kde vzít semínka, který záhon nebo pozemek koupit a jakou ohradu postavit, vylepšit nebo doplnit.
 
 ## Kudy začít
 Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Hunting má vlastní výpočet, Farming a Ranching přehled na pozadí a odchylky od měření se appka učí opravovat (T-29 až T-31). Souboje počítají i s bojovými efekty (T-32) a nejlepší z nich je i mezi návrhy na obrazovce Teď (T-33). Bez modelu zůstávají loupeže v Thievingu. Zdroje bonusů jsou přečtené, výjimky vyjmenovává plán. Pravidla z dekompilace se podle T-02 používají a ověřují na historii. Appka umí spočítat celý souboj s nepřítelem v současném vybavení (T-23) a najít nejlepší vlastněnou sestavu (T-24), vybrat nepřítele podle cíle a navrhnout další kus (T-25) a ukázat to na obrazovce Vybavení (T-26). K levelu, předmětu, dungeonu i questu umí sestavit kroky (T-27) a ukázat je na obrazovce Cíle (T-28). Všechny naplánované tasky jsou hotové.

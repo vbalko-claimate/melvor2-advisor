@@ -13,9 +13,9 @@ import { clamp, floor } from "./numbers.js";
 import { checkRequirements, combineStatuses } from "./requirements.js";
 
 const HOUR = 3_600_000;
-const GOLD: GameId = "MelvorBase:GoldPieces";
+export const GOLD: GameId = "MelvorBase:GoldPieces";
 export const FARMING: GameId = "MelvorBase:Farming";
-const RANCHING: GameId = "MelvorBase:Ranching";
+export const RANCHING: GameId = "MelvorBase:Ranching";
 
 /** Staty, které nemění XP ani úrodu, nebo je appka vypisuje zvlášť. */
 const OTHER_STATS = new Set([
@@ -128,7 +128,8 @@ function ranchingAdvice(state: GameState, data: GameData): PassiveAdvice {
   const pool = collectBonuses(state, data, RANCHING);
   const running = new Map<string, PassivePlace>();
   let runningXpPerHour = 0;
-  for (const { animal, variant } of state.ranchAnimals) {
+  const owned = state.ranchLands.flatMap(({ animals }) => animals);
+  for (const { animal, variant } of owned) {
     const known = animals.get(animal);
     if (!known) continue;
     const status = variant === known.child ? "child" : "adult";
@@ -160,11 +161,11 @@ function ranchingAdvice(state: GameState, data: GameData): PassiveAdvice {
       {
         id: RANCHING,
         name: "Zvířata",
-        slots: state.ranchAnimals.length,
+        slots: owned.length,
         options: options.sort(byBenefit),
       },
     ],
-    unreadSources: ["spokojenost zvířat a pamlsky", "vzácné druhy zvířat", "cena a údržba ohrad"],
+    unreadSources: ["spokojenost zvířat a pamlsky", "vzácné druhy zvířat", "údržba ohrad"],
   };
 }
 

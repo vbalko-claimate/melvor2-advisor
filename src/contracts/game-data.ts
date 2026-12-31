@@ -159,7 +159,7 @@ export interface Hunt {
 /** Plodiny a zvířata mají tvar receptu, ale v `recipes` nejsou, protože rostou na pozadí. */
 export interface FarmingRules {
   categories: ReadonlyMap<GameId, { id: GameId; name: string; watering: Modifier[] }>;
-  plots: ReadonlyMap<GameId, { id: GameId; name: string; category: GameId }>;
+  plots: ReadonlyMap<GameId, Place & { category: GameId }>;
   crops: ReadonlyMap<GameId, Crop>;
 }
 
@@ -177,7 +177,23 @@ export interface RanchingRules {
   animals: ReadonlyMap<GameId, RanchAnimal>;
   /** Druhy zvířete, např. mládě. Bonusy platí jen pro zvíře samo. */
   variants: ReadonlyMap<GameId, { id: GameId; name: string; modifiers: Modifier[] }>;
-  enclosures: { id: GameId; animals: GameId[]; limit: number; requirements: Requirement[] }[];
+  lands: ReadonlyMap<GameId, Place>;
+  enclosures: Enclosure[];
+}
+
+/** Záhon nebo pozemek, který se kupuje. */
+export interface Place {
+  id: GameId;
+  name: string;
+  price: Quantity[];
+  requirements: Requirement[];
+}
+
+export interface Enclosure extends Place {
+  animals: GameId[];
+  limit: number;
+  /** Na co jde vylepšit. */
+  next: GameId | null;
 }
 
 export interface RanchAnimal {

@@ -11,7 +11,7 @@ import type {
 import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
-import { checkGear, chooseEnemies, Scout } from "../engine/enemies.js";
+import { type Crew, checkGear, chooseEnemies, Scout } from "../engine/enemies.js";
 import { fightOptions } from "../engine/fight-options.js";
 import { bestGear } from "../engine/gear.js";
 import { PreparationCache, planGoal } from "../engine/goals.js";
@@ -44,9 +44,14 @@ export interface CombatRequest {
 
 /** Drží herní data a průzkum nepřátel, dokud se nezmění save. */
 export class CombatTasks {
+  readonly #crew: Crew | null;
   #data: GameData | null = null;
   #preparations = new PreparationCache();
   #scout: { key: string; scout: Scout } | null = null;
+
+  constructor(crew: Crew | null = null) {
+    this.#crew = crew;
+  }
 
   run({ data, state, task }: CombatRequest, report: Report = silent): CombatResult<CombatTask> {
     if (data) {
@@ -75,7 +80,7 @@ export class CombatTasks {
 
   #scoutFor(state: GameState, data: GameData): Scout {
     const key = `${state.characterId} ${state.savedAt}`;
-    if (this.#scout?.key !== key) this.#scout = { key, scout: new Scout(state, data) };
+    if (this.#scout?.key !== key) this.#scout = { key, scout: new Scout(state, data, this.#crew) };
     return this.#scout.scout;
   }
 }

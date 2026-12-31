@@ -357,6 +357,11 @@ describe("planGoal", () => {
     ]);
     const last = result.status === "planned" ? result.steps.at(-1) : null;
     expect(last?.note).toContain("Bread");
+    // Celou výbavu má souboj i oblékání před ním, včetně kusu, který teprve vznikne.
+    for (const step of result.status === "planned" ? result.steps.slice(-2) : []) {
+      expect(step.loadout?.equipment.map(({ item }) => item)).toContain(id("Hammer"));
+      expect(step.loadout).toMatchObject({ prayers: [], food: id("Bread") });
+    }
     // S kladivem v bance už zbývá jen souboj.
     expect(texts(plan(goal, { ...world, state: own(["Sword", "Hammer", "Bread"]) }))).toEqual([
       "– Poraz Golem",

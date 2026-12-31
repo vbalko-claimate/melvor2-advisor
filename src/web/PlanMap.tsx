@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { GoalStep } from "../contracts/advice.js";
-import { formatDuration, formatLeft, formatNumber } from "./format.js";
+import { formatDuration, formatLeft, formatNumber, nameFromId } from "./format.js";
+import { Outfit } from "./Outfit.js";
 import { type Editing, StepChoices } from "./PlanChoices.js";
 import { layoutPlan, type PlacedStep, type PlanEdge } from "./plan-graph.js";
 import { COMBAT, reasonFor, type StepState, stepStates } from "./plan-state.js";
@@ -111,6 +112,13 @@ export function PlanMap({
           <p>
             <strong>Proč:</strong> {sentenceOf(reason)}
           </p>
+        )}
+        {current.step.loadout && !current.step.done && (
+          <Outfit
+            loadout={current.step.loadout}
+            state={editing.state}
+            nameOf={(id) => editing.items?.[id]?.name ?? nameFromId(id)}
+          />
         )}
         <StepStatus step={current.step} progress={progress.get(current.step.id)} />
         {before.length > 0 && <p className="soft">Nejdřív: {namesOf(before)}.</p>}

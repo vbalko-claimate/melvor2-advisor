@@ -16,6 +16,7 @@ import type { ApiFailure } from "./api.js";
 import { Busy } from "./Busy.js";
 import { FightBreakdown } from "./FightBreakdown.js";
 import { formatDecimal, formatDuration, formatNumber, nameFromId } from "./format.js";
+import { Outfit } from "./Outfit.js";
 import { FilterSelect, Picker, SearchField } from "./Picker.js";
 import { Choice } from "./Skills.js";
 import { matches } from "./search.js";
@@ -91,6 +92,7 @@ export function Equipment({
         <Gear
           key={enemy}
           check={gear.data}
+          state={state}
           enemy={nameOf(enemy)}
           nameOf={nameOf}
           plan={() => plan({ type: "enemy", enemy })}
@@ -197,12 +199,14 @@ function DropSelect({
 
 function Gear({
   check,
+  state,
   enemy,
   nameOf,
   preferred,
   plan,
 }: {
   check: GearCheck;
+  state: GameState;
   enemy: string;
   nameOf: NameOf;
   /** Styl, který se má ukázat první. Null nechá výběr na výpočtu. */
@@ -283,11 +287,10 @@ function Gear({
         )}
       </div>
       <p>
-        Postoj {nameFromId(fight.player.stance)}
-        {fight.spell && `, kouzlo ${nameOf(fight.spell)}`}. Všechna čísla jsou odhad.
+        Všechna čísla jsou odhad.
         {!gear.exhaustive && " Kombinací je moc, některé jsem kvůli času nezkoušel."}
       </p>
-      <Slots gear={gear} nameOf={nameOf} />
+      <Outfit loadout={checked.loadout} state={state} nameOf={nameOf} />
       <button type="button" className="outline" onClick={() => setOpened(true)}>
         Jak to vyšlo
       </button>
@@ -361,40 +364,6 @@ function Figure({
       <span>{label}</span>
       {before !== null && <small>{before === value ? "stejně jako teď" : `teď ${before}`}</small>}
     </div>
-  );
-}
-
-function Slots({ gear, nameOf }: { gear: GearAdvice; nameOf: NameOf }) {
-  const changes = new Map(gear.changes.map((change) => [change.slot, change]));
-  return (
-    <table>
-      <thead>
-        <tr>
-          <th scope="col">Slot</th>
-          <th scope="col">Teď</th>
-          <th scope="col">Doporučeno</th>
-        </tr>
-      </thead>
-      <tbody>
-        {gear.equipment.map(({ slot, item, occupiedByOtherSlot }) => {
-          const change = changes.get(slot);
-          const from = change ? change.from : item;
-          return (
-            <tr key={slot} className={change ? "running" : undefined}>
-              <td>{nameFromId(slot)}</td>
-              <td className={from ? undefined : "soft"}>{from ? nameOf(from) : "prázdný"}</td>
-              <td className={change ? undefined : "soft"}>
-                {!change && "beze změny"}
-                {change && occupiedByOtherSlot && "obsazený zbraní"}
-                {change && !occupiedByOtherSlot && (
-                  <strong>{item ? nameOf(item) : "nech prázdný"}</strong>
-                )}
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
   );
 }
 

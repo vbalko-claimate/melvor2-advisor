@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type {
   FightEstimate,
+  FightLoadout,
   FightOption,
   GearAdvice,
   GoalPlan,
@@ -666,6 +667,7 @@ describe("nextSteps", () => {
       measure: null,
       activities: [],
       combat: null,
+      loadout: null,
       ...changes,
     });
     const withStep = (changes: Partial<GoalStep>) => {
@@ -807,6 +809,7 @@ describe("nextSteps se souboji", () => {
       needsFood: false,
       stance,
       setup: [],
+      loadout: {} as FightLoadout,
     };
   };
   const task = (name: string, killed: number, total: number): SlayerTask => ({
@@ -830,6 +833,7 @@ describe("nextSteps se souboji", () => {
     measure: null,
     activities: [],
     combat: null,
+    loadout: null,
     ...changes,
   });
   const suggest = (
@@ -1000,6 +1004,7 @@ describe("unattended", () => {
       needsFood: false,
       stance,
       setup: [],
+      loadout: {} as FightLoadout,
     };
   };
   const plan = (

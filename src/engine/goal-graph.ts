@@ -2,6 +2,7 @@ import type {
   Activity,
   ExtraStep,
   FightEstimate,
+  FightLoadout,
   GoalFight,
   GoalTraining,
   PlanChoices,
@@ -27,6 +28,7 @@ import { type BonusPool, collectBonuses } from "./bonuses.js";
 import { type Scout, SHORTAGES } from "./enemies.js";
 import { findArea } from "./fight.js";
 import { Supplier } from "./fight-supplies.js";
+import { loadoutFor } from "./loadout.js";
 import { enemyName, itemName, plainName } from "./names.js";
 import { ownedQuantities } from "./owned.js";
 import { passiveAdvice } from "./passive.js";
@@ -71,6 +73,8 @@ export interface Route {
   risky: boolean;
   /** Kolik soubojů s jedním nepřítelem znamená jedno provedení. */
   fight: GoalFight | null;
+  /** V čem na nepřítele jít. */
+  loadout: FightLoadout | null;
   /** Co jde vypnout, aby plán hledal jinou cestu. Prázdné, když to přímo chce cíl nebo quest. */
   activities: Activity[];
   /** Činnost ve skillu, která to dá. */
@@ -133,6 +137,7 @@ const route = (changes: Partial<Route>): Route => ({
   random: false,
   risky: false,
   fight: null,
+  loadout: null,
   activities: [],
   recipe: null,
   note: () => null,
@@ -664,7 +669,8 @@ export class GoalGraph {
       ({ skill, level }) => (this.#state.skills.find(({ id }) => id === skill)?.level ?? 1) < level,
     );
     const isMissing = items.some(({ id }) => !owned.has(id)) || untrained.length > 0;
-    const outfit = this.#outfit(preparation);
+    const food = this.#supplier?.food() ?? preparation.food?.item ?? null;
+    const loadout = loadoutFor(preparation, food, this.#state, this.#data);
     const requires = this.#requireAll(this.#access(enemy));
     if (isMissing) {
       const key = `ready:${enemy.id}:${preparation.style}`;
@@ -676,13 +682,12 @@ export class GoalGraph {
         ms: 0,
         needs: items,
         requires: [...new Set(this.#requireAll([...wanted, ...equips]))],
-        note: () => outfit,
+        loadout,
       });
       this.#add(key, `Obleč se na ${enemy.name}`, false, () => [own]);
       requires.push(key);
     }
-    const note = (runs: number) =>
-      [isMissing ? null : outfit, this.#meal(preparation, runs)].filter(Boolean).join(" ");
+    const note = (runs: number) => this.#meal(preparation, runs);
     const prepared = new Set(items.map(({ id }) => id));
     const { needs, stock } = this.#supplies(
       enemy.id,
@@ -698,19 +703,9 @@ export class GoalGraph {
       needs,
       requires,
       fight: { enemy: enemy.id, style, kills: 1 },
+      loadout,
       note,
     });
-  }
-
-  #outfit({ style, equipment, fight }: Preparation): string {
-    const pieces = equipment.flatMap(({ item, occupiedByOtherSlot }) =>
-      item && !occupiedByOtherSlot ? itemName(item, this.#data) : [],
-    );
-    const worn = new Set(this.#state.equipment.map(({ slot, item }) => `${slot} ${item}`));
-    const isWorn = equipment.every(({ slot, item }) => worn.has(`${slot} ${item}`));
-    const stance = this.#data.combat.stances.get(fight.player.stance)?.name;
-    const spell = fight.spell && `, kouzlo ${this.#data.combat.spells.get(fight.spell)?.name}`;
-    return `${plainName(style)}, postoj ${stance}${spell ?? ""}: ${isWorn ? "stačí to, co máš na sobě" : pieces.join(", ")}.`;
   }
 
   #meal({ fight, food }: Preparation, runs: number): string {
@@ -761,7 +756,8 @@ export class GoalGraph {
     const note = [how, risk].filter(Boolean).join(" ") || null;
     const ms = HOUR / gear.fight.killsPerHour;
     const fight = { enemy: enemy.id, style, kills: 1 };
-    return route({ ms, needs, requires, risky, fight, note: () => note });
+    const loadout = this.#scout.loadout(gear);
+    return route({ ms, needs, requires, risky, fight, loadout, note: () => note });
   }
 
   /** Jídlo, runy a střelivo na souboje. Zásobu navíc nese skrytý uzel, aby se nenásobila. */

@@ -1,6 +1,8 @@
 import type { FightOption, FightStep } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
+import type { GameState } from "../contracts/game-state.js";
 import { formatDuration, formatNumber, nameFromId } from "./format.js";
+import { Outfit } from "./Outfit.js";
 import { sceneFor } from "./scenes.js";
 
 export const fightTitle = ({ option }: FightStep): string => `Poraz ${option.name}`;
@@ -8,6 +10,7 @@ export const fightTitle = ({ option }: FightStep): string => `Poraz ${option.nam
 /** Souboj jako hlavní návrh: koho, v čem a jak dlouho to vydrží. */
 export function FightCard({
   step,
+  state,
   isRunning,
   nameOf,
   open,
@@ -15,6 +18,7 @@ export function FightCard({
   exclude,
 }: {
   step: FightStep;
+  state: GameState;
   isRunning: boolean;
   nameOf(id: GameId): string;
   open(): void;
@@ -42,7 +46,7 @@ export function FightCard({
             <span>bojových XP za hodinu</span>
           </div>
         </div>
-        <FightSetup option={option} nameOf={nameOf} />
+        <FightSetup option={option} state={state} nameOf={nameOf} />
         <div className="buttons">
           <button type="button" className="outline" onClick={compareGear}>
             Porovnat sestavy
@@ -62,10 +66,12 @@ export function FightCard({
 
 /** V čem na nepřítele jít a na jak dlouho vystačí zásoby. */
 export function FightSetup({
-  option: { area, food, wornFood, needsFood, gear, stance, setup },
+  option: { area, food, wornFood, needsFood, gear, stance, setup, loadout },
+  state,
   nameOf,
 }: {
   option: FightOption;
+  state: GameState;
   nameOf(id: GameId): string;
 }) {
   const { fight, supplies } = gear;
@@ -86,6 +92,7 @@ export function FightSetup({
         {needsFood ? "Bezpečné jen s jídlem" : "Bezpečné i bez dozoru"}
         {lasting.length > 0 && `, ${lasting.join(", ")}`}. Čísla jsou odhad.
       </p>
+      <Outfit loadout={loadout} state={state} nameOf={nameOf} />
     </>
   );
 }

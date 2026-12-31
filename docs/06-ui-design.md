@@ -57,6 +57,6 @@ Zadání cíle (UC-10) je v appce pod plánem: přepínač level, předmět, dun
 
 Plán je nejdřív graf: vpravo cíl, před ním kroky, které k němu vedou, čáry ukazují, co na čem závisí. Čím jde začít, má zelený okraj a štítek „na řadě“. Vybraný krok má pod grafem podrobnosti. Přepínač ukáže tytéž kroky jako seznam. Naplánovat jde i z Vybavení u příliš silného nepřítele a ze Skillů u zamčené akce.
 
-Farming a Ranching mají v části Skilly vlastní přehled: nahoře co běží a co čeká na hráče, pod tím volby po druzích záhonů nebo zvířata. Číslo opravené podle měření má poznámku v tabulce a vysvětlení v rozpisu.
+Farming a Ranching mají v části Skilly vlastní přehled: nahoře návrhy, co udělat hned a co až to půjde, potom co běží, a pod tím volby po druzích záhonů nebo zvířata. Číslo opravené podle měření má poznámku v tabulce a vysvětlení v rozpisu.
 
 Ostatní části se navrhnou v rámci tasků uvedených u obrazovek.

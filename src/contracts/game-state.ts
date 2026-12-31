@@ -53,7 +53,8 @@ export interface GameState {
   hunting: HuntedAnimal[];
   /** Vlastní záhony. */
   farmPlots: FarmPlot[];
-  ranchAnimals: OwnedAnimal[];
+  /** Vlastní pozemky v Ranchingu, i ty prázdné. */
+  ranchLands: RanchLand[];
   /** Opravy výpočtu naučené z měření. Ze savu nepocházejí, doplní je server. */
   corrections: Correction[];
   /** Null, pokud nic neběží nebo se akci nepodařilo určit. */
@@ -155,6 +156,12 @@ export interface FarmPlot {
   status: "empty" | "growing" | "ready";
   /** Kdy plodina dozraje. Jen u rostoucí. */
   readyAt: IsoDateTime | null;
+}
+
+export interface RanchLand {
+  land: GameId;
+  enclosure: GameId | null;
+  animals: OwnedAnimal[];
 }
 
 export interface OwnedAnimal {

@@ -9,7 +9,8 @@ import { estimateFight, findArea } from "./fight.js";
 import { bestFightFor, experienceIn } from "./fight-options.js";
 import { FOOD_RESERVE, type Supplier } from "./fight-supplies.js";
 import { COMBAT, matchFighters } from "./fighters.js";
-import { bestGear, usesPerKill } from "./gear.js";
+import { usesPerKill } from "./gear.js";
+import { recallGear } from "./gear-memo.js";
 import { plainName } from "./names.js";
 import { ownedQuantities } from "./owned.js";
 import { type Report, silent } from "./progress.js";
@@ -158,8 +159,8 @@ export class Preparer {
       const levels = this.#levelsAfter(style, budget);
       const added = items.map(({ id, quantity }) => ({ id, quantity, tab: 0 }));
       const state = { ...this.#withLevels(levels), bank: [...this.#state.bank, ...added] };
-      const options = { effort: "quick", other: this.#other } as const;
-      const gear = bestGear(state, this.#data, enemy, options)?.styles.find(
+      const options = { effort: "quick", other: this.#other, only: style } as const;
+      const gear = recallGear(state, this.#data, enemy, options)?.styles.find(
         (entry) => entry.style === style,
       );
       if (!gear) return [];

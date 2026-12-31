@@ -9,6 +9,7 @@ import type { GameId, Quantity } from "../contracts/common.js";
 import type { GameState } from "../contracts/game-state.js";
 import { Bonuses, Panel } from "./Breakdown.js";
 import { Busy } from "./Busy.js";
+import { Tips } from "./Chores.js";
 import {
   formatDecimal,
   formatDuration,
@@ -65,6 +66,7 @@ export function Passive({
   }
   return (
     <>
+      <Tips tips={advice.tips} />
       <Running advice={advice} state={state} farming={farming} />
       {farming && (
         <div className="row controls">
@@ -105,7 +107,6 @@ function Running({
   const { running, runningXpPerHour, skill } = advice;
   const own = state.skills.find(({ id }) => id === skill);
   const progress = own && levelProgress(own);
-  const waiting = running.filter(({ status }) => status === "ready" || status === "empty");
   return (
     <section>
       <h2>Co běží na pozadí</h2>
@@ -121,12 +122,6 @@ function Running({
               (progress.remaining / runningXpPerHour) * 3_600_000,
             )}`}
           .
-        </p>
-      )}
-      {waiting.length > 0 && (
-        <p>
-          <strong>Čeká na tebe:</strong>{" "}
-          {waiting.map(({ name, status }) => `${name} (${STATUS[status]})`).join(", ")}.
         </p>
       )}
       {running.length > 0 && (
