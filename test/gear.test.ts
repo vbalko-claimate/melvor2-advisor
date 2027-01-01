@@ -271,6 +271,42 @@ describe("bestGear", () => {
     expect(quick.fight.killsPerHour).toBeGreaterThan(full * 0.97);
   });
 
+  // Výběry, ve kterých samotné ořezané hledání skončilo o 2 až 3 % pomalejší.
+  it.each([5, 10])(
+    "rychlé hledání nenechá ve slotu kus, který souboj zdržuje (výběr %i)",
+    (seed) => {
+      let state = seed;
+      const next = (from: number, to: number) => {
+        state = (state * 48271) % 2147483647;
+        return from + (state % (to - from + 1));
+      };
+      // Jako kouzelnický klobouk u luku: chrání, ale kazí útok.
+      const items = ["Helmet", "Torso", "Offhand"].flatMap((type) =>
+        Array.from({ length: 9 }, (_, index) =>
+          gear(`${type}${index}`, type, {
+            stats: {
+              SlashAttackBonus: next(-20, 10),
+              MeleeStrengthBonus: next(-5, 15),
+              SlashDefenceBonus: next(0, 40),
+            },
+            modifiers: [
+              bonus("FlatMaxHitpoints", next(0, 10)),
+              bonus("FlatProtectionRating", next(0, 90)),
+            ],
+          }),
+        ),
+      );
+      const setup: Setup = {
+        items: [sword, ...items],
+        enemy: { levels: quantities({ Hitpoints: 200, Defence: 20 }) },
+      };
+      const full = byStyle(search(setup), "Melee").fight.killsPerHour;
+      const quick = byStyle(search({ ...setup, options: { effort: "quick" } }), "Melee");
+      expect(quick.exhaustive).toBe(false);
+      expect(quick.fight.killsPerHour).toBeGreaterThan(full * 0.99);
+    },
+  );
+
   it("kvůli zanedbatelnému zrychlení nechá nasazené vybavení", () => {
     const old = gear("Old", "Helmet", { modifiers: [bonus("PercentMaxHit", 0.5)] });
     const slightly = gear("Slightly", "Helmet", { modifiers: [bonus("PercentMaxHit", 0.52)] });

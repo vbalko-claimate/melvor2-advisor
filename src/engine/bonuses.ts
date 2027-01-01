@@ -28,6 +28,8 @@ export interface BonusPool {
   unreadEffects: string[];
 }
 
+export const COMBAT = "MelvorBase:Combat" as GameId;
+
 /** Globální skupiny statů a stat, kterému u skillu odpovídají. */
 export const GLOBAL_STATS: Record<string, string> = {
   GlobalFlatActionInterval: "FlatInterval",
@@ -48,15 +50,16 @@ const RECIPE_SCOPES: Record<string, (recipe: Recipe) => GameId | null> = {
 
 /** Posbírá všechny známé aktivní bonusy pro jeden skill. */
 export function collectBonuses(state: GameState, data: GameData, skill: GameId): BonusPool {
-  const worn = collectEquipmentBonuses(state, data);
-  const other = collectOtherBonuses(state, data, skill);
-  return {
-    active: [...worn.active, ...other.active],
-    uncertain: [...worn.uncertain, ...other.uncertain],
-    effects: [...worn.effects, ...other.effects],
-    unreadEffects: [...worn.unreadEffects, ...other.unreadEffects],
-  };
+  const worn = (skill === COMBAT ? collectOutfitBonuses : collectEquipmentBonuses)(state, data);
+  return joined(worn, collectOtherBonuses(state, data, skill));
 }
+
+const joined = (a: BonusPool, b: BonusPool): BonusPool => ({
+  active: [...a.active, ...b.active],
+  uncertain: [...a.uncertain, ...b.uncertain],
+  effects: [...a.effects, ...b.effects],
+  unreadEffects: [...a.unreadEffects, ...b.unreadEffects],
+});
 
 /** Hodnota bonusu po vynásobení úrovní skillu, na kterém závisí. */
 export function scaleModifier(modifier: Modifier, state: GameState, count = 1): Modifier {
@@ -105,11 +108,18 @@ export function collectEquipmentBonuses(state: GameState, data: GameData): Bonus
   return pool;
 }
 
-/** Všechno kromě nasazeného vybavení. */
-export function collectOtherBonuses(state: GameState, data: GameData, skill: GameId): BonusPool {
+/** Co si hráč na souboj bere: vybavení, modlitby a bojový opasek. */
+export function collectOutfitBonuses(state: GameState, data: GameData): BonusPool {
   const { pool, add } = startPool(state);
+  addToolbelt(state, data, COMBAT, add);
+  addPrayers(state, data, add);
+  return joined(collectEquipmentBonuses(state, data), pool);
+}
+
+type Add = ReturnType<typeof startPool>["add"];
+
+function addToolbelt(state: GameState, data: GameData, skill: GameId, add: Add): void {
   const tools = new Set<GameId>();
-  const inBank = (id: GameId) => state.bank.some((item) => item.id === id && item.quantity > 0);
   const toolbelt = state.toolbelts.find((entry) => entry.skill === skill);
   for (const { item: id } of toolbelt?.slots ?? []) {
     const item = id ? data.items.get(id) : undefined;
@@ -117,7 +127,24 @@ export function collectOtherBonuses(state: GameState, data: GameData, skill: Gam
     tools.add(item.id);
     add(item.name, item.tool.bonuses);
   }
-  addSets(tools, data, add);
+  if (tools.size > 0) addSets(tools, data, add);
+}
+
+function addPrayers(state: GameState, data: GameData, add: Add): void {
+  for (const id of state.prayers) {
+    const prayer = data.prayers.get(id);
+    if (prayer) add(`${prayer.name} (modlitba)`, prayer.bonuses);
+  }
+}
+
+/** Všechno kromě nasazeného vybavení. Modlitby a opasek do boje sem nepatří, ty se vybírají. */
+export function collectOtherBonuses(state: GameState, data: GameData, skill: GameId): BonusPool {
+  const { pool, add } = startPool(state);
+  const inBank = (id: GameId) => state.bank.some((item) => item.id === id && item.quantity > 0);
+  if (skill !== COMBAT) {
+    addToolbelt(state, data, skill, add);
+    addPrayers(state, data, add);
+  }
   // Vybraná návnada i jídlo platí, jen dokud jsou v bance.
   const bait = state.bait && inBank(state.bait) ? data.items.get(state.bait) : undefined;
   if (bait?.bait) add(bait.name, bait.bait);
@@ -133,10 +160,6 @@ export function collectOtherBonuses(state: GameState, data: GameData, skill: Gam
   for (const id of state.astrologyNodes) {
     const node = data.astrologyNodes.get(id);
     if (node) add(`${node.name} (astrologie)`, node.bonuses);
-  }
-  for (const id of state.prayers) {
-    const prayer = data.prayers.get(id);
-    if (prayer) add(`${prayer.name} (modlitba)`, prayer.bonuses);
   }
   const meal = state.food.find(({ entity }) => entity === skill);
   const food = meal && inBank(meal.item) ? data.items.get(meal.item) : undefined;

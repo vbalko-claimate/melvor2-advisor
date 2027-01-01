@@ -243,9 +243,10 @@ export interface FightLoadout {
     preset: GameId | null;
   };
   spell: GameId | null;
-  /** Modlitby a opasek appka nevybírá, jsou to ty zapnuté při výpočtu. */
   prayers: GameId[];
   toolbelt: ToolbeltSlot[];
+  /** Na jak dlouho vystačí body modliteb a věci v opasku. Null, když nic neubývá. */
+  aidsLastMs: DurationMs | null;
   /** Null, když jídlo není potřeba nebo žádné není. */
   food: GameId | null;
 }
@@ -260,6 +261,8 @@ export interface FightOption {
   wornFood: IdleCheck["food"];
   /** Bez jídla ho postava přežít nemusí, takže se musí hlídat, aby nedošlo. */
   needsFood: boolean;
+  /** Na jak dlouho vystačí modlitby a opasek, když na nich stojí bezpečí. Jinak null. */
+  aidsLastMs: DurationMs | null;
   /** Postoj, jak se jmenuje ve hře, a jestli je k té zbrani zvolený. */
   stance: { name: string; isChosen: boolean };
   /** Co musí hráč udělat, než souboj začne, např. převléknout se. Prázdné, když nic. */
@@ -353,6 +356,9 @@ export interface FightEstimate {
   /** Null u nepřátel mimo běžné oblasti, např. v dungeonech. */
   area: GameId | null;
   spell: GameId | null;
+  /** Modlitby a bojový opasek, se kterými odhad počítal. */
+  prayers: GameId[];
+  toolbelt: ToolbeltSlot[];
   player: FighterStats;
   opponent: FighterStats;
   /** False, pokud nepřítele nejde zranit nebo je souboj neúměrně dlouhý. Časy pak neplatí. */
@@ -413,6 +419,8 @@ export interface IdleCheck {
   food: { item: GameId; perHour: number; lastsForMs: DurationMs } | null;
   /** Jídlo nasazené do boje. Jen to postava jí sama. Null, když žádné není nebo není potřeba. */
   wornFood: IdleCheck["food"];
+  /** Viz `FightOption.aidsLastMs`. */
+  aidsLastMs: DurationMs | null;
   /** Proč se nehodí k hraní bez dozoru. Prázdné, když se hodí. */
   risks: string[];
 }

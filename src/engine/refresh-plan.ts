@@ -1,5 +1,5 @@
 import type { GoalPlan, GoalStep } from "../contracts/advice.js";
-import type { GameState } from "../contracts/game-state.js";
+import type { GameState, ToolbeltSlot } from "../contracts/game-state.js";
 import { measurer } from "./step-progress.js";
 
 /**
@@ -41,14 +41,19 @@ export function refreshPlan(plan: GoalPlan, state: GameState): GoalPlan | null {
 
 /** Co může změnit cestu k cíli. Zásoby tu nejsou, ty se mění pořád a hlídá je průběh kroků. */
 export function planSituation(state: GameState): string {
-  const worn = (list: GameState["equipment"]) => list.map(({ slot, item }) => [slot, item]);
+  const worn = (list: readonly ToolbeltSlot[]) => list.map(({ slot, item }) => [slot, item]);
   return JSON.stringify([
     state.skills.map(({ level }) => level),
     state.techniques.map(({ level }) => level),
     state.hunting,
     worn(state.equipment),
     state.loadouts.map(({ equipment }) => worn(equipment)),
-    state.toolbelts,
+    state.toolbelts.map(({ skill, slots, loadouts }) => [
+      skill,
+      worn(slots),
+      loadouts.map((loadout) => worn(loadout.slots)),
+    ]),
+    state.prayers,
     state.food,
     state.spell,
     state.stances,

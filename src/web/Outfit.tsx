@@ -1,7 +1,7 @@
 import type { FightLoadout } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameState } from "../contracts/game-state.js";
-import { nameFromId } from "./format.js";
+import { formatDuration, nameFromId } from "./format.js";
 import { outfitRows } from "./outfit-rows.js";
 
 /** Kompletní výbava na souboj. Co se liší od současného stavu, je zvýrazněné a říká i, co je teď. */
@@ -34,7 +34,9 @@ export function Outfit({
         ))}
       </dl>
       <p className="soft">
-        Modlitby a opasek appka nevybírá, počítá s těmi, které byly při výpočtu zapnuté.
+        Modlitby a opasek appka vybírá z toho, co máš.
+        {loadout.aidsLastMs !== null &&
+          ` Body modliteb a věci v opasku vystačí na ${formatDuration(loadout.aidsLastMs)}.`}
       </p>
     </div>
   );

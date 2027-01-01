@@ -13,6 +13,7 @@ import type {
   Spell,
 } from "../contracts/game-data.js";
 import type { EquippedItem, GameState } from "../contracts/game-state.js";
+import { AidChoice } from "./aids.js";
 import { type BonusPool, collectOtherBonuses, scaleModifier } from "./bonuses.js";
 import { isConditionMet, type Situation } from "./conditions.js";
 import { threatsToPlayer } from "./effects.js";
@@ -40,6 +41,10 @@ const SAFE_SURVIVAL = 0.999;
 const MAX_CYCLE_MS = 3_600_000;
 /** Kolik rozpracovaných sestav se drží pro jednu zbraň, postoj a kouzlo. */
 const MAX_FRONT = 1000;
+/** Kolikrát se u vítěze projdou všechny sloty. Obvykle stačí dvakrát. */
+const MAX_ROUNDS = 4;
+/** Kvůli menšímu zlepšení nestojí za to měnit modlitbu nebo věc v opasku. */
+const WORTH_AID = 0.03;
 /** Kolik jich zbude, když zbrani dojde čas. */
 const HURRIED_FRONT = 30;
 /** Váhy obrany při přibližném výběru, od čistého útoku po vyváženou sestavu. */
@@ -232,6 +237,7 @@ class Search {
   readonly #area: CombatArea | null;
   readonly #other: BonusPool;
   readonly #owned: Owned;
+  readonly #aids: AidChoice;
   readonly #clock: Clock;
   readonly #effort: Effort;
 
@@ -254,6 +260,7 @@ class Search {
     this.#area = area;
     this.#other = other;
     this.#owned = owned;
+    this.#aids = new AidChoice(state, data);
     this.#clock = clock;
     this.#effort = effort;
   }
@@ -276,12 +283,15 @@ class Search {
         .map(({ state }) => ({ state, ...this.#fight(state, fullFights) }));
     const tried = finalists(shortlist(candidates, shortTrials), fullTrials);
     const [worn] = tolerance === null ? [] : finalists(this.#worn(bases), 1);
-    const [fastest] = sortFights(worn ? [worn, ...tried] : tried);
+    const [found] = sortFights(worn ? [worn, ...tried] : tried);
+    const better = exhaustive || !found ? [] : this.#improved(found, fullFights);
+    const [fastest] = sortFights(found ? [found, ...better] : []);
     const stays = worn && fastest && isCloseTo(worn, fastest, tolerance ?? 0);
     const winner = stays ? worn : fastest;
     if (!winner?.fight?.winnable) return null;
-    const found = { ...winner, fight: winner.fight };
-    const { state, fight, safety } = this.#settle(found, tolerance !== null, fullFights);
+    const chosen = { ...winner, fight: winner.fight };
+    const settled = this.#settle(chosen, tolerance !== null, fullFights);
+    const { state, fight, safety } = this.#aided(settled, fullFights);
     return {
       style,
       equipment: state.equipment,
@@ -291,6 +301,94 @@ class Search {
       supplies: this.#supplies(state, fight),
       exhaustive,
     };
+  }
+
+  /**
+   * Neúplné hledání mohlo lepší kus zahodit dřív, než se sestava složila celá. Proto se u vítěze
+   * zkusí vyměnit každý slot zvlášť. Když souboj není bezpečný, jde hlavně o přežití.
+   */
+  #improved({ state, safety }: Tried, fights?: number): Tried[] {
+    const firstGoal = safety === "unsafe" ? isCalmer : isFaster;
+    const climbed = [this.#climb(state, firstGoal), this.#climb(state, isBetter)];
+    return [...new Set(climbed)]
+      .filter((next) => next !== state)
+      .map((next) => ({ state: next, ...this.#fight(next, fights) }));
+  }
+
+  /** Vyměňuje kusy po jednom, dokud je co zlepšit. */
+  #climb(start: GameState, isProgress: Progress): GameState {
+    let best = start;
+    let rated = this.#rate(best);
+    for (let round = 0; rated && round < MAX_ROUNDS; round += 1) {
+      const before = best;
+      for (const { id: slot, type } of this.#data.combat.slots) {
+        if (slot === WEAPON || slot === AMMO) continue;
+        for (const item of [...(this.#owned.byType.get(type) ?? []), null]) {
+          const next = withItem(best, slot, item?.id ?? null);
+          const now = next && this.#rate(next);
+          if (now && isProgress(now, rated)) [best, rated] = [next, now];
+        }
+      }
+      if (best === before) break;
+    }
+    return best;
+  }
+
+  /**
+   * K hotové sestavě vybere modlitby a věci do opasku. Co už hráč má zapnuté, zůstane, pokud to
+   * vystačí, k něčemu to je a jiná volba není znatelně lepší.
+   */
+  #aided(winner: Finalist, fights?: number): Finalist {
+    const kept = this.#useful(this.#aids.lasting(winner.state, winner.fight));
+    const rerun = kept === winner.state ? null : { state: kept, ...this.#fight(kept, fights) };
+    const start = rerun?.fight?.winnable ? { ...rerun, fight: rerun.fight } : winner;
+    const goals = start.safety === "unsafe" ? [isCalmer, isFaster] : [isFaster];
+    let best = start;
+    for (const isProgress of goals) {
+      const state = this.#climbAids(start, isProgress);
+      if (state === start.state) continue;
+      const { fight, safety } = this.#fight(state, fights);
+      if (fight?.winnable && isWorthAid({ fight, safety }, best)) best = { state, fight, safety };
+    }
+    return best;
+  }
+
+  /** Vypne modlitby, které s tímhle nepřítelem nic nedělají, a jen by stály body. */
+  #useful(state: GameState): GameState {
+    let best = state;
+    for (const id of state.prayers) {
+      const modifiers = this.#data.prayers.get(id)?.bonuses.modifiers;
+      const isKnown = modifiers?.every(({ stat, target, scope }) => {
+        if (target?.entity !== COMBAT) return false;
+        if (stat.name !== "AvoidanceChance") return ROUGHLY_KNOWN.has(stat.name);
+        return scope.some(({ dimension, id }) => dimension === "Effect" && !this.#threats.has(id));
+      });
+      if (!isKnown) continue;
+      const prayers = best.prayers.filter((own) => own !== id);
+      const next = { ...best, prayers };
+      if (this.#isAsGood(next, best)) best = next;
+    }
+    return best;
+  }
+
+  #climbAids({ state, fight }: Finalist, isProgress: Progress): GameState {
+    let best = state;
+    let rated = this.#rate(best);
+    for (let round = 0; rated && round < MAX_ROUNDS; round += 1) {
+      const before = best;
+      // Ze všech možností vždycky ta nejlepší, slotů je málo a volby si konkurují.
+      for (const next of this.#aids.changes(before, fight)) {
+        const now = this.#rate(next);
+        if (now && isProgress(now, rated)) [best, rated] = [next, now];
+      }
+      if (best === before) break;
+    }
+    return best;
+  }
+
+  #rate(state: GameState): Rough | null {
+    const matched = this.#match(state);
+    return matched && roughFight(matched, this.#data);
   }
 
   /**
@@ -563,6 +661,22 @@ function attackCycleMs({ player }: Matched, { combat }: GameData): number {
     return sum + chance * next.reduce((total, { delayMs }) => total + delayMs, 0);
   }, player.attackIntervalMs);
 }
+
+/** Bonusy, které vidí i hrubý odhad. Jen u nich z něj jde poznat, že jsou k ničemu. */
+const ROUGHLY_KNOWN = new Set([
+  "FlatCombatStatValue",
+  "FlatCriticalHitChance",
+  "FlatCriticalHitMultiplier",
+  "FlatHitChance",
+  "FlatLight",
+  "FlatPowerRating",
+  "FlatProtectionRating",
+  "MinHitBasedOnMaxHit",
+  "PercentAccuracyRating",
+  "PercentAttackInterval",
+  "PercentEvasionRating",
+  "PercentMaxHit",
+]);
 
 /** Jak se stat počítá: čí je a jestli se řídí vlastním stylem, nebo stylem soupeře. */
 type Direction = { better: 1 | -1; by: "own" | "foe" };
@@ -970,6 +1084,27 @@ const isMet = (requirements: Requirement[], state: GameState, data: GameData) =>
   combineStatuses(checkRequirements(requirements, state, data).map(({ status }) => status)) ===
   "met";
 
+type Rough = ReturnType<typeof roughFight>;
+type Progress = (now: Rough, before: Rough) => boolean;
+/** Nesmí se zhoršit ani rychlost, ani poškození. */
+const isBetter = (now: Rough, before: Rough) =>
+  now.cycleMs <= before.cycleMs * SAME &&
+  now.damageTaken <= before.damageTaken * SAME &&
+  (now.cycleMs * SAME < before.cycleMs || now.damageTaken * SAME < before.damageTaken);
+const isFaster = (now: Rough, before: Rough) =>
+  now.cycleMs * SAME < before.cycleMs || isBetter(now, before);
+const isCalmer = (now: Rough, before: Rough) =>
+  now.damageTaken * SAME < before.damageTaken || isBetter(now, before);
+
+/** Null, když je slot zabraný zbraní, kus už v něm je nebo ho postava nosí jinde. */
+function withItem(state: GameState, slot: GameId, item: GameId | null): GameState | null {
+  const entry = state.equipment.find((own) => own.slot === slot);
+  if (!entry || entry.occupiedByOtherSlot || entry.item === item) return null;
+  if (item && state.equipment.some((own) => own.item === item)) return null;
+  const next = { slot, item, quantity: item ? 1 : 0, occupiedByOtherSlot: false };
+  return { ...state, equipment: state.equipment.map((own) => (own === entry ? next : own)) };
+}
+
 /** Nejrychlejší sestavy a k nim nejrychlejší z těch, které podle odhadu nejspíš přežijí. */
 function shortlist(candidates: Candidate[], trials: number): GameState[] {
   const bySpeed = [...candidates].sort(
@@ -1015,6 +1150,20 @@ export function compareFights(a: Rated, b: Rated): number {
   );
 }
 
+/** Jestli se kvůli tomu vyplatí měnit modlitby nebo opasek. */
+function isWorthAid(now: Rated, before: Rated): boolean {
+  const [wasUnsafe, isUnsafe] = [before.safety === "unsafe", now.safety === "unsafe"];
+  if (wasUnsafe !== isUnsafe) return wasUnsafe;
+  const faster = now.fight.killsPerHour / before.fight.killsPerHour;
+  if (!isUnsafe) return faster >= 1 + WORTH_AID;
+  const hurt = now.fight.damageTakenPerKill / Math.max(1, before.fight.damageTakenPerKill);
+  return (
+    now.fight.survivalChance >= before.fight.survivalChance + WORTH_AID ||
+    (hurt <= 1 - WORTH_AID && faster >= 1 - WORTH_AID) ||
+    (faster >= 1 + WORTH_AID && hurt <= 1)
+  );
+}
+
 /** Jestli je sestava stejně bezpečná a pomalejší nejvýš o danou toleranci. */
 function isCloseTo(
   own: { fight: FightEstimate | null; safety: FightSafety },
@@ -1028,7 +1177,7 @@ function isCloseTo(
 }
 
 /** S efekty nepřítele, které výpočet neumí, za bezpečný souboj neručí. */
-function safetyOf(fight: FightEstimate): FightSafety {
+export function safetyOf(fight: FightEstimate): FightSafety {
   if (!fight.winnable || fight.survivalChance < SAFE_SURVIVAL) return "unsafe";
   return fight.enemyEffects ? "unknown" : "safe";
 }

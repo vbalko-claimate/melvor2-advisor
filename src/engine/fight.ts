@@ -2,6 +2,7 @@ import type { FightEstimate, FighterStats } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
 import type { Attack, CombatArea, EffectUse, GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
+import { beltOf } from "./aids.js";
 import type { BonusPool } from "./bonuses.js";
 import { prepareEffect, type ReadyEffect } from "./effects.js";
 import { type Matched, matchFighters, type ReadyFighter } from "./fighters.js";
@@ -90,6 +91,8 @@ export function estimateFight(
     enemy: enemyId,
     area: area?.id ?? null,
     spell: state.spell,
+    prayers: state.prayers,
+    toolbelt: beltOf(state),
     player: { ...visible(player), maxHitDealt: usualHit(player, ownAttacks, opponent) },
     opponent: visible(opponent),
     winnable: result.winnable,
@@ -207,7 +210,8 @@ function averageAttack(from: ReadyFighter, attacks: PossibleAttack[], to: ReadyF
       if (raw <= 0 || to.immune) return;
       const hit = chance * (attack.unavoidable ? 1 : from.hitChance) * (1 - to.negationChance);
       hitsPerAttack += hit;
-      damage += hit * Math.max(1, raw * critical * (1 - to.resistance) - to.armour);
+      const taken = Math.max(0, 1 + to.damageTaken) * (1 - to.resistance);
+      damage += hit * Math.max(1, raw * critical * taken - to.armour);
     });
   }
   const perHit = hitsPerAttack > 0 ? damage / hitsPerAttack : 0;

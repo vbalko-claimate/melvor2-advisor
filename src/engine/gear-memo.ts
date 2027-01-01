@@ -2,6 +2,7 @@ import type { GearReport } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameData, Requirement } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
+import { AidChoice, beltOf } from "./aids.js";
 import type { BonusPool } from "./bonuses.js";
 import { COMBAT } from "./fighters.js";
 import { bestGear, type GearOptions } from "./gear.js";
@@ -105,6 +106,8 @@ export function fightingState(state: GameState, data: GameData, other: BonusPool
     spells.map(({ requirements }) => isMet(requirements)),
     state.equipment,
     state.prayers,
+    beltOf(state).map(({ slot, item }) => [slot, item]),
+    new AidChoice(state, data).key,
     state.slayerTasks.map(({ enemy }) => enemy),
     state.stances,
     state.spell,

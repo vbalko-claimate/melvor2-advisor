@@ -2,6 +2,7 @@ import type { FightOption, GearAdvice } from "../contracts/advice.js";
 import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
+import { beltOf } from "./aids.js";
 import { MIN_IDLE_MS, needsFood, type Scout } from "./enemies.js";
 import { weaponType } from "./loadout.js";
 import { enemyName, itemName, plainName } from "./names.js";
@@ -12,8 +13,13 @@ export function toOption(
   state: GameState,
   data: GameData,
   scout: Scout,
+  /** Jestli smí souboj stát na jídle, viz `Scout.risks`. */
+  withFood = false,
 ): FightOption {
   const { enemy, area, player } = gear.fight;
+  // Modlitba nebo lektvar, které souboj jen zrychlí, začátku nebrání.
+  const now = scout.asPraying(gear);
+  const isReady = !now || !scout.isRiskier(now, gear, withFood);
   return {
     enemy,
     name: enemyName(enemy, data),
@@ -21,12 +27,13 @@ export function toOption(
     gear,
     food: scout.food(gear),
     wornFood: scout.wornFood(gear),
-    needsFood: needsFood(gear),
+    needsFood: needsFood(gear) || (isReady && now !== null && needsFood(now)),
+    aidsLastMs: scout.neededAidsLastMs(gear, withFood),
     stance: {
       name: data.combat.stances.get(player.stance)?.name ?? plainName(player.stance),
       isChosen: chosenStance(gear, state, data) === player.stance,
     },
-    setup: setupFor(gear, state, data, scout),
+    setup: [...setupFor(gear, state, data, scout), ...(isReady ? [] : aidSteps(gear, state, data))],
     loadout: scout.loadout(gear),
   };
 }
@@ -41,6 +48,21 @@ function chosenStance(
   if (!type) return undefined;
   const chosen = state.stances.find((entry) => entry.weaponType === type)?.stance;
   return chosen ?? data.combat.weaponStances.get(type)?.[0];
+}
+
+/** Modlitby a věci do opasku, bez kterých souboj není bezpečný. */
+function aidSteps({ fight }: GearAdvice, state: GameState, data: GameData): string[] {
+  const names = fight.prayers
+    .filter((id) => !state.prayers.includes(id))
+    .map((id) => data.prayers.get(id)?.name ?? plainName(id));
+  const worn = beltOf(state).map(({ item }) => item);
+  const tools = fight.toolbelt.flatMap(({ item }) =>
+    item && !worn.includes(item) ? itemName(item, data) : [],
+  );
+  const steps: string[] = [];
+  if (names.length > 0) steps.push(`zapni modlitbu ${names.join(", ")}`);
+  if (tools.length > 0) steps.push(`dej do opasku ${tools.join(", ")}`);
+  return steps;
 }
 
 /** Co musí hráč udělat, než souboj začne. Prázdné, když může jít tak, jak je. */

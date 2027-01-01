@@ -130,6 +130,8 @@ export interface Toolbelt {
 export interface ToolbeltSlot {
   slot: GameId;
   item: GameId | null;
+  /** Kusy, které se spotřebují, jsou mimo banku. */
+  quantity: number;
 }
 
 export interface ActiveAction {

@@ -22,7 +22,7 @@ export interface GameData {
   pets: ReadonlyMap<GameId, BonusSource>;
   astrologyNodes: ReadonlyMap<GameId, AstrologyNode>;
   constellations: ReadonlyMap<GameId, Constellation>;
-  prayers: ReadonlyMap<GameId, BonusSource>;
+  prayers: ReadonlyMap<GameId, Prayer>;
   /** Techniky Agility. Bonus platí na překážce, na kterou technika stačí. */
   techniques: ReadonlyMap<GameId, Technique>;
   slayerMasters: ReadonlyMap<GameId, SlayerMaster>;
@@ -89,6 +89,21 @@ export interface ToolInfo {
   bonuses: Bonuses;
   /** Používáním se spotřebuje. */
   consumable: boolean;
+  /** Kdy v boji ubude. Null, když to appka nepozná. */
+  uses: FightUse[] | null;
+}
+
+/** Kdy v souboji ubude kus z opasku nebo cena modlitby. */
+export interface FightUse {
+  per: "ownAttack" | "enemyAttack" | "fight";
+  chance: number;
+}
+
+/** Slot na modlitbu nebo do opasku. */
+export interface AidSlot {
+  id: GameId;
+  type: GameId;
+  requirements: Requirement[];
 }
 
 export type RecipeKind =
@@ -286,6 +301,8 @@ export interface AttackChance {
 export interface CombatRules {
   /** Sloty, které hra v boji používá, a typ vybavení, který do nich patří. */
   slots: { id: GameId; type: GameId }[];
+  prayerSlots: AidSlot[];
+  beltSlots: AidSlot[];
   styles: ReadonlyMap<GameId, CombatStyleRules>;
   stances: ReadonlyMap<GameId, AttackStance>;
   /** Postoje podle typu zbraně, první je výchozí. */
@@ -537,6 +554,16 @@ export interface BonusSource {
   id: GameId;
   name: string;
   bonuses: Bonuses;
+}
+
+export interface Prayer extends BonusSource {
+  /** Druh slotu, do kterého patří. */
+  type: GameId;
+  requirements: Requirement[];
+  /** Co stojí každé spotřebování. */
+  cost: Quantity | null;
+  /** Null, když appka nepozná, kdy se platí. */
+  uses: FightUse[] | null;
 }
 
 export interface AstrologyNode extends BonusSource {

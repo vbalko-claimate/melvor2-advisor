@@ -16,8 +16,9 @@ import type { GameState } from "../contracts/game-state.js";
 import {
   type ActiveBonus,
   type BonusPool,
-  collectEquipmentBonuses,
+  COMBAT,
   collectOtherBonuses,
+  collectOutfitBonuses,
   GLOBAL_STATS,
 } from "./bonuses.js";
 import {
@@ -35,7 +36,7 @@ import { addEffect, EFFECT_STATS, effectName, prepareEffect, type ReadyEffect } 
 import { clamp } from "./numbers.js";
 import { statLabel } from "./stat-labels.js";
 
-export const COMBAT = "MelvorBase:Combat" as GameId;
+export { COMBAT };
 /** Pěsti: hra je používá, když není nasazená žádná zbraň. */
 export const FISTS = "MelvorBase:DefaultWeapon" as GameId;
 export const LIFESTEAL = "MelvorBase:Lifesteal" as GameId;
@@ -264,7 +265,7 @@ export function matchFighters(
   const foe = readEnemy(data, enemy);
   if (!you || !foe) return null;
 
-  const worn = collectEquipmentBonuses(state, data);
+  const worn = collectOutfitBonuses(state, data);
   const situation = situationOf(state, enemy, area, you.stance);
   const bonuses = new CombatBonuses([...worn.active, ...other.active], situation);
   const notes: Matched["notes"] = other.uncertain

@@ -380,10 +380,11 @@ function fightStep(
  * Na jak dlouho vystačí jídlo i střelivo. Bez spotřeby napořád.
  * Počítá se s jídlem, které bude nasazené: když nasazené nestačí, radí se to nejlepší z banky.
  */
-export const fightLasts = ({ food, wornFood, setup, gear }: FightOption): number =>
+export const fightLasts = ({ food, wornFood, setup, gear, aidsLastMs }: FightOption): number =>
   Math.min(
     (setup.length === 0 ? wornFood : food)?.lastsForMs ?? Infinity,
     gear.supplies?.lastsForMs ?? Infinity,
+    aidsLastMs ?? Infinity,
   );
 
 function suppliesText({ food, gear }: FightOption): string {

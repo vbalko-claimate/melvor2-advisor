@@ -214,5 +214,16 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
   - Návrhy skládá `src/engine/background-tips.ts`, ukazuje je `src/web/Chores.tsx`.
   - Hotovo: rádce řekne, co osít a kde vzít semínka, který záhon nebo pozemek koupit a jakou ohradu postavit, vylepšit nebo doplnit.
 
+- [x] **T-65 Kouzelnické vybavení u ostatních stylů** · S · T-42 · UC-02
+  - Rychlé hledání sestav zahazovalo lepší kusy. Vítěze teď `src/engine/gear.ts` zkusí zlepšit výměnou po jednom slotu.
+  - Hotovo: plán na Ranged nevybere klobouk, který kazí přesnost, když je v bance lepší kus.
+
+- [x] **T-66 Modlitby a opasek ve výpočtu souboje** · M · T-65
+  - Cena a spotřeba modliteb i věcí v opasku, požadavky a odemčené sloty se čtou z herních dat, množství v opasku ze savu.
+  - K hotové sestavě se vybere modlitba a věc do opasku. Zapnutá volba zůstane, dokud jiná není aspoň o 3 % lepší; modlitba, která proti nepříteli nic nedělá, se vypne. Co by došlo do hodiny, se nepočítá.
+  - Přípravu před soubojem to přidá, jen když bez ní souboj není bezpečný. Modlitba, která jen zrychluje, začátku nebrání.
+  - Nepočítá se: lektvary, které hráč teprve může vyrobit, slevy na cenu modliteb a to, že kus z opasku někdy neubude.
+  - Hrubý odhad nově zná i bonus k utrženému poškození.
+
 ## Kudy začít
 Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Hunting má vlastní výpočet, Farming a Ranching přehled na pozadí a odchylky od měření se appka učí opravovat (T-29 až T-31). Souboje počítají i s bojovými efekty (T-32) a nejlepší z nich je i mezi návrhy na obrazovce Teď (T-33). Bez modelu zůstávají loupeže v Thievingu. Zdroje bonusů jsou přečtené, výjimky vyjmenovává plán. Pravidla z dekompilace se podle T-02 používají a ověřují na historii. Appka umí spočítat celý souboj s nepřítelem v současném vybavení (T-23) a najít nejlepší vlastněnou sestavu (T-24), vybrat nepřítele podle cíle a navrhnout další kus (T-25) a ukázat to na obrazovce Vybavení (T-26). K levelu, předmětu, dungeonu i questu umí sestavit kroky (T-27) a ukázat je na obrazovce Cíle (T-28). Všechny naplánované tasky jsou hotové.

@@ -18,8 +18,13 @@ export async function currentFight(
   // Zásoby appka počítá jen k doporučeným sestavám, takže je zná, když hráč jednu z nich nosí.
   const worn = report.styles.find(({ changes }) => changes.length === 0);
   // Postava jí jen nasazené jídlo.
-  const food = report.idle.find(({ style }) => style === worn?.style)?.wornFood;
-  const lasts = Math.min(food?.lastsForMs ?? Infinity, worn?.supplies?.lastsForMs ?? Infinity);
+  const idle = report.idle.find(({ style }) => style === worn?.style);
+  const lasts = Math.min(
+    idle?.wornFood?.lastsForMs ?? Infinity,
+    worn?.supplies?.lastsForMs ?? Infinity,
+    // Bez modlitby, na které stojí bezpečí, by postava nemusela přežít.
+    idle?.aidsLastMs ?? Infinity,
+  );
   return {
     perHour: report.current.fight.experiencePerHour.filter(({ value }) => value > 0),
     lastsForMs: Number.isFinite(lasts) ? lasts : null,

@@ -10,6 +10,7 @@ const COMBAT = id("Combat");
 const potion = (item: string | null) => ({
   slot: id("CombatPotion"),
   item: item === null ? null : id(item),
+  quantity: 1,
 });
 const belt = (item: string | null) => [{ skill: COMBAT, slots: [potion(item)], loadouts: [] }];
 
@@ -20,6 +21,7 @@ const loadout: FightLoadout = {
   spell: id("FireWave"),
   prayers: [id("Protect")],
   toolbelt: [potion("Elixir")],
+  aidsLastMs: null,
   food: id("Bread"),
 };
 const ready = {

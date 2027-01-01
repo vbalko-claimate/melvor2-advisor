@@ -92,6 +92,8 @@ export const combat: CombatRules = {
     id: id(name),
     type: id(name),
   })),
+  prayerSlots: [],
+  beltSlots: [],
   styles: new Map([
     [id("Melee"), strength("Attack", "MeleeStrengthBonus")],
     [id("Ranged"), strength("Ranged", "RangedStrengthBonus")],

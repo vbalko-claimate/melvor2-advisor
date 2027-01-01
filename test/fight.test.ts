@@ -76,6 +76,8 @@ const attack = (name: string, changes: Partial<Attack>): Attack => ({
 });
 const rules: CombatRules = {
   slots: [],
+  prayerSlots: [],
+  beltSlots: [],
   styles: new Map([
     [
       id("Melee"),

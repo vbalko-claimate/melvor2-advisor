@@ -2,13 +2,10 @@ import type { FightEstimate, FightLoadout, GearAdvice } from "../contracts/advic
 import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { EquippedItem, GameState } from "../contracts/game-state.js";
-import { COMBAT } from "./fighters.js";
+import { aidStock, aidsLast, withAids } from "./aids.js";
 import { plainName } from "./names.js";
 
-/**
- * Všechno, s čím výpočet souboje počítal. Vybavení, postoj, kouzlo a jídlo vybírá appka,
- * modlitby a opasek bere tak, jak je má hráč zapnuté.
- */
+/** Všechno, s čím výpočet souboje počítal. */
 export function loadoutFor(
   gear: Pick<GearAdvice, "style" | "equipment"> & { fight: FightEstimate },
   food: GameId | null,
@@ -16,7 +13,9 @@ export function loadoutFor(
   data: GameData,
 ): FightLoadout {
   const { stance } = gear.fight.player;
+  const { prayers, toolbelt } = gear.fight;
   const type = weaponType(gear.equipment, data);
+  const lasts = aidsLast(gear.fight, gear.fight, data, aidStock(state));
   return {
     style: gear.style,
     equipment: gear.equipment,
@@ -27,11 +26,18 @@ export function loadoutFor(
       preset: (type && data.combat.weaponStances.get(type)?.[0]) ?? null,
     },
     spell: gear.fight.spell,
-    prayers: state.prayers,
-    toolbelt: state.toolbelts.find(({ skill }) => skill === COMBAT)?.slots ?? [],
+    prayers,
+    toolbelt,
+    aidsLastMs: Number.isFinite(lasts) ? lasts : null,
     food,
   };
 }
+
+/** Stav, ve kterém má postava na sobě doporučenou sestavu. */
+export const inOutfit = (
+  state: GameState,
+  { equipment, fight }: Pick<GearAdvice, "equipment" | "fight">,
+): GameState => ({ ...withAids(state, fight), equipment, spell: fight.spell });
 
 export const weaponType = (equipment: readonly EquippedItem[], data: GameData): GameId | null =>
   equipment

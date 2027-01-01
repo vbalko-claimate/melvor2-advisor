@@ -3,6 +3,7 @@ import type { GameId, Quantity } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { EquippedItem, GameState } from "../contracts/game-state.js";
 import { experienceForLevel, levelForExperience } from "../save-reader/experience.js";
+import { type Aids, aidStock, aidsLast, lastingOnly, withAids } from "./aids.js";
 import { type BonusPool, collectOtherBonuses } from "./bonuses.js";
 import { AUTO_EAT_THRESHOLD, HIT_RESERVE, type Scout } from "./enemies.js";
 import { estimateFight, findArea } from "./fight.js";
@@ -56,7 +57,11 @@ export type ItemCost = (item: GameId) => number;
 interface Variant {
   style: GameId;
   levels: ReadonlyMap<GameId, number>;
-  gear: Pick<GearAdvice, "equipment"> & { spell: GameId | null; stance: GameId };
+  gear: Pick<GearAdvice, "equipment"> & {
+    spell: GameId | null;
+    stance: GameId;
+    aids: Aids;
+  };
   fight: FightEstimate;
   total: number;
 }
@@ -121,7 +126,12 @@ export class Preparer {
   today(enemy: GameId, kills: number, only: GameId | null = null): Preparation[] {
     return this.#scout.styles(enemy).flatMap(({ style, equipment, fight }) => {
       if (only && style !== only) return [];
-      const gear = { equipment, spell: fight.spell, stance: fight.player.stance };
+      const gear = {
+        equipment,
+        spell: fight.spell,
+        stance: fight.player.stance,
+        aids: this.#aidsFor(fight, kills),
+      };
       const best = this.#variant(enemy, kills, style, new Map(), gear);
       const worn = this.#worn(enemy, kills, style);
       const variant = worn && (!best || isQuickEnough(worn.total, best.total)) ? worn : best;
@@ -137,7 +147,8 @@ export class Preparer {
       fights: TRIAL_FIGHTS,
     });
     if (!now || this.#data.combat.stances.get(now.player.stance)?.style !== style) return null;
-    const gear = { equipment, spell, stance: now.player.stance };
+    const aids = this.#aidsFor(now, kills);
+    const gear = { equipment, spell, stance: now.player.stance, aids };
     return this.#variant(enemy, kills, style, new Map(), gear);
   }
 
@@ -169,6 +180,7 @@ export class Preparer {
         equipment: gear.equipment,
         spell,
         stance: player.stance,
+        aids: this.#aidsFor(gear.fight, kills),
       });
       if (!start) return [];
       this.#report(`${plainName(style)}: vyřazuji, co k výhře potřeba není.`);
@@ -244,6 +256,14 @@ export class Preparer {
       if (item && !this.#owned.has(item)) total += this.#cost(item);
     }
     return Number.isFinite(total) ? { style, levels, gear, fight, total } : null;
+  }
+
+  /** Modlitby a opasek, pokud vystačí na všechny souboje. */
+  #aidsFor(fight: FightEstimate, kills: number): Aids {
+    const lasts = aidsLast(fight, fight, this.#data, aidStock(this.#state));
+    const needed = (kills / fight.killsPerHour) * HOUR;
+    const { prayers, toolbelt } = fight;
+    return lasts >= needed ? { prayers, toolbelt } : lastingOnly(fight, this.#data);
   }
 
   #isDoable(fight: FightEstimate, kills: number): boolean {
@@ -368,8 +388,8 @@ export class Preparer {
           { weaponType, stance: gear.stance },
         ]
       : this.#state.stances;
-    const { equipment, spell } = gear;
-    return { ...this.#withLevels(levels), equipment, spell, stances };
+    const { equipment, spell, aids } = gear;
+    return { ...withAids(this.#withLevels(levels), aids), equipment, spell, stances };
   }
 
   /** Vybavení, které hráč nemá a appka ví, jak ho získat. */

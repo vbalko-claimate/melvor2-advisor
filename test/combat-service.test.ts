@@ -135,6 +135,7 @@ describe("FightCache", () => {
       characterId: "x",
       savedAt: new Date(minutes * 60_000).toISOString(),
       equipment: [{ slot: "Test:Weapon", item: "Test:Sword", quantity: 1 }],
+      toolbelts: [],
       skills: [],
       ...changes,
     }) as unknown as GameState;

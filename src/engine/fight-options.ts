@@ -36,11 +36,12 @@ export function fightOptions(
   scout = new Scout(state, data),
 ): FightOption[] {
   const options = new Map<string, FightOption>();
-  const add = (gear: GearAdvice) => {
+  const add = (gear: GearAdvice, withFood = false) => {
     const { enemy, player } = gear.fight;
     const key = `${enemy} ${player.style} ${player.stance}`;
-    if (options.has(key)) return;
-    options.set(key, toOption(gear, state, data, scout));
+    // Souboj, který potřebuje cíl, smí stát na jídle, takže mu stačí míň příprav.
+    if (options.has(key) && !(withFood && options.get(key)?.setup.length)) return;
+    options.set(key, toOption(gear, state, data, scout, withFood));
   };
   const avoid = wanted.avoid ?? [];
   for (const { gear } of chooseEnemies(state, data, { type: "xp" }, scout).recommended) {
@@ -48,7 +49,7 @@ export function fightOptions(
   }
   for (const { enemy, style } of wanted.enemies) {
     const gear = safeFight(enemy, style, data, scout);
-    if (gear) add(gear);
+    if (gear) add(gear, true);
   }
   for (const skill of wanted.skills) {
     const gear = bestFightFor(skill, data, scout, avoid);

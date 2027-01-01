@@ -225,8 +225,8 @@ function readToolbeltSlots(reader: BinaryReader): ToolbeltSlot[] {
   return repeat(reader.count(), () => {
     const slot = gameId(reader.string());
     const data = new BinaryReader(reader.bytes(reader.count()));
-    data.int32(); // Množství, prázdný slot má -1.
-    return { slot, item: data.uint8() !== 0 ? gameId(data.string()) : null };
+    const quantity = Math.max(0, data.int32()); // Prázdný slot má -1.
+    return { slot, item: data.uint8() !== 0 ? gameId(data.string()) : null, quantity };
   });
 }
 

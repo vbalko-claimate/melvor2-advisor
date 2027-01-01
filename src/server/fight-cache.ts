@@ -1,6 +1,7 @@
 import type { FightOption, WantedFights } from "../contracts/advice.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
+import { beltOf } from "../engine/aids.js";
 import type { CombatService } from "./combat-service.js";
 
 /** Hledání soubojů trvá vteřiny, proto se s každým savem neopakuje. */
@@ -22,8 +23,9 @@ export class FightCache {
   }
 
   options(state: GameState, data: GameData, wanted: WantedFights): Promise<FightOption[]> {
-    const { characterId, equipment, skills, food, spell, stances } = state;
+    const { characterId, equipment, skills, food, spell, stances, prayers } = state;
     const worn = equipment.map(({ slot, item }) => [slot, item]);
+    const belt = beltOf(state).map(({ slot, item }) => [slot, item]);
     // Vyšší level může odemknout vybavení i oblast.
     const levels = skills.map(({ level }) => level);
     const key = JSON.stringify([
@@ -32,6 +34,8 @@ export class FightCache {
       food,
       spell,
       stances,
+      prayers,
+      belt,
       levels,
       wanted,
     ]);

@@ -134,7 +134,7 @@ describe("checkRequirements", () => {
     expect(status(purchase, stateWith(two))).toBe("met");
 
     const tool: Requirement = { type: "toolEquipped", skill: WOOD, item: id("Vial") };
-    const slots = [{ slot: id("Extra"), item: id("Vial") }];
+    const slots = [{ slot: id("Extra"), item: id("Vial"), quantity: 1 }];
     expect(status(tool, stateWith({}))).toBe("unmet");
     expect(status(tool, stateWith({ toolbelts: [{ skill: WOOD, slots, loadouts: [] }] }))).toBe(
       "met",
@@ -352,8 +352,17 @@ describe("bonusy", () => {
   it("započítá modlitbu a jídlo svého skillu", () => {
     const meal = base.items.get(id("Fish"));
     if (!meal) throw new Error("chybí jídlo");
+    const hymn = {
+      id: id("Hymn"),
+      name: "Hymn",
+      bonuses: bonuses(xp),
+      type: id("Song"),
+      requirements: [],
+      cost: null,
+      uses: [],
+    };
     const data = dataWith([oak], {
-      prayers: new Map([[id("Hymn"), { id: id("Hymn"), name: "Hymn", bonuses: bonuses(xp) }]]),
+      prayers: new Map([[id("Hymn"), hymn]]),
       items: new Map([...base.items, [meal.id, { ...meal, food: bonuses(xp) }]]),
     });
     const bank = [{ id: meal.id, quantity: 1, tab: 0 }];
@@ -609,7 +618,13 @@ describe("skillAdvice", () => {
 
   it("označí akci, která spotřebovává nasazený nástroj", () => {
     const log = { ...base.items.get(id("Junk")), id: id("Log") } as Item;
-    const tool = { type: id("Extra"), requirements: [], bonuses: bonuses(), consumable: true };
+    const tool = {
+      type: id("Extra"),
+      requirements: [],
+      bonuses: bonuses(),
+      consumable: true,
+      uses: null,
+    };
     const requirements: Requirement[] = [{ type: "toolEquipped", skill: WOOD, item: log.id }];
     const star = dataWith([recipe("woodcutting", "Star", { requirements })], {
       items: new Map([[log.id, { ...log, tool }]]),
@@ -807,6 +822,7 @@ describe("nextSteps se souboji", () => {
       food,
       wornFood: food,
       needsFood: false,
+      aidsLastMs: null,
       stance,
       setup: [],
       loadout: {} as FightLoadout,
@@ -1002,6 +1018,7 @@ describe("unattended", () => {
       food,
       wornFood: food,
       needsFood: false,
+      aidsLastMs: null,
       stance,
       setup: [],
       loadout: {} as FightLoadout,

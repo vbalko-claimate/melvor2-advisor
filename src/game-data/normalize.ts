@@ -21,6 +21,7 @@ import type {
   EquipmentInfo,
   FarmingRules,
   FightCondition,
+  FightUse,
   GameData,
   Guild,
   GuildCondition,
@@ -34,6 +35,7 @@ import type {
   Modifier,
   Obstacle,
   Place,
+  Prayer,
   Product,
   ProductGroup,
   Quest,
@@ -353,7 +355,16 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
     const matchups = (type: string, dimension: Matchup["dimension"], key: string) =>
       collect(type, (source, id) => readMatchup(source, id, dimension, key)).values();
     const slotTypes = collect("EquipmentSlot", (source) => ref(source, "FitsType"));
-    const used = config.optional(`${namespace}:Combat`)?.objects("EquipmentSlots") ?? [];
+    const own = config.optional(`${namespace}:Combat`);
+    const used = own?.objects("EquipmentSlots") ?? [];
+    const aidSlots = (type: string, key: string) => {
+      const known = collect(type, (source, id) => ({
+        id,
+        type: ref(source, "FitsType"),
+        requirements: readRequirements(source, "UnlockRequirements"),
+      }));
+      return (own?.objects(key) ?? []).flatMap((entry) => known.get(ref(entry, "Id")) ?? []);
+    };
     const books = collect("SpellBook", (source) => readRequirements(source));
     return {
       slots: used.flatMap((entry) => {
@@ -361,6 +372,8 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
         const type = slotTypes.get(id);
         return type ? [{ id, type }] : [];
       }),
+      prayerSlots: aidSlots("PrayerSlot", "PrayerSlots"),
+      beltSlots: aidSlots("ToolbeltSlot", "ToolbeltSlots"),
       styles: collect("CombatStyle", readCombatStyle),
       stances: collect("AttackStance", readStance),
       weaponStances: collect("WeaponType", (source) => source.strings("Stances").map(gameId)),
@@ -431,9 +444,7 @@ export function normalizeGameData(json: unknown, sourceFingerprint: string): Gam
       unlockKnowledge: source.numbers("MinorNodeUnlockKnowledge"),
       minorNodes: source.strings("MinorNodes").map(gameId),
     })),
-    prayers: collect("Prayer", (source, id) =>
-      readBonusSource(source, id, source.optional("Bonuses")),
-    ),
+    prayers: collect("Prayer", (source, id) => readPrayer(source, id)),
     techniques: collect("AgilityTechnique", (source, id) => ({
       id,
       name: source.string("DisplayName"),
@@ -485,6 +496,7 @@ function readItem(source: Source, id: GameId): Item {
           requirements: readRequirements(tool),
           bonuses: readBonuses(tool.optional("Bonuses")),
           consumable: tool.objects("ConsumesOn").length > 0,
+          uses: readFightUses(tool.objects("ConsumesOn")),
         }
       : null,
     bait: bait ? readBonuses(bait.optional("Bonuses")) : null,
@@ -502,6 +514,40 @@ function readItem(source: Source, id: GameId): Item {
 
 function readBonusSource(source: Source, id: GameId, bonuses: Source | null): BonusSource {
   return { id, name: source.string("DisplayName"), bonuses: readBonuses(bonuses) };
+}
+
+function readPrayer(source: Source, id: GameId): Prayer {
+  const cost = source.optional("Cost");
+  const spending = source.optional("ConsumesOn");
+  return {
+    ...readBonusSource(source, id, source.optional("Bonuses")),
+    type: ref(source, "FitsInSlot"),
+    requirements: readRequirements(source, "UnlockRequirements"),
+    cost: cost && quantity(cost, "Currency"),
+    uses: readFightUses(spending ? [spending] : []),
+  };
+}
+
+const USES: Record<string, FightUse["per"]> = {
+  "AttackTurn Player": "ownAttack",
+  "AttackTurn Enemy": "enemyAttack",
+  "CharacterTurnEnded Player": "ownAttack",
+  "CharacterAttacked Player": "ownAttack",
+  "CharacterDefended Player": "enemyAttack",
+  "CharacterFightStarted Player": "fight",
+  "EnemyKilled Enemy": "fight",
+};
+
+/** Kdy v souboji ubývá. Null, když je mezi spouštěči neznámý. */
+function readFightUses(triggers: Source[]): FightUse[] | null {
+  const uses = triggers.map((trigger): FightUse | null => {
+    const data = trigger.object("Data");
+    const owner = data.optional("Character") ?? data.optional("Component");
+    const type = trigger.string("Type").replace(/^.*:/, "");
+    const per = USES[`${type} ${owner?.string("Component")}`];
+    return per ? { per, chance: data.has("Chance") ? data.number("Chance") : 1 } : null;
+  });
+  return uses.every((use) => use !== null) ? uses : null;
 }
 
 type ConstellationNodes = Record<"major" | "minor", GameId[]>;

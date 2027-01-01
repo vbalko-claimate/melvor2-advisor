@@ -11,12 +11,13 @@ import type {
 import type { GameId, Quantity } from "../contracts/common.js";
 import type { Enemy, GameData } from "../contracts/game-data.js";
 import type { GameState, SlayerTask } from "../contracts/game-state.js";
-import { type BonusPool, collectEquipmentBonuses, collectOtherBonuses } from "./bonuses.js";
+import { type Aids, aidStock, aidsLast, aidsOf, isSameAids, lastingOnly } from "./aids.js";
+import { type BonusPool, collectOtherBonuses, collectOutfitBonuses } from "./bonuses.js";
 import { estimateFight, findArea } from "./fight.js";
 import { COMBAT, CombatBonuses, matchFighters, situationOf } from "./fighters.js";
-import { usesPerKill } from "./gear.js";
+import { safetyOf, usesPerKill } from "./gear.js";
 import { isRecalled, recallGear, rememberGear } from "./gear-memo.js";
-import { loadoutFor } from "./loadout.js";
+import { inOutfit, loadoutFor, weaponType } from "./loadout.js";
 import { checkRequirements, combineStatuses } from "./requirements.js";
 
 const HOUR = 3_600_000;
@@ -29,6 +30,9 @@ export const HIT_RESERVE = 1.15;
 export const MIN_IDLE_MS = HOUR;
 /** Jiný postoj mění hlavně XP, na přesné přežití stačí míň soubojů. */
 const STANCE_FIGHTS = 300;
+
+/** Na ověření, jestli to jde i bez modliteb, stačí tolik co rychlému hledání. */
+const AID_FIGHTS = 1000;
 
 /** Kvůli menšímu zrychlení nemá cenu se převlékat. */
 const WORTH_CHANGING = 0.03;
@@ -112,11 +116,45 @@ export class Scout {
       ...this.#state.stances.filter((entry) => entry.weaponType !== weaponType),
       { weaponType, stance },
     ];
-    const state = { ...this.#state, equipment, spell: fight.spell, stances };
+    const state = { ...inOutfit(this.#state, { equipment, fight }), stances };
     return estimateFight(state, this.#data, fight.enemy, {
       other: this.#other,
       fights: STANCE_FIGHTS,
     });
+  }
+
+  /** Stejná sestava s tím, co má hráč v modlitbách a opasku teď. Null, když je to totéž. */
+  asPraying(gear: GearAdvice): GearAdvice | null {
+    return this.#withAids(gear, aidsOf(this.#state));
+  }
+
+  /** Na jak dlouho vystačí modlitby a opasek, když bez nich souboj bezpečný není. Jinak null. */
+  neededAidsLastMs(gear: GearAdvice, withFood: boolean): number | null {
+    const lasts = aidsLast(gear.fight, gear.fight, this.#data, aidStock(this.#state));
+    if (!Number.isFinite(lasts)) return null;
+    const without = this.#withAids(gear, lastingOnly(gear.fight, this.#data));
+    return without && this.isRiskier(without, gear, withFood) ? lasts : null;
+  }
+
+  /** Jestli má souboj riziko, které ten druhý nemá. */
+  isRiskier(gear: GearAdvice, than: GearAdvice, withFood: boolean): boolean {
+    const known = this.risks(than, withFood);
+    return this.risks(gear, withFood).some((risk) => !known.includes(risk));
+  }
+
+  #withAids(gear: GearAdvice, aids: Aids): GearAdvice | null {
+    if (isSameAids(aids, gear.fight)) return null;
+    const { player } = gear.fight;
+    const type = weaponType(gear.equipment, this.#data);
+    const others = this.#state.stances.filter((entry) => entry.weaponType !== type);
+    const stances = type ? [...others, { weaponType: type, stance: player.stance }] : others;
+    const fighting = { ...gear, fight: { ...gear.fight, ...aids } };
+    const state = { ...inOutfit(this.#state, fighting), stances };
+    const fight = estimateFight(state, this.#data, gear.fight.enemy, {
+      other: this.#other,
+      fights: AID_FIGHTS,
+    });
+    return fight && { ...gear, fight, safety: safetyOf(fight) };
   }
 
   /** Důvod, proč se k nepříteli teď nejde dostat. Null, když to jde. */
@@ -135,9 +173,9 @@ export class Scout {
 
   /** Kořist za jedno zabití včetně šance na dvojnásobek. */
   loot(enemy: Enemy, gear: GearAdvice) {
-    const { equipment, fight } = gear;
-    const state = { ...this.#state, equipment, spell: fight.spell };
-    const worn = collectEquipmentBonuses(state, this.#data);
+    const { fight } = gear;
+    const state = inOutfit(this.#state, gear);
+    const worn = collectOutfitBonuses(state, this.#data);
     const { style, stance } = fight.player;
     const area = findArea(this.#data, enemy.id) ?? null;
     const situation = situationOf(state, enemy, area, { id: stance, style });
@@ -157,10 +195,11 @@ export class Scout {
   }
 
   /** Runy a střelivo na jedno zabití. */
-  uses({ equipment, fight }: GearAdvice): Quantity[] {
+  uses(gear: GearAdvice): Quantity[] {
+    const { fight } = gear;
     const enemy = this.#data.enemies.get(fight.enemy);
     if (!enemy) return [];
-    const state = { ...this.#state, equipment, spell: fight.spell };
+    const state = inOutfit(this.#state, gear);
     const area = findArea(this.#data, enemy.id) ?? null;
     const matched = matchFighters(state, this.#data, enemy, area, this.#other);
     return matched ? usesPerKill(matched, state, this.#data, fight.killTimeMs) : [];
@@ -234,6 +273,7 @@ export function checkGear(report: GearReport, enemy: Enemy, scout: Scout): GearC
     loadout: scout.loadout(gear),
     food: scout.food(gear),
     wornFood: scout.wornFood(gear),
+    aidsLastMs: scout.neededAidsLastMs(gear, true),
     risks: scout.risks(gear),
   }));
   const recommended = idle.find(({ risks }) => risks.length === 0)?.style ?? null;

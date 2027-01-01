@@ -47,13 +47,13 @@ describe("decodeState", () => {
       {
         skill: "MelvorBase:Mining",
         slots: [
-          { slot: "MelvorBase:Pickaxe", item: "MelvorBase:IronPickaxe" },
-          { slot: "MelvorBase:MiningHelmet", item: null },
+          { slot: "MelvorBase:Pickaxe", item: "MelvorBase:IronPickaxe", quantity: 1 },
+          { slot: "MelvorBase:MiningHelmet", item: null, quantity: 0 },
         ],
         loadouts: [
           {
             id: "MelvorBase:Loadout2",
-            slots: [{ slot: "MelvorBase:Pickaxe", item: "MelvorBase:SteelPickaxe" }],
+            slots: [{ slot: "MelvorBase:Pickaxe", item: "MelvorBase:SteelPickaxe", quantity: 1 }],
           },
         ],
       },
