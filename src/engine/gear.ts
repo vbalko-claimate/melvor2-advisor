@@ -108,6 +108,8 @@ export interface GearOptions {
   wearing?: GameId;
   /** Hledá jen v jednom bojovém stylu. Současné vybavení pak nepočítá. */
   only?: GameId;
+  /** Hledá jen v jednom postoji, takže i jen se zbraněmi, které ho umí. */
+  stance?: GameId;
   /** O jaký podíl smí být nasazené vybavení pomalejší, aby se kvůli němu nemělo cenu převlékat. */
   tolerance?: number;
 }
@@ -140,7 +142,8 @@ export function bestGear(
     searchMs = effort === "quick" ? SEARCH_STEPS : SEARCH_MS,
     other = collectOtherBonuses(state, data, COMBAT),
     wearing,
-    only,
+    stance,
+    only = stance && data.combat.stances.get(stance)?.style,
     tolerance = 0,
   }: GearOptions = {},
 ): GearReport | null {
@@ -154,6 +157,13 @@ export function bestGear(
   const count = [...bases.values()].reduce((sum, own) => sum + own.length, 0);
   if (only) {
     for (const style of bases.keys()) if (style !== only) bases.delete(style);
+  }
+  if (stance) {
+    for (const [style, own] of bases) {
+      const able = own.filter((base) => base.stance.id === stance);
+      if (able.length > 0) bases.set(style, able);
+      else bases.delete(style);
+    }
   }
   // Styl dostane stejný díl hledání, jako kdyby se zkoušely všechny.
   const share = (only ? (bases.get(only)?.length ?? 0) : count) / Math.max(1, count);

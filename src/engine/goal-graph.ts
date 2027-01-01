@@ -30,6 +30,7 @@ import { findArea } from "./fight.js";
 import { Supplier } from "./fight-supplies.js";
 import { loadoutFor } from "./loadout.js";
 import { enemyName, itemName, plainName } from "./names.js";
+import type { Outfit, Outfitter } from "./outfitting.js";
 import { ownedQuantities } from "./owned.js";
 import { passiveAdvice } from "./passive.js";
 import { avoidedEnemies, missingOf, recipeId, sourceId } from "./plan-choices.js";
@@ -118,6 +119,13 @@ export const count = (value: number): string =>
     .toString()
     .replace(/\B(?=(\d{3})+$)/g, "\u00a0");
 
+/** Zaokrouhlená doba, např. „1 h 20 min“. */
+const duration = (ms: number): string => {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  const [hours, rest] = [Math.floor(minutes / 60), minutes % 60];
+  return [hours > 0 && `${count(hours)} h`, rest > 0 && `${rest} min`].filter(Boolean).join(" ");
+};
+
 /** Nedokončený slayer úkol na nepřítele. Přednost má ten zrovna vybraný. */
 export function openTask(state: GameState, enemy: GameId): SlayerTask | null {
   const tasks = state.slayerTasks.filter(
@@ -168,6 +176,7 @@ export class GoalGraph {
   readonly #supplier: Supplier | null;
   /** Jestli mají být suroviny na trénink vlastní kroky. */
   readonly #materials: boolean;
+  readonly #outfitter: Outfitter | null;
   readonly #nodes = new Map<string, GoalNode>();
   readonly #builders = new Map<string, () => GoalNode>();
   readonly #recipes = new Map<GameId, Recipe[]>();
@@ -193,6 +202,7 @@ export class GoalGraph {
       materials = false,
       choices = {},
       recipes = data.recipes,
+      outfitter = null,
     }: {
       allDrops?: boolean;
       preparations?: Preparations;
@@ -201,11 +211,14 @@ export class GoalGraph {
       choices?: PlanChoices;
       /** Všechny recepty i s vypnutými. Bez nich by nešlo splnit, co přímo chce quest. */
       recipes?: GameData["recipes"];
+      /** Bez něj se na trénink bojových skillů nic nového nevyrábí. */
+      outfitter?: Outfitter | null;
     } = {},
   ) {
     const acquirer = new Acquirer(state, data, scout);
     this.#supplier = supplies ? new Supplier(state, data, acquirer) : null;
     this.#materials = materials;
+    this.#outfitter = outfitter;
     this.#preparations = preparations;
     this.#allDrops = allDrops;
     this.#state = state;
@@ -369,7 +382,7 @@ export class GoalGraph {
             ladder: { group, height: level },
             training: { skill, level },
             blocked: `nejvyšší level je ${MAX_LEVEL}`,
-            routes: met || level > MAX_LEVEL ? [] : [this.#training(skill, level)],
+            routes: met || level > MAX_LEVEL ? [] : this.#trainings(skill, level),
           }),
         };
       }
@@ -491,6 +504,32 @@ export class GoalGraph {
 
   #unless(met: boolean, requirements: readonly Requirement[]): string[] {
     return met ? [] : this.#requireAll(requirements);
+  }
+
+  /** Trénink v tom, co hráč má, a u boje i v tom, co si může nejdřív vyrobit. */
+  #trainings(skill: GameId, level: number): Route[] {
+    const isFought = !this.#allRecipes.has(skill);
+    const outfits = isFought ? (this.#outfitter?.outfits(skill, level) ?? []) : [];
+    return [this.#training(skill, level), ...outfits.map((outfit) => this.#outfitted(outfit))];
+  }
+
+  #outfitted({ gear, items, itemsMs, ms, todayMs }: Outfit): Route {
+    const { enemy, player } = gear.fight;
+    const name = enemyName(enemy, this.#data);
+    const stance = this.#data.combat.stances.get(player.stance)?.name;
+    const names = items.map((item) => itemName(item, this.#data)).join(", ");
+    const today =
+      todayMs === null
+        ? "V tom, co už máš, to bezpečně nejde."
+        : `V tom, co už máš, by trval asi ${duration(todayMs)}.`;
+    return route({
+      ms,
+      needs: items.map((id) => ({ id, quantity: 1 })),
+      loadout: this.#scout.loadout(gear),
+      activities: [{ id: sourceId("enemy", enemy), name }],
+      note: () =>
+        `Nejrychleji: ${name} (postoj ${stance}). Nejdřív si pořiď ${names}, zabere to asi ${duration(itemsMs)}. Trénink pak potrvá asi ${duration(ms)}. ${today}`,
+    });
   }
 
   #training(skill: GameId, level: number): Route {

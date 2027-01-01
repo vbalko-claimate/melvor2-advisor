@@ -2,7 +2,6 @@ import type {
   EnemyAdvice,
   EnemyGoal,
   EnemyReport,
-  FightEstimate,
   FightLoadout,
   GearAdvice,
   GearCheck,
@@ -10,7 +9,7 @@ import type {
 } from "../contracts/advice.js";
 import type { GameId, Quantity } from "../contracts/common.js";
 import type { Enemy, GameData } from "../contracts/game-data.js";
-import type { GameState, SlayerTask } from "../contracts/game-state.js";
+import type { EquippedItem, GameState, SlayerTask } from "../contracts/game-state.js";
 import { type Aids, aidStock, aidsLast, aidsOf, isSameAids, lastingOnly } from "./aids.js";
 import { type BonusPool, collectOtherBonuses, collectOutfitBonuses } from "./bonuses.js";
 import { estimateFight, findArea } from "./fight.js";
@@ -28,10 +27,7 @@ export const AUTO_EAT_THRESHOLD = 0.25;
 export const HIT_RESERVE = 1.15;
 /** Kratší hraní bez dozoru za radu nestojí. */
 export const MIN_IDLE_MS = HOUR;
-/** Jiný postoj mění hlavně XP, na přesné přežití stačí míň soubojů. */
-const STANCE_FIGHTS = 300;
-
-/** Na ověření, jestli to jde i bez modliteb, stačí tolik co rychlému hledání. */
+/** Na ověření, jestli to jde i v něčem jiném, stačí tolik co rychlému hledání. */
 const AID_FIGHTS = 1000;
 
 /** Kvůli menšímu zrychlení nemá cenu se převlékat. */
@@ -104,23 +100,30 @@ export class Scout {
     return { effort: "quick", other: this.#other, tolerance: WORTH_CHANGING } as const;
   }
 
-  /** Souboj ve stejné sestavě, ale v jiném postoji. */
-  inStance({ equipment, fight }: GearAdvice, stance: GameId): FightEstimate | null {
-    const weaponType = equipment
-      .map(({ item }) => item && this.#data.items.get(item)?.equipment?.weaponType)
-      .find(Boolean);
-    if (!weaponType || !this.#data.combat.weaponStances.get(weaponType)?.includes(stance)) {
-      return null;
-    }
-    const stances = [
-      ...this.#state.stances.filter((entry) => entry.weaponType !== weaponType),
-      { weaponType, stance },
-    ];
-    const state = { ...inOutfit(this.#state, { equipment, fight }), stances };
-    return estimateFight(state, this.#data, fight.enemy, {
-      other: this.#other,
-      fights: STANCE_FIGHTS,
-    });
+  /** Sestavy na souboj v daném postoji: stejná, pokud ho její zbraň umí, a nejlepší pro něj. */
+  inStance(gear: GearAdvice, stance: GameId): GearAdvice[] {
+    if (gear.fight.player.stance === stance) return [gear];
+    const type = weaponType(gear.equipment, this.#data);
+    const isAble = type && this.#data.combat.weaponStances.get(type)?.includes(stance);
+    const same = isAble ? this.#estimate(gear, stance) : null;
+    return [same, this.posed(gear.fight.enemy, stance)].filter((entry) => entry !== null);
+  }
+
+  /** Nejlepší sestava na nepřítele v daném postoji. Null, když ho žádná vlastní zbraň neumí. */
+  posed(enemy: GameId, stance: GameId): GearAdvice | null {
+    const options = { ...this.#options, stance };
+    return recallGear(this.#state, this.#data, enemy, options)?.styles[0] ?? null;
+  }
+
+  /** Průzkum, jako by hráč měl v bance i tyhle kusy. */
+  owning(items: readonly GameId[]): Scout {
+    const added = items.map((id) => ({ id, quantity: 1, tab: 0 }));
+    return new Scout({ ...this.#state, bank: [...this.#state.bank, ...added] }, this.#data);
+  }
+
+  /** Stejný souboj v jiném vybavení. */
+  wearing(gear: GearAdvice, equipment: EquippedItem[]): GearAdvice | null {
+    return this.#estimate({ ...gear, equipment });
   }
 
   /** Stejná sestava s tím, co má hráč v modlitbách a opasku teď. Null, když je to totéž. */
@@ -144,12 +147,14 @@ export class Scout {
 
   #withAids(gear: GearAdvice, aids: Aids): GearAdvice | null {
     if (isSameAids(aids, gear.fight)) return null;
-    const { player } = gear.fight;
+    return this.#estimate({ ...gear, fight: { ...gear.fight, ...aids } });
+  }
+
+  #estimate(gear: GearAdvice, stance = gear.fight.player.stance): GearAdvice | null {
     const type = weaponType(gear.equipment, this.#data);
     const others = this.#state.stances.filter((entry) => entry.weaponType !== type);
-    const stances = type ? [...others, { weaponType: type, stance: player.stance }] : others;
-    const fighting = { ...gear, fight: { ...gear.fight, ...aids } };
-    const state = { ...inOutfit(this.#state, fighting), stances };
+    const stances = type ? [...others, { weaponType: type, stance }] : others;
+    const state = { ...inOutfit(this.#state, gear), stances };
     const fight = estimateFight(state, this.#data, gear.fight.enemy, {
       other: this.#other,
       fights: AID_FIGHTS,

@@ -9,6 +9,7 @@ import type { GameId } from "../contracts/common.js";
 import type { GameData } from "../contracts/game-data.js";
 import type { GameState } from "../contracts/game-state.js";
 import { chooseEnemies, needsFood, Scout } from "./enemies.js";
+import { toughnessOf } from "./fight.js";
 import { toOption } from "./fight-setup.js";
 import { avoidedEnemies } from "./plan-choices.js";
 
@@ -88,37 +89,52 @@ export function bestFightFor(
   scout: Scout,
   avoid: readonly GameId[] = [],
 ): GearAdvice | null {
+  let best: GearAdvice | null = null;
+  let tried = 0;
+  for (const { gear, stance } of trainingFights(skill, data, scout, avoid)) {
+    if (scout.risks(gear).length > 0) continue;
+    // Do limitu se počítá jen souboj, který v tom postoji opravdu jde. Třeba Scimitar neumí Block.
+    const able = scout.inStance(gear, stance).filter((entry) => scout.risks(entry).length === 0);
+    if (able.length === 0) continue;
+    for (const entry of able) {
+      const known = best ? experienceIn(best.fight, skill) : 0;
+      if (experienceIn(entry.fight, skill) > known) best = entry;
+    }
+    tried += 1;
+    if (tried === FIGHT_LIMIT) break;
+  }
+  return best;
+}
+
+/** Souboje a postoje, které skill zvyšují, od hrubým odhadem nejrychlejších. I ty nebezpečné. */
+export function trainingFights(
+  skill: GameId,
+  data: GameData,
+  scout: Scout,
+  avoid: readonly GameId[] = [],
+): { gear: GearAdvice; stance: GameId }[] {
   const useful = [...data.combat.stances.values()].flatMap(({ id, style, experience }) => {
     const share = experience.find((entry) => entry.skill === skill)?.perDamage ?? 0;
     return share > 0 ? [{ id, style, share }] : [];
   });
-  if (useful.length === 0) return null;
+  if (useful.length === 0) return [];
   const enemies = [...data.enemies.values()].filter(
     (enemy) => !avoid.includes(enemy.id) && !scout.locked(enemy),
   );
   scout.survey(enemies);
-  const options = enemies
+  return enemies
     .flatMap((enemy) => scout.styles(enemy.id))
-    .filter((gear) => scout.risks(gear).length === 0)
     .flatMap((gear) =>
       useful
         .filter(({ style }) => style === gear.style)
-        .map(({ id, share }) => {
-          const { killsPerHour, opponent } = gear.fight;
-          return { gear, stance: id, rough: killsPerHour * opponent.maxHitpoints * share };
-        }),
+        .map(({ id, share }) => ({ gear, stance: id, rough: damagePerHour(gear.fight) * share })),
     )
-    .sort((a, b) => b.rough - a.rough)
-    .slice(0, FIGHT_LIMIT);
-  let best: GearAdvice | null = null;
-  for (const { gear, stance } of options) {
-    const fight = gear.fight.player.stance === stance ? gear.fight : scout.inStance(gear, stance);
-    if (fight && experienceIn(fight, skill) > (best ? experienceIn(best.fight, skill) : 0)) {
-      best = { ...gear, fight };
-    }
-  }
-  return best;
+    .sort((a, b) => b.rough - a.rough);
 }
+
+/** Ubrané zdraví i s tím, co hra přičítá za brnění a ward. Podle toho dává XP. */
+const damagePerHour = ({ killsPerHour, opponent }: FightEstimate): number =>
+  killsPerHour * (opponent.maxHitpoints + toughnessOf(opponent));
 
 export const experienceIn = ({ experiencePerHour }: FightEstimate, skill: GameId): number =>
   experiencePerHour.find((entry) => entry.skill === skill)?.value ?? 0;

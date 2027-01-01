@@ -31,6 +31,10 @@ export interface FightOptions {
   fights?: number;
 }
 
+/** Hra dává XP za ubrané zdraví a za zabití navíc podle brnění a wardu. */
+export const toughnessOf = ({ armour, ward }: Pick<FighterStats, "armour" | "ward">): number =>
+  4 * armour + 50 * ward;
+
 /**
  * Odhadne opakované souboje s nepřítelem v současném vybavení. Null, pokud k tomu chybí data.
  * Stejný vstup dá vždy stejný výsledek, i když uvnitř běží náhodná simulace.
@@ -59,8 +63,7 @@ export function estimateFight(
 
   const cycleMs = result.killTimeMs + spawnMs;
   const killsPerHour = result.winnable ? HOUR / cycleMs : 0;
-  // Hra dává XP za ubrané zdraví a za zabití navíc podle brnění a wardu.
-  const toughness = 4 * opponent.armour + 50 * opponent.ward;
+  const toughness = toughnessOf(opponent);
   const experiencePerHour = player.stanceRules.experience.map(({ skill, perDamage }) => {
     const flat = bonuses.experience(skill, "FlatXPGained");
     const factor = 1 + bonuses.experience(skill, "PercentXPGained");

@@ -225,5 +225,10 @@ Vychází z [plánu](02-plan.md), [design plánu](03-design-plan.md) a [kontrakt
   - Nepočítá se: lektvary, které hráč teprve může vyrobit, slevy na cenu modliteb a to, že kus z opasku někdy neubude.
   - Hrubý odhad nově zná i bonus k utrženému poškození.
 
+- [x] **T-67 Postoj a vyrobitelné vybavení na trénink boje** · M · T-61, T-65 · UC-10
+  - Trénink skillu hledá sestavu přímo pro postoj, který ho zvyšuje. Dřív mohl vhodný postoj zmizet, když ho u nejslibnějších soubojů neuměla zbraň.
+  - Kusy, které jde vyrobit nebo koupit hned, zkouší `src/engine/outfitting.ts`. Do plánu se dostanou, jen když i s výrobou ušetří aspoň 5 minut a 5 % času. Krok pak říká, jak dlouho trvá výroba, trénink s nimi a trénink bez nich.
+  - Nepočítá se střelivo, runy a kusy, na jejichž výrobu nebo nošení chybí level.
+
 ## Kudy začít
 Doporučení pro nebojové skilly i přehled „co dělat teď“ jsou hotové. Hunting má vlastní výpočet, Farming a Ranching přehled na pozadí a odchylky od měření se appka učí opravovat (T-29 až T-31). Souboje počítají i s bojovými efekty (T-32) a nejlepší z nich je i mezi návrhy na obrazovce Teď (T-33). Bez modelu zůstávají loupeže v Thievingu. Zdroje bonusů jsou přečtené, výjimky vyjmenovává plán. Pravidla z dekompilace se podle T-02 používají a ověřují na historii. Appka umí spočítat celý souboj s nepřítelem v současném vybavení (T-23) a najít nejlepší vlastněnou sestavu (T-24), vybrat nepřítele podle cíle a navrhnout další kus (T-25) a ukázat to na obrazovce Vybavení (T-26). K levelu, předmětu, dungeonu i questu umí sestavit kroky (T-27) a ukázat je na obrazovce Cíle (T-28). Všechny naplánované tasky jsou hotové.

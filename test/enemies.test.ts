@@ -3,7 +3,7 @@ import type { EnemyGoal } from "../src/contracts/advice.js";
 import type { Enemy, GameData, Item, Recipe } from "../src/contracts/game-data.js";
 import type { GameState } from "../src/contracts/game-state.js";
 import { checkGear, chooseEnemies, Scout } from "../src/engine/enemies.js";
-import { fightOptions } from "../src/engine/fight-options.js";
+import { bestFightFor, fightOptions } from "../src/engine/fight-options.js";
 import { bestGear } from "../src/engine/gear.js";
 import { upgrades } from "../src/engine/upgrades.js";
 import {
@@ -13,6 +13,7 @@ import {
   rat,
   type Setup,
   setUp,
+  stance,
   sword,
   weapon,
   worn,
@@ -157,6 +158,41 @@ describe("fightOptions", () => {
     const keys = options.map(({ enemy, gear }) => `${enemy} ${gear.fight.player.stance}`);
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys.length).toBeGreaterThan(0);
+  });
+
+  it("na trénink najde vhodný postoj, i když ho u slibnějších soubojů zbraň neumí", () => {
+    const block = stance("Block", "Melee");
+    const trained = [{ skill: id("Defence"), perDamage: 0.4 }];
+    const scimitar = weapon("Scimitar", "Scimitar", {
+      stats: { AttackInterval: 2400, MeleeStrengthBonus: 30 },
+    });
+    const evading = (stat: string) => quantities({ AttackInterval: 3000, [stat]: 2000 });
+    const slashed = ["A", "B", "C", "D", "E"].map((name) =>
+      named(name, { stats: evading("StabDefenceBonus") }),
+    );
+    const stabbed = named("Stabbed", { stats: evading("SlashDefenceBonus") });
+    const { own, known } = world([...slashed, stabbed], {
+      items: [sword, scimitar, bread],
+    });
+    const data: GameData = {
+      ...known,
+      combat: {
+        ...known.combat,
+        stances: new Map([...stances, [block.id, { ...block, experience: trained }]]),
+        weaponStances: new Map([
+          [id("Sword"), [id("Stab"), block.id]],
+          [id("Scimitar"), [id("Slash")]],
+        ]),
+      },
+    };
+    const scout = new Scout(own, data);
+    const held = (enemy: string) =>
+      scout.gear(id(enemy))?.equipment.find(({ slot }) => slot === id("Weapon"))?.item;
+    expect([held("A"), held("Stabbed")]).toEqual([scimitar.id, sword.id]);
+
+    const best = bestFightFor(id("Defence"), data, scout);
+    expect(best?.fight.player.stance).toBe(block.id);
+    expect(best?.equipment.find(({ slot }) => slot === id("Weapon"))?.item).toBe(sword.id);
   });
 });
 

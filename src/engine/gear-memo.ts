@@ -59,11 +59,11 @@ function keyOf(
   state: GameState,
   data: GameData,
   enemyId: GameId,
-  { tolerance = 0, only, other }: Options,
+  { tolerance = 0, only, stance, other }: Options,
 ): string {
   const enemy = data.enemies.get(enemyId);
   const sources = [enemy ?? data.enemies, data.items, data.combat, data.setBonuses].map(numberOf);
-  return JSON.stringify([sources, tolerance, only, fightingState(state, data, other)]);
+  return JSON.stringify([sources, tolerance, only, stance, fightingState(state, data, other)]);
 }
 
 function store(key: string, report: GearReport | null): GearReport | null {

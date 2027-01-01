@@ -27,6 +27,7 @@ import {
   type Route,
 } from "./goal-graph.js";
 import { enemyName } from "./names.js";
+import { Outfitter } from "./outfitting.js";
 import { ownedQuantities } from "./owned.js";
 import { avoidedEnemies, withoutAvoided } from "./plan-choices.js";
 import { type ItemCost, type Preparation, Preparer } from "./preparation.js";
@@ -75,6 +76,16 @@ export function planGoal(
   if (invalid) return { status: "impossible", goal, reason: invalid };
   const data = withoutAvoided(allData, goal.avoid);
   const { recipes } = allData;
+  let costs: ItemCost | null = null;
+  const cost: ItemCost = (item) => {
+    if (!costs) {
+      report("Zjišťuji, za jak dlouho jde sehnat které vybavení.");
+      scout.survey([...data.enemies.values()]);
+      costs = itemCosts(state, data, scout);
+    }
+    return costs(item);
+  };
+  const outfitter = new Outfitter(state, data, scout, avoidedEnemies(goal), report);
   const attempt = (preparations: Preparations) => {
     // Když to jinak nejde, vynechají se suroviny na trénink, pak se zkusí i kořist z boje
     // a nakonec plán bez zásob na souboje.
@@ -93,6 +104,7 @@ export function planGoal(
         preparations,
         choices: goal,
         recipes,
+        outfitter,
       });
       plan = new Planner(state, graph).plan(goal);
       if (plan.status === "planned") return plan;
@@ -104,7 +116,16 @@ export function planGoal(
   const final =
     hard.length > 0
       ? attempt(
-          prepareFor(hard, state, data, scout, cache, report, JSON.stringify(goal.avoid ?? [])),
+          prepareFor(
+            hard,
+            state,
+            data,
+            scout,
+            cost,
+            cache,
+            report,
+            JSON.stringify(goal.avoid ?? []),
+          ),
         )
       : plan;
   report("Vybírám souboje bezpečné bez dozoru.");
@@ -148,20 +169,12 @@ function prepareFor(
   state: GameState,
   data: GameData,
   scout: Scout,
+  cost: ItemCost,
   cache: PreparationCache,
   report: Report,
   avoided: string,
 ): Preparations {
   const found = new Map<string, readonly Preparation[]>();
-  let costs: ItemCost | null = null;
-  const cost: ItemCost = (item) => {
-    if (!costs) {
-      report("Zjišťuji, za jak dlouho jde sehnat které vybavení.");
-      scout.survey([...data.enemies.values()]);
-      costs = itemCosts(state, data, scout);
-    }
-    return costs(item);
-  };
   const supplier = new Supplier(state, data, new Acquirer(state, data, scout));
   const preparer = new Preparer(state, data, scout, cost, supplier, report);
   let searched = 0;
